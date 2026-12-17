@@ -104,6 +104,7 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
         disabled={isDisabled}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? title}
+        accessibilityState={{ disabled: isDisabled, busy: loading }}
         testID={testID}
         style={[
           styles.primaryBase,
@@ -124,7 +125,6 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
               <Icon name={icon} size={variant === 'compact' || variant === 'inverted' ? 17 : 19} color={fg} />
             ) : null}
             <Text
-              numberOfLines={1}
               style={[
                 styles.primaryText,
                 {
@@ -187,6 +187,7 @@ export const SecondaryButton: React.FC<SecondaryButtonProps> = ({
         disabled={isDisabled}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? title}
+        accessibilityState={{ disabled: isDisabled, busy: loading }}
         testID={testID}
         style={[
           styles.primaryBase,
@@ -205,7 +206,6 @@ export const SecondaryButton: React.FC<SecondaryButtonProps> = ({
           <Icon name={icon} size={compact ? 16 : 18} color={colors.ink} />
         ) : null}
         <Text
-          numberOfLines={1}
           style={[
             styles.primaryText,
             {
@@ -263,7 +263,8 @@ export const CircleButton: React.FC<CircleButtonProps> = ({
         onPressOut={onPressOut}
         disabled={disabled}
         accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
+        accessibilityLabel={showDot ? `${accessibilityLabel}, activity available` : accessibilityLabel}
+        accessibilityState={{ disabled }}
         testID={testID}
         style={[
           styles.circle,
@@ -508,7 +509,7 @@ export const ThemeSpinButton: React.FC<{
         onPressIn={onPressIn}
         onPressOut={onPressOut}
         accessibilityRole="button"
-        accessibilityLabel="Change appearance"
+        accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
         style={[
           styles.circle,
           {
@@ -536,6 +537,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   primaryText: {
+    flexShrink: 1,
+    textAlign: 'center',
     fontFamily: fonts.bold,
     letterSpacing: -0.3,
   },
@@ -562,6 +565,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   linkText: {
+    flexShrink: 1,
+    textAlign: 'center',
     fontFamily: fonts.bold,
     letterSpacing: -0.2,
   },

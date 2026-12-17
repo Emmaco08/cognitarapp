@@ -3,6 +3,9 @@ import { Platform } from 'react-native';
 import { apiRequest, ApiError, getApiBaseUrl, getStoredToken } from './client';
 import { normalizeStaffQuestion } from './exams';
 import {
+  answerLetter, cleanOption, hasResearchEvidence, isInsertAction, isSourceLink, patchKey, questionIssue,
+} from './copilotReview';
+import {
   CopilotActorProfile,
   CopilotFollowupItem,
   CopilotInputCard,
@@ -195,7 +198,7 @@ export function normalizeQuestionPatch(raw: any): CopilotQuestionPatch | null {
   if (!raw || typeof raw !== 'object') return null;
   const rawOps = Array.isArray(raw.ops) ? raw.ops : Array.isArray(raw.questions) ? raw.questions : Array.isArray(raw.items) ? raw.items : [];
   if (!rawOps.length) return null;
-  const rawState = String(raw.state ?? raw.persisted_state ?? '').trim().toLowerCase();
+  const rawState = String(raw.persisted_state ?? raw.state ?? '').trim().toLowerCase();
   const state: CopilotQuestionPatch['state'] =
     rawState === 'applied' || rawState === 'done'
       ? 'applied'
@@ -226,6 +229,7 @@ export function normalizeQuestionPatch(raw: any): CopilotQuestionPatch | null {
         const optsArr = Array.isArray(src?.options) ? src.options : [];
         const rawQuestion = src?.question ?? src?.question_text ?? src?.text ?? '';
         const questionText = typeof rawQuestion === 'string' ? rawQuestion.trim() : '';
+        const answer = answerLetter(src?.answer ?? src?.correct_option);
         return {
           op: op?.op ? String(op.op) : 'add',
           action: op?.action ? String(op.action) : undefined,
@@ -244,34 +248,22 @@ export function normalizeQuestionPatch(raw: any): CopilotQuestionPatch | null {
             ? String(op.section_name)
             : undefined,
           question: questionText,
-          option1: String(src?.option1 ?? src?.option_a ?? optsArr[0] ?? '').trim(),
-          option2: String(src?.option2 ?? src?.option_b ?? optsArr[1] ?? '').trim(),
-          option3: String(src?.option3 ?? src?.option_c ?? optsArr[2] ?? '').trim(),
-          option4: String(src?.option4 ?? src?.option_d ?? optsArr[3] ?? '').trim(),
-          answer: (() => {
-            const rawAns = String(src?.answer ?? src?.correct_option ?? '').trim().toUpperCase();
-            if (rawAns === 'A' || rawAns === 'B' || rawAns === 'C' || rawAns === 'D') return rawAns;
-            return '';
-          })(),
+          option1: cleanOption(src?.option1 ?? src?.option_a ?? optsArr[0]),
+          option2: cleanOption(src?.option2 ?? src?.option_b ?? optsArr[1]),
+          option3: cleanOption(src?.option3 ?? src?.option_c ?? optsArr[2]),
+          option4: cleanOption(src?.option4 ?? src?.option_d ?? optsArr[3]),
+          answer,
           explanation: src?.explanation ? String(src.explanation) : '',
           difficulty: src?.difficulty ? String(src.difficulty) : 'medium',
           mandatory: Boolean(src?.mandatory),
           points: src?.points != null ? Number(src.points) : 1,
           target_id: op?.target_id != null ? Number(op.target_id) : src?.target_id != null ? Number(src.target_id) : undefined,
-          flagged: (() => {
-            const rawAns = String(src?.answer ?? src?.correct_option ?? '').trim().toUpperCase();
-            const validAns = rawAns === 'A' || rawAns === 'B' || rawAns === 'C' || rawAns === 'D';
-            return Boolean(op?.flagged || src?.flagged || !validAns);
-          })(),
-          flag_reason:
-            op?.flag_reason || src?.flag_reason
-              ? String(op?.flag_reason ?? src?.flag_reason)
-              : (() => {
-                  const rawAns = String(src?.answer ?? src?.correct_option ?? '').trim().toUpperCase();
-                  return rawAns === 'A' || rawAns === 'B' || rawAns === 'C' || rawAns === 'D'
-                    ? undefined
-                    : 'Answer key was not clearly detected. Confirm the correct option before importing.';
-                })(),
+          // The server can substitute A upstream. Require explicit human selection.
+          flagged: true,
+          flag_reason: !answer
+            ? 'Answer missing. Select the correct option before importing.'
+            : String(op?.flag_reason || src?.flag_reason || src?.verification?.note ||
+                'Check the suggested answer before adding this question.'),
           confidence:
             typeof src?.confidence === 'number'
               ? src.confidence
@@ -288,12 +280,13 @@ export function normalizeQuestionPatch(raw: any): CopilotQuestionPatch | null {
               ? src.verification
               : undefined,
         };
-      })
-      .filter((item: any) => item.question.length > 0),
+      }),
     state,
     result_message: raw.result_message ?? raw.persisted_message ? String(raw.result_message ?? raw.persisted_message) : undefined,
     undo_payload: raw.undo_payload && typeof raw.undo_payload === 'object' ? raw.undo_payload : null,
-    receipt: normalizeV12Receipt(raw.receipt),
+    receipt: normalizeV12Receipt(raw.result_meta
+      ? { ...raw.result_meta, public_summary: raw.persisted_message }
+      : raw.receipt),
     idempotency_key: raw.idempotency_key ? String(raw.idempotency_key) : undefined,
   };
 }
@@ -335,60 +328,31 @@ function normalizePlanSteps(raw: any): Array<{ label: string; status: 'pending' 
 }
 
 function extractSources(data: any): CopilotSourceItem[] | undefined {
-  const direct = Array.isArray(data?.sources)
-    ? data.sources
-    : Array.isArray(data?.web_sources)
-    ? data.web_sources
-    : [];
-  const extracted: CopilotSourceItem[] = [];
-  for (const s of direct) {
-    if (s?.url) {
-      extracted.push({
-        title: String(s.title ?? s.url),
-        url: String(s.url),
-        domain: s.domain ? String(s.domain) : undefined,
-        excerpt: s.excerpt || s.snippet ? String(s.excerpt ?? s.snippet) : undefined,
-        published_at: s.published_at || s.date ? String(s.published_at ?? s.date) : undefined,
+  const byUrl = new Map<string, CopilotSourceItem>();
+  const collect = (items: unknown) => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) {
+      if (item?.ok === false || item?.error || item?.status === 'failed' || !isSourceLink(item?.url)) continue;
+      const excerpt = cleanOption(item.excerpt) || cleanOption(item.snippet);
+      if (byUrl.has(item.url) && (!excerpt || byUrl.get(item.url)?.excerpt)) continue;
+      byUrl.set(item.url, {
+        url: item.url,
+        title: cleanOption(item.title) || item.url,
+        domain: item.url.split('/')[2],
+        excerpt: excerpt || undefined,
+        published_at: cleanOption(item.published_at ?? item.published ?? item.date) || undefined,
       });
     }
+  };
+  collect(data?.sources);
+  collect(data?.web_sources);
+  for (const b of Array.isArray(data?.visual_blocks) ? data.visual_blocks : []) {
+    if (b?.type === 'web_sources' && b.ok !== false && !b.error && b.status !== 'failed') collect(b.items);
   }
-  const vblocks = Array.isArray(data?.visual_blocks) ? data.visual_blocks : [];
-  for (const b of vblocks) {
-    if (b?.type === 'web_sources' && Array.isArray(b.items)) {
-      for (const s of b.items) {
-        if (s?.url) {
-          extracted.push({
-            title: String(s.title ?? s.domain ?? s.url),
-            url: String(s.url),
-            domain: s.domain ? String(s.domain) : undefined,
-            excerpt: s.snippet || s.excerpt ? String(s.snippet ?? s.excerpt) : undefined,
-          });
-        }
-      }
-    }
+  for (const t of Array.isArray(data?.tool_trace) ? data.tool_trace : []) {
+    if (t?.ok !== false && !t?.error && t?.status !== 'failed') collect(t?.sources);
   }
-  const trace = Array.isArray(data?.tool_trace) ? data.tool_trace : [];
-  for (const t of trace) {
-    if (Array.isArray(t?.sources)) {
-      for (const s of t.sources) {
-        if (s?.url) {
-          extracted.push({
-            title: String(s.title ?? s.url),
-            url: String(s.url),
-            domain: s.domain ? String(s.domain) : undefined,
-            excerpt: s.snippet || s.excerpt ? String(s.snippet ?? s.excerpt) : undefined,
-          });
-        }
-      }
-    }
-  }
-  const seen = new Set<string>();
-  const deduped = extracted.filter((s) => {
-    if (!s.url || seen.has(s.url)) return false;
-    seen.add(s.url);
-    return true;
-  });
-  return deduped.length > 0 ? deduped : undefined;
+  return byUrl.size ? Array.from(byUrl.values()) : undefined;
 }
 
 export function normalizeV12Receipt(raw: any): CopilotV12Receipt | null {
@@ -448,7 +412,11 @@ export function normalizeV12Receipt(raw: any): CopilotV12Receipt | null {
   };
 }
 
-export function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string | null) {
+export function normalizeAgentTurnPayload(
+  data: any,
+  fallbackThreadId?: string | null,
+  context: { history?: boolean; webRequested?: boolean } = {}
+) {
   const hasExplicitOk = data && typeof data === 'object' && 'ok' in data;
   const ok = hasExplicitOk ? data.ok === true : false;
   const baseReply = String(
@@ -466,13 +434,38 @@ export function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string |
     : data?.action_card
     ? [data.action_card]
     : [];
-  const proposedActions = (rawActions.map(normalizeProposal).filter(Boolean) as CopilotProposal[]).filter(
-    (a) => a.action_type !== 'navigate' && a.action_type !== 'open_page'
+  // Historical rows lack "ok". Live replies must explicitly succeed.
+  const usable = (ok || (context.history && !hasExplicitOk)) && !data?.error && !data?.error_code;
+  const proposedActions = ((usable ? rawActions : []).map(normalizeProposal).filter(Boolean) as CopilotProposal[]).filter(
+    (a) => a.action_type !== 'navigate' && a.action_type !== 'open_page' && !isInsertAction(a.action_type)
   );
-  const inputCard = normalizeInputCard(data?.input_card);
-  const planCard = normalizePlanCard(data?.plan_card);
-  const questionPatch = normalizeQuestionPatch(data?.question_patch ?? data?.patch);
-  const visualBlocks: CopilotVisualBlock[] = Array.isArray(data?.visual_blocks) ? data.visual_blocks : [];
+  const inputCard = usable && !isInsertAction(data?.input_card?.action_type) ? normalizeInputCard(data?.input_card) : null;
+  const plan = usable ? normalizePlanCard(data?.plan_card) : null;
+  const planCard = plan?.steps.some(step => isInsertAction(step.action_type)) ? null : plan;
+  const rawPatch = data?.question_patch ?? data?.patch;
+  const questionPatch = usable ? normalizeQuestionPatch(rawPatch) : null;
+  const sources = extractSources(data);
+  // Show sanitized sources once, through the native reader.
+  const visualBlocks: CopilotVisualBlock[] = Array.isArray(data?.visual_blocks)
+    ? data.visual_blocks.filter((b: any) => b && b.type !== 'web_sources') : [];
+  const research = context.webRequested || data?.web_search === true ||
+    /(?:^|\s)\/web\b|\bresearch\b|\bsearch (?:the )?(?:web|internet)\b/i.test(String(data?.prompt ?? '')) ||
+    /web|research/i.test(String(rawPatch?.source_mode ?? '')) ||
+    (Array.isArray(data?.tool_trace) && data.tool_trace.some((t: any) => t?.tool === 'web_search' || t?.tool === 'read_webpage')) ||
+    (Array.isArray(data?.visual_blocks) && data.visual_blocks.some((b: any) => b?.type === 'web_sources')) ||
+    Array.isArray(data?.web_sources) || Boolean(sources);
+  let blockedReason = '';
+  if (rawPatch && (!usable || !questionPatch)) {
+    blockedReason = 'No usable questions came back. Ask Copilot to try again.';
+  } else if (questionPatch?.state === 'pending') {
+    if (research && (!hasResearchEvidence(sources) || data?.offline_or_empty || data?.research_failed)) {
+      blockedReason = 'No source excerpts were available to check. Try another web search before adding questions.';
+    } else if (questionPatch.ops.some(q => q.op !== 'add')) {
+      blockedReason = 'This draft includes edits that cannot be applied here. Open the paper to review them.';
+    } else {
+      questionPatch.research = Boolean(research);
+    }
+  }
   const printableCard: CopilotPrintableCard | null =
     data?.printable_card && typeof data.printable_card === 'object' ? data.printable_card : null;
   const memoryEvents: CopilotMemoryEvent[] = Array.isArray(data?.memory_events) ? data.memory_events : [];
@@ -522,7 +515,7 @@ export function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string |
     thread_id: data?.thread_id ?? fallbackThreadId ?? undefined,
     thread_title: data?.thread_title ? String(data.thread_title) : undefined,
     reply:
-      baseReply ||
+      blockedReason || baseReply ||
       (inputCard || proposedActions.length || planCard || questionPatch
         ? ''
         : ok
@@ -533,7 +526,7 @@ export function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string |
     input_card: inputCard,
     plan_card: planCard,
     plan_steps: normalizePlanSteps(data?.plan_steps ?? data?.plan_card),
-    question_patch: questionPatch,
+    question_patch: blockedReason ? null : questionPatch,
     visual_blocks: visualBlocks.length ? visualBlocks : undefined,
     printable_card: printableCard,
     memory_events: memoryEvents.length ? memoryEvents : undefined,
@@ -545,7 +538,7 @@ export function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string |
     receipt: normalizeV12Receipt(data?.receipt),
     error_code: data?.error_code ? String(data.error_code) : undefined,
     privacy: data?.privacy === 'private' ? ('private' as const) : ('standard' as const),
-    sources: extractSources(data),
+    sources,
     tool_trace: toolTrace,
     message_id: data?.message_id ? String(data.message_id) : undefined,
   };
@@ -873,7 +866,9 @@ export async function sendCopilotMessage(
     });
   }
 
-  return normalizeAgentTurnPayload(data, isPrivate ? null : payload.thread_id);
+  return normalizeAgentTurnPayload({ ...data, prompt: promptText }, isPrivate ? null : payload.thread_id, {
+    webRequested: payload.web_search === true || payload.tool_id === 'web',
+  });
 }
 
 export interface CopilotExecuteResult {
@@ -973,6 +968,9 @@ export function interpretExecuteResponse(
   };
 }
 
+// Lock before the first await: a second tap can arrive before React paints the spinner.
+const writesInFlight = new Set<string>();
+
 export async function executeCopilotAction(
   payload: {
     action_type: string;
@@ -993,6 +991,7 @@ export async function executeCopilotAction(
     'create_regular_exam',
     'create_jamb_exam',
     'add_regular_questions',
+    'insert_questions_to_exam',
     'create_exam',
     'create_jamb_cbt_exam',
   ]);
@@ -1002,7 +1001,27 @@ export async function executeCopilotAction(
       code: 'ADMIN_COPILOT_AUTHORING_FORBIDDEN',
     });
   }
-  const idemKey = payload.idempotency_key || generateClientUuid();
+  const insert = isInsertAction(payload.action_type);
+  const questions = payload.action_payload.questions;
+  if (insert && !payload.undo && (
+    !role || !payload.message_id || payload.card_kind !== 'patch' ||
+    !Array.isArray(questions) || !questions.length || questions.length > 100 ||
+    questions.some(q => questionIssue(q) || q.flagged || q.excluded || q.verification?.ok === false)
+  )) {
+    throw new ApiError('Review questions and answer keys before adding to a paper.', { status: 400 });
+  }
+  if (payload.action_type === 'execute_plan' && Array.isArray(payload.action_payload.steps) &&
+    payload.action_payload.steps.some(step => isInsertAction(step?.action_type))) {
+    throw new ApiError('Review questions in the question card first.', { status: 400 });
+  }
+  const idemKey = payload.idempotency_key?.trim() || (
+    insert && payload.message_id
+      ? patchKey(payload.thread_id, payload.message_id, Boolean(payload.undo))
+      : generateClientUuid()
+  );
+  const operationId = generateClientUuid();
+  if (writesInFlight.has(idemKey)) throw new ApiError('Already saving. Wait for the receipt.');
+  writesInFlight.add(idemKey);
   try {
     const res = await apiRequest<any>('/api/v1/ai/copilot-execute', {
       method: 'POST',
@@ -1014,13 +1033,26 @@ export async function executeCopilotAction(
         card_kind: payload.card_kind ?? undefined,
         action_index: payload.action_index ?? 0,
         idempotency_key: idemKey,
+        operation_id: operationId,
         undo: Boolean(payload.undo),
         undo_payload: payload.undo_payload ?? undefined,
         confirmed: true,
       },
       timeoutMs: 45000,
     });
-    return interpretExecuteResponse(res, idemKey);
+    const result = interpretExecuteResponse(res, operationId);
+    if (insert && !payload.undo && result.status === 'succeeded') {
+      const count = res?.inserted_count ?? res?.receipt?.counts?.applied;
+      if (!result.ok || !res?.receipt?.operation_id || !Number.isInteger(count) ||
+        count !== (questions as unknown[]).length || res?.receipt?.counts?.failed) {
+        const status = result.ok && Number.isInteger(count) && count > 0 ? 'partial' : 'unknown';
+        const summary = 'The server did not confirm the full question count. Check the paper before trying again.';
+        return { ok: false, status, summary, receipt: {
+          operation_id: result.receipt.operation_id, status, public_summary: summary,
+        } };
+      }
+    }
+    return result;
   } catch (err: any) {
     if (err instanceof ApiError && err.status === 409) {
       const errData = (err.data && typeof err.data === 'object' ? err.data : {}) as Record<string, unknown>;
@@ -1031,27 +1063,29 @@ export async function executeCopilotAction(
           err.message ||
           'This record changed or this confirmation was already used with different details. Review the latest state before submitting again.',
         receipt: normalizeV12Receipt(errData.receipt) ?? {
-          operation_id: idemKey,
+          operation_id: operationId,
           status: 'conflict',
           public_summary: err.message || 'Conflict detected.',
         },
         data: err.data,
       };
     }
-    if (err instanceof ApiError && err.isNetwork) {
+    if (err instanceof ApiError && (err.isNetwork || err.status >= 500 || err.status === 408)) {
       return {
         ok: false,
         status: 'unknown',
         summary:
           'Connection dropped after dispatch. Check the operation status before submitting again so nothing is duplicated.',
         receipt: {
-          operation_id: idemKey,
+          operation_id: operationId,
           status: 'unknown',
           public_summary: 'Connection interrupted before confirmation receipt arrived.',
         },
       };
     }
     throw err;
+  } finally {
+    writesInFlight.delete(idemKey);
   }
 }
 
@@ -1095,11 +1129,19 @@ export async function parseQuestionsWithAI(
     },
     timeoutMs: 60000,
   });
-  const rawQuestions = Array.isArray(data?.questions) ? data.questions : [];
+  if (data?.ok !== true || !Array.isArray(data.questions) || !data.questions.length) {
+    throw new ApiError('No usable questions were extracted. Check the document and try again.');
+  }
   return {
-    questions: rawQuestions.map((q: any) => ({
-      ...q,
+    questions: data.questions.map((q: any) => ({
       ...normalizeStaffQuestion(q),
+      // Parsing is not a verified exam record: do not guess A on incomplete keys.
+      correct_option: answerLetter(q?.correct_option ?? q?.answer),
+      question_text: typeof q?.question_text === 'string' ? q.question_text.trim() : cleanOption(q?.question),
+      option_a: cleanOption(q?.option_a ?? q?.option1),
+      option_b: cleanOption(q?.option_b ?? q?.option2),
+      option_c: cleanOption(q?.option_c ?? q?.option3),
+      option_d: cleanOption(q?.option_d ?? q?.option4),
     })),
   };
 }
@@ -1130,7 +1172,7 @@ export async function fetchCopilotThreadDetail(
 
   for (const rec of rawRecords) {
     if (rec?.role === 'user' || rec?.role === 'assistant') {
-      const normalized = normalizeAgentTurnPayload(rec, threadId);
+      const normalized = normalizeAgentTurnPayload(rec, threadId, { history: true });
       messages.push({
         id: String(rec.id ?? `m-${messages.length}`),
         role: rec.role,
@@ -1169,7 +1211,7 @@ export async function fetchCopilotThreadDetail(
         created_at: rec.created_at,
       });
     }
-    const normalized = normalizeAgentTurnPayload(rec, threadId);
+    const normalized = normalizeAgentTurnPayload(rec, threadId, { history: true });
     if (
       normalized.reply ||
       normalized.input_card ||
@@ -1668,14 +1710,17 @@ export async function reconcileCopilotOperation(
   role?: UserRole
 ): Promise<{ ok: boolean; found: boolean; receipt?: CopilotV12Receipt | null; response_body?: any }> {
   assertStaffRole(role);
-  const res = await apiRequest<any>(`/api/v1/ai/copilot-operations/${operationId}`, {
+  const res = await apiRequest<any>(`/api/v1/ai/copilot-operations/${encodeURIComponent(operationId)}`, {
     method: 'GET',
   });
+  // This portal returns a flattened response with no "found" field.
+  const receipt = normalizeV12Receipt(res?.receipt);
+  const found = res?.found !== false && receipt?.operation_id === operationId;
   return {
     ok: res?.ok === true,
-    found: Boolean(res?.found),
-    receipt: normalizeV12Receipt(res?.receipt),
-    response_body: res?.response_body,
+    found,
+    receipt: found ? receipt : null,
+    response_body: found ? res?.response_body ?? res : undefined,
   };
 }
 

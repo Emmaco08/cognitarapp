@@ -63,9 +63,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   dimmerInMs = V11_DURATIONS.sheetDimmerIn,
   children,
 }) => {
-  const { colors, edge, height, reduceMotion } = useTheme();
+  const { colors, edge, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
-  const [panelHeight, setPanelHeight] = useState(420);
   const panelHeightRef = useRef(420);
   const closingRef = useRef(false);
   const openNonceRef = useRef(0);
@@ -144,6 +143,16 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     );
   };
 
+  const canDrag = useRef(dismissible);
+  canDrag.current = dismissible;
+  const snapBack = useRef(() => {});
+  snapBack.current = () => {
+    if (closingRef.current) return;
+    translateY.value = reduceMotion ? 0 : withTiming(0, {
+      duration: V11_DURATIONS.sheetSnapBack,
+      easing: EASE_JS,
+    });
+  };
   const animateCloseRef = useRef(animateClose);
   animateCloseRef.current = animateClose;
 
@@ -152,30 +161,18 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, g) =>
-        dismissible && g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+        canDrag.current && !closingRef.current && g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
       onPanResponderMove: (_, g) => {
-        if (g.dy >= 0) {
-          translateY.value = g.dy;
-        } else {
-          translateY.value = 0;
-        }
+        if (canDrag.current && !closingRef.current) translateY.value = Math.max(0, g.dy);
       },
       onPanResponderRelease: (_, g) => {
-        if (g.dy > V11_DURATIONS.sheetDragThreshold) {
+        if (canDrag.current && g.dy > V11_DURATIONS.sheetDragThreshold) {
           animateCloseRef.current();
         } else {
-          translateY.value = withTiming(0, {
-            duration: V11_DURATIONS.sheetSnapBack,
-            easing: EASE_JS,
-          });
+          snapBack.current();
         }
       },
-      onPanResponderTerminate: () => {
-        translateY.value = withTiming(0, {
-          duration: V11_DURATIONS.sheetSnapBack,
-          easing: EASE_JS,
-        });
-      },
+      onPanResponderTerminate: () => snapBack.current(),
     })
   ).current;
 
@@ -183,7 +180,6 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     const h = e.nativeEvent.layout.height;
     if (h > 40) {
       panelHeightRef.current = h;
-      setPanelHeight(h);
     }
   };
 
@@ -210,7 +206,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       onRequestClose={animateClose}
     >
       <KeyboardAvoidingView
-        style={styles.modalRoot}
+        style={[styles.modalRoot, { paddingLeft: 8 + insets.left, paddingRight: 8 + insets.right }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <Animated.View
@@ -225,16 +221,25 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             backdropAnim,
           ]}
         >
-          <Pressable style={StyleSheet.absoluteFill} onPress={animateClose} />
+          <Pressable
+            accessible={false}
+            focusable={false}
+            importantForAccessibility="no"
+            disabled={!dismissible}
+            style={StyleSheet.absoluteFill}
+            onPress={animateClose}
+          />
         </Animated.View>
 
         <Animated.View
           onLayout={handlePanelLayout}
+          accessibilityViewIsModal
+          onAccessibilityEscape={dismissible ? animateClose : undefined}
           style={[
             styles.sheet,
             {
               backgroundColor: colors.paper,
-              maxHeight: height * 0.9,
+              maxHeight: '90%',
               paddingHorizontal: Math.max(16, edge - 2),
               paddingBottom: Math.max(22, insets.bottom + 14),
             },
@@ -256,9 +261,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                   {dismissible ? (
                     <CircleButton
                       icon="x"
-                      size={36}
+                      size={44}
                       iconSize={18}
-                      accessibilityLabel="Close"
+                      accessibilityLabel={`Close ${title}`}
                       onPress={animateClose}
                       style={styles.medallionClose}
                     />
@@ -272,13 +277,13 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               triggerKey={openNonce}
             >
               <View style={styles.headRow}>
-                <Text style={[styles.sheetTitle, { color: colors.ink }]}>{title}</Text>
+                <Text accessibilityRole="header" style={[styles.sheetTitle, { color: colors.ink }]}>{title}</Text>
                 {dismissible && !medallionIcon ? (
                   <CircleButton
                     icon="x"
-                    size={36}
+                    size={44}
                     iconSize={18}
-                    accessibilityLabel="Close"
+                    accessibilityLabel={`Close ${title}`}
                     onPress={animateClose}
                   />
                 ) : null}
@@ -312,13 +317,13 @@ const styles = StyleSheet.create({
   modalRoot: {
     flex: 1,
     justifyContent: 'flex-end',
-    paddingHorizontal: 8,
     paddingBottom: 9,
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
   },
   sheet: {
+    flexShrink: 1,
     borderRadius: components.sheet.presentRadius,
     paddingTop: 10,
     shadowColor: '#000',

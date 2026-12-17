@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
   Image,
@@ -577,6 +577,11 @@ export default function ExamSittingScreen() {
   const resumeRequested = useSittingStore((s) => s.resumeRequested);
   const syncPending = useSittingStore((s) => s.syncPending);
   const isSubmitting = useSittingStore((s) => s.isSubmitting);
+  const receipt = useSittingStore((s) => s.receipt);
+  const isSyncing = useSittingStore((s) => s.isSyncing);
+  const localSaveError = useSittingStore((s) => s.localSaveError);
+  const syncError = useSittingStore((s) => s.syncError);
+  const pendingCount = useSittingStore((s) => Object.keys(s.pendingAnswers).length);
   const warningsCount = useSittingStore((s) => s.warningsCount);
   const maxWarnings = useSittingStore((s) => s.maxWarnings);
 
@@ -597,7 +602,9 @@ export default function ExamSittingScreen() {
   const [readerOpen, setReaderOpen] = useState(false);
   const [readerTab, setReaderTab] = useState(0);
   const [zoomScale, setZoomScale] = useState(1);
-  const autoSubmittedRef = useRef(false);
+  const [submitError, setSubmitError] = useState('');
+  const nextRetry = useRef(0);
+  const routed = useRef(false);
   const warnedFinalMinRef = useRef(false);
   const prevWarningsRef = useRef(warningsCount);
 
@@ -656,9 +663,25 @@ export default function ExamSittingScreen() {
     }
   }, [isTourSample, exam, hydrateSitting]);
 
+  // One route change for all receipts: timer, manual submit, invigilator,
+  // answer sync, or a reconnect while another screen has focus.
   useEffect(() => {
-    if (isTourSample || !exam) return;
-    const id = setInterval(() => {
+    if (isTourSample || !receipt || routed.current) return;
+    routed.current = true;
+    setNextNavIntent('tab');
+    router.replace('/(student)/finished' as any);
+  }, [isTourSample, receipt, router]);
+
+  const submitExpired = useCallback(() => {
+    nextRetry.current = Date.now() + 12000;
+    submitExam(true).catch(() => {
+      nextRetry.current = Date.now() + 12000;
+    });
+  }, [submitExam]);
+
+  useEffect(() => {
+    if (isTourSample || !exam || receipt || isPaused) return;
+    const tick = () => {
       const left = tickSecond();
       if (left <= 60 && left > 0 && !warnedFinalMinRef.current) {
         warnedFinalMinRef.current = true;
@@ -667,33 +690,39 @@ export default function ExamSittingScreen() {
           V11_DURATIONS.examToastDuration
         );
       }
-      if (left <= 0 && !isPaused && !autoSubmittedRef.current) {
-        autoSubmittedRef.current = true;
-        submitExam(true)
-          .then(() => {
-            setNextNavIntent('tab');
-            router.replace('/(student)/finished' as any);
-          })
-          .catch(() => {
-            autoSubmittedRef.current = false;
-          });
+      if (left > 0) nextRetry.current = 0;
+      else if (Date.now() >= nextRetry.current && !useSittingStore.getState().isSubmitting) {
+        submitExpired();
       }
-    }, 1000);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [isTourSample, exam, isPaused, tickSecond, submitExam, router, showToast]);
+  }, [isTourSample, exam, receipt, isPaused, tickSecond, submitExpired, showToast]);
 
   useEffect(() => {
-    if (isTourSample || !exam) return;
-    const id = setInterval(() => {
-      syncNow().then(({ forceSubmitted }) => {
-        if (forceSubmitted) {
-          setNextNavIntent('tab');
-          router.replace('/(student)/finished' as any);
-        }
-      });
-    }, 12000);
-    return () => clearInterval(id);
-  }, [isTourSample, exam, syncNow, router]);
+    if (isTourSample || !exam || receipt) return;
+    const heartbeat = () => {
+      const state = useSittingStore.getState();
+      if (state.isPaused || state.remainingSeconds > 0) void syncNow();
+    };
+    if (useSittingStore.getState().syncPending) heartbeat();
+    const id = setInterval(heartbeat, 12000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') heartbeat();
+    });
+    return () => {
+      clearInterval(id);
+      sub.remove();
+    };
+  }, [isTourSample, exam, receipt, syncNow]);
+
+  // Coalesce rapid edits, including changes made during an earlier save.
+  useEffect(() => {
+    if (isTourSample || !exam || !syncPending || receipt) return;
+    const id = setTimeout(() => { void syncNow(); }, 450);
+    return () => clearTimeout(id);
+  }, [answers, isTourSample, exam, syncPending, receipt, syncNow]);
 
   useEffect(() => {
     if (isTourSample || !exam || !exam.anti_cheat_enabled) return;
@@ -802,9 +831,6 @@ export default function ExamSittingScreen() {
       saveProg.value = 0;
       saveProg.value = withTiming(1, { duration: 400, easing: EASE_JS });
     }
-    setTimeout(() => {
-      syncNow().catch(() => {});
-    }, 450);
   };
 
   const handleToggleFlag = () => {
@@ -818,19 +844,23 @@ export default function ExamSittingScreen() {
 
   const handleSubmit = async () => {
     if (isTourSample || isSubmitting) return;
+    setSubmitError('');
     try {
-      await submitExam(false);
-      setSubmitOpen(false);
-      setNextNavIntent('tab');
-      router.replace('/(student)/finished' as any);
-    } catch (err: any) {
-      showToast(err?.message || 'Unable to submit right now. Retrying...');
+      await submitExam(tickSecond() === 0);
+    } catch {
+      setSubmitError('Submission not confirmed. Check your connection and try again.');
     }
   };
 
   const handleRequestResume = async () => {
-    await syncNow({ request_resume: true });
-    showToast('Resume request sent to your invigilator');
+    const { synced, forceSubmitted } = await syncNow({ request_resume: true });
+    if (forceSubmitted) return;
+    const state = useSittingStore.getState();
+    if (state.isPaused) {
+      showToast(synced && state.resumeRequested
+        ? 'Resume request sent to your invigilator.'
+        : 'Request not confirmed. Check your connection and try again.');
+    }
   };
 
   // Paused View (exact V11 holdCenter screen with 14-ring M037 breatheHold + M038 860ms seal)
@@ -874,7 +904,7 @@ export default function ExamSittingScreen() {
           </Text>
           <Text style={[styles.pauseDesc, { color: colors.muted }]}>
             {pauseReason ||
-              'Your invigilator paused this exam. Your answers are saved and your timer has stopped.'}
+              'Your invigilator paused this exam. Your timer has stopped.'}
           </Text>
           <View style={[styles.freezeCard, { backgroundColor: colors.wash }]}>
             <Text style={[styles.freezeClock, { color: colors.ink }]}>
@@ -898,6 +928,37 @@ export default function ExamSittingScreen() {
             />
           )}
         </Animated.View>
+      </View>
+    );
+  }
+
+  if (!isTourSample && exam && remainingSeconds <= 0 && !receipt) {
+    return (
+      <View style={[styles.pauseCenter, { backgroundColor: colors.paper }]}>
+        <TickingWatch seconds={0} urgent ink={colors.ink} paper={colors.paper} reduceMotion={reduceMotion} />
+        <Gap size={24} />
+        <Text accessibilityRole="header" style={[styles.pauseTitle, { color: colors.ink }]}>
+          Time’s <Text style={styles.serifAccent}>up.</Text>
+        </Text>
+        <Text accessibilityLiveRegion="polite" style={[styles.pauseDesc, { color: colors.muted }]}>
+          {isSubmitting
+            ? 'Sending your paper. Keep this screen open until your school confirms submission.'
+            : 'Submission not confirmed yet. Reconnect and keep this screen open. We’ll retry automatically.'}
+        </Text>
+        <View style={[styles.freezeCard, { backgroundColor: colors.wash }]}>
+          <Text style={[styles.answeredLabel, { color: colors.ink }]}>
+            {answeredCount} of {questions.length} answered
+          </Text>
+        </View>
+        <Gap size={22} />
+        <PrimaryButton
+          pill
+          loading={isSubmitting}
+          title={isSubmitting ? 'Submitting…' : 'Retry submission'}
+          onPress={submitExpired}
+          testID="retry-timeout-btn"
+          style={{ maxWidth: 280 }}
+        />
       </View>
     );
   }
@@ -934,8 +995,8 @@ export default function ExamSittingScreen() {
   const isOptionSelected = (opt: { key: string; text: string }) => {
     if (!selectedRaw) return false;
     if (isTourSample) return opt.key === 'B';
-    const expectedVal = currentQ.option_values?.[opt.key];
-    return selectedRaw === expectedVal || selectedRaw === opt.key || selectedRaw === opt.text;
+    const expectedVal = currentQ.option_values?.[opt.key] ?? (exam?.is_jamb ? opt.key : opt.text);
+    return selectedRaw === expectedVal;
   };
   const isFlagged = flagged.some((id) => String(id) === String(currentQ.id));
   const figureUrl = currentQ.diagram_url || currentQ.image_url;
@@ -1150,16 +1211,20 @@ export default function ExamSittingScreen() {
           >
             <View style={styles.saveLine}>
               <Animated.View style={saveIconAnim}>
-                <Icon name={syncPending ? 'clock' : 'check-circle'} size={14} color={colors.muted} />
+                <Icon name={syncPending || syncError ? 'clock' : 'check-circle'} size={14} color={colors.muted} />
               </Animated.View>
-              <Text style={[styles.saveText, { color: colors.muted }]}>
-                {syncPending
-                  ? 'Pending sync · saved on device'
-                  : answeredCount > 0
-                  ? 'Answers saved'
-                  : 'Answers save automatically'}
+              <Text accessibilityLiveRegion="polite" style={[styles.saveText, { color: colors.muted }]}>
+                {syncPending && localSaveError
+                  ? 'Not saved on device. Keep this paper open.'
+                  : syncPending
+                  ? `${pendingCount} answer${pendingCount === 1 ? '' : 's'} ${isSyncing ? 'syncing…' : 'waiting to sync'}`
+                  : syncError ? 'Waiting for your school portal'
+                  : answeredCount > 0 ? 'Answers saved' : 'Answers save automatically'}
               </Text>
             </View>
+            {!isTourSample && !isSyncing && (syncError || (localSaveError && syncPending)) ? (
+              <SecondaryButton compact title="Retry sync" onPress={() => void syncNow()} style={{ alignSelf: 'center', marginTop: 10 }} />
+            ) : null}
           </ShiftItem>
         </ScrollView>
       </Animated.View>
@@ -1334,7 +1399,7 @@ export default function ExamSittingScreen() {
       <BottomSheet
         visible={submitOpen}
         title={blankCount > 0 ? 'Ready to submit?' : 'Submit this paper?'}
-        onClose={() => setSubmitOpen(false)}
+        onClose={() => { if (!isSubmitting) setSubmitOpen(false); }}
       >
         <View style={[styles.reviewBox, { backgroundColor: colors.wash }]}>
           <Text style={[styles.reviewMicro, { color: colors.muted }]}>
@@ -1408,11 +1473,13 @@ export default function ExamSittingScreen() {
         ) : null}
 
         <Text style={[styles.irreversible, { color: colors.muted }]}>
-          You can’t change your answers after submission.
+          {submitError || (syncPending
+            ? 'Your unsynced answers will be sent with this paper. You can’t change them after submission.'
+            : 'You can’t change your answers after submission.')}
         </Text>
         <PrimaryButton
           pill
-          title={isSubmitting ? 'Submitting...' : 'Submit paper'}
+          title={isSubmitting ? 'Submitting…' : submitError ? 'Retry submission' : 'Submit paper'}
           icon="check"
           loading={isSubmitting}
           onPress={handleSubmit}
@@ -1442,9 +1509,14 @@ export default function ExamSittingScreen() {
           />
         </View>
         <Text style={[styles.leaveCopy, { color: colors.muted }]}>
-          Time will keep running. Your answers are saved. Resume from My exams before time runs out.
+          {syncPending
+            ? 'Some answers haven’t reached your school. Stay here and sync them before leaving. Time will keep running.'
+            : 'Time will keep running. Resume from My exams before time runs out.'}
         </Text>
         <PrimaryButton pill title="Keep working" onPress={() => setLeaveOpen(false)} />
+        {syncPending ? (
+          <SecondaryButton title={isSyncing ? 'Syncing…' : 'Sync answers now'} onPress={() => void syncNow()} />
+        ) : null}
         <Pressable
           onPress={() => {
             setLeaveOpen(false);
@@ -1452,7 +1524,9 @@ export default function ExamSittingScreen() {
           }}
           style={styles.flatAction}
         >
-          <Text style={[styles.flatActionText, { color: colors.muted }]}>Return home</Text>
+          <Text style={[styles.flatActionText, { color: colors.muted }]}>
+            {syncPending ? 'Leave without syncing' : 'Return home'}
+          </Text>
         </Pressable>
       </BottomSheet>
 
@@ -1687,6 +1761,8 @@ const styles = StyleSheet.create({
     marginTop: 18,
   },
   saveText: {
+    flexShrink: 1,
+    textAlign: 'center',
     fontFamily: fonts.medium,
     fontSize: 12,
   },

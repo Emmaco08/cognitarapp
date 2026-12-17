@@ -404,6 +404,13 @@ export interface PortalControlState {
   live_sittings_count: number;
   pending_students_count: number;
   pending_desktop_imports?: number;
+  desktop_changes?: {
+    submissions?: number;
+    exams?: number;
+    questions?: number;
+    teachers?: number;
+    students?: number;
+  };
   last_sync_at?: string | null;
   sync_events?: Array<{ id?: string | number; label: string; created_at?: string; imported?: boolean }>;
   backups?: Array<{ id: string | number; label: string; created_at: string; size_label?: string }>;
@@ -522,6 +529,8 @@ export interface CopilotQuestionPatchOp {
 }
 
 export interface CopilotQuestionPatch {
+  research?: boolean;
+  pending_write?: { undo: boolean; count: number };
   summary?: string;
   target_mode?: 'staged' | 'live';
   target_exam_kind?: 'exam' | 'ce_exam';

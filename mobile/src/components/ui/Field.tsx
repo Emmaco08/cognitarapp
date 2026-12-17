@@ -61,6 +61,11 @@ export const TextField: React.FC<FieldProps> = ({
   const [revealed, setRevealed] = useState(false);
   const shakeProgress = useSharedValue(1);
 
+  // Failed sign-ins clear the field. Never reveal the next password by accident.
+  useEffect(() => {
+    if (!isPassword || invalid || value === '') setRevealed(false);
+  }, [isPassword, invalid, value]);
+
   useEffect(() => {
     if (!shakeNonce || reduceMotion) return;
     shakeProgress.value = 0;
@@ -114,11 +119,14 @@ export const TextField: React.FC<FieldProps> = ({
           </View>
         ) : null}
         <TextInput
+          {...rest}
           ref={inputRef}
+          accessibilityLabel={rest.accessibilityLabel ?? label ?? rest.placeholder}
+          accessibilityHint={rest.accessibilityHint ?? (invalid ? 'Invalid entry' : undefined)}
           value={value}
           multiline={multiline}
-          secureTextEntry={isPassword && !revealed}
-          placeholderTextColor={colors.placeholder}
+          secureTextEntry={isPassword ? !revealed : rest.secureTextEntry}
+          placeholderTextColor={rest.placeholderTextColor ?? colors.placeholder}
           onFocus={(e) => {
             setFocused(true);
             rest.onFocus?.(e);
@@ -136,7 +144,6 @@ export const TextField: React.FC<FieldProps> = ({
               textAlignVertical: multiline ? 'top' : 'center',
             },
           ]}
-          {...rest}
         />
         {isPassword ? (
           <Pressable
@@ -174,6 +181,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({
       <Text style={[styles.label, { color: colors.ink, marginBottom: 7 }]}>{label}</Text>
       <ScrollView
         horizontal
+        keyboardShouldPersistTaps="handled"
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.selectChips}
       >
@@ -183,8 +191,9 @@ export const SelectField: React.FC<SelectFieldProps> = ({
             <Pressable
               key={opt}
               onPress={() => onChange(opt)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
+              accessibilityRole="radio"
+              accessibilityLabel={`${label}, ${opt}`}
+              accessibilityState={{ checked: active }}
               style={[
                 styles.selectChip,
                 {
@@ -306,6 +315,7 @@ export const CheckboxRow: React.FC<{
   return (
     <Pressable
       onPress={() => onChange(!checked)}
+      hitSlop={{ top: 11, bottom: 11, left: 0, right: 0 }}
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
       testID={testID}
@@ -360,7 +370,7 @@ const styles = StyleSheet.create({
     ...(typeof window !== 'undefined' ? ({ outlineStyle: 'none' } as any) : {}),
   },
   eyeBtn: {
-    width: 40,
+    width: 44,
     minHeight: 44,
     marginRight: -6,
     alignItems: 'center',
@@ -371,7 +381,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   selectChip: {
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 14,
     borderRadius: 12,
     borderWidth: 1,

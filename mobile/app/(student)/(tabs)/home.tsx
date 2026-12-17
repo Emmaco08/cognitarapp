@@ -1,9 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
@@ -11,11 +10,14 @@ import { useRouter } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { ExamItem, fetchStudentDashboard } from '../../../src/api';
+import { EntryFeedback } from '../../../src/components/entry/EntryFeedback';
+import { answerProgress, homePapers, portalIssue, resultPreview } from '../../../src/utils/entry';
 import { useAuthStore } from '../../../src/stores/authStore';
 import { useTheme } from '../../../src/theme/ThemeContext';
 import { fonts } from '../../../src/theme/tokens';
 import { formatGreetingName, formatReadableDate, getTimeGreeting } from '../../../src/utils/rbac';
 import {
+  BottomSheet,
   Cell,
   DashHead,
   GlassBox,
@@ -30,6 +32,7 @@ import {
   StatusBadge,
   Subtitle,
   Tag,
+  TextField,
   TourTarget,
 } from '../../../src/components/ui';
 import { SignatureWeave } from '../../../src/components/art/SignatureWeave';
@@ -57,31 +60,47 @@ function formatShortDate(iso?: string | null): string {
   }
 }
 
+function actionTitle(exam: ExamItem) {
+  if (exam.attempt_status === 'paused') return 'View session';
+  return exam.attempt_status === 'in_progress' ? 'Resume exam' : 'View exam';
+}
+
 export default function StudentHomeScreen() {
   const router = useRouter();
   const isFocused = useIsFocused();
-  const { colors, isDark, reduceMotion } = useTheme();
+  const { colors, isDark, reduceMotion, isCompactWidth, isAppActive } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const user = useAuthStore((s) => s.user);
   const school = useAuthStore((s) => s.school);
-  const intent = useMotionNavStore((s) => s.intent);
   const intentNonce = useMotionNavStore((s) => s.intentNonce);
-  const [featuredIdx, setFeaturedIdx] = useState(0);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const [filter, setFilter] = useState('');
+  const closeChooser = () => {
+    setChooserOpen(false);
+    setFilter('');
+  };
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, error, isFetching, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
-    refetchInterval: isFocused ? 45_000 : false,
+    refetchInterval: isFocused && isAppActive ? 45_000 : false,
   });
 
-  const openPapers = useMemo<ExamItem[]>(() => {
-    const active = data?.active_exams ?? [];
-    const avail = data?.available_exams ?? [];
-    return [...active, ...avail];
-  }, [data]);
-
+  const openPapers = useMemo(
+    () => homePapers(data?.active_exams ?? [], data?.available_exams ?? []),
+    [data]
+  );
   const countPapers = openPapers.length;
-  const safeIdx = countPapers > 0 ? ((featuredIdx % countPapers) + countPapers) % countPapers : 0;
-  const featured = countPapers > 0 ? openPapers[safeIdx] : null;
+  // An automatic refresh can reorder the list. Keep the same paper under the student's finger.
+  const safeIdx = Math.max(0, openPapers.findIndex((paper) => paper.id === selectedId));
+  const featured = openPapers[safeIdx] ?? null;
+  const progress = featured ? answerProgress(featured) : null;
+  const matches = useMemo(() => {
+    if (!chooserOpen) return [];
+    const needle = filter.toLowerCase().trim();
+    return openPapers.filter((p) => p.title.toLowerCase().includes(needle));
+  }, [openPapers, filter, chooserOpen]);
   const results = data?.results ?? [];
   const firstName = formatGreetingName(user?.full_name, 'student');
   const classSubtitle =
@@ -103,7 +122,7 @@ export default function StudentHomeScreen() {
 
   const cyclePaper = (delta: 1 | -1) => {
     if (countPapers < 2) return;
-    setFeaturedIdx((i) => (i + countPapers + delta) % countPapers);
+    setSelectedId(openPapers[(safeIdx + countPapers + delta) % countPapers].id);
     if (!reduceMotion) {
       copyX.value = delta * 24;
       copyOp.value = 0.1;
@@ -150,7 +169,7 @@ export default function StudentHomeScreen() {
   };
 
   const isWideTitle = Boolean(
-    featured && (featured.title.length > 24 || /\S{13}/.test(featured.title))
+    featured && (featured.title.length > 22 || /\S{13}/.test(featured.title) || fontScale > 1.12)
   );
 
   const morePapers = useMemo(
@@ -159,7 +178,8 @@ export default function StudentHomeScreen() {
   );
 
   const schoolNotice = (school?.online_portal_notice || '').trim();
-  const initialLoading = isLoading && !data;
+  const initialLoading = !data && !error;
+  const motifSize = isWideTitle ? 86 : isCompactWidth ? 96 : 124;
 
   return (
     <ScreenFrame
@@ -180,13 +200,24 @@ export default function StudentHomeScreen() {
         <Text style={[styles.microDate, { color: colors.muted }]}>
           {formatReadableDate().toUpperCase()}
         </Text>
-        <Text style={[styles.greeting, { color: colors.ink }]}>
+        <Text accessibilityRole="header" style={[styles.greeting, { color: colors.ink }]}>
           {`Good ${getTimeGreeting()}, ${firstName}.`}
         </Text>
       </RiseView>
 
       {schoolNotice ? (
         <Note title="School notice" text={schoolNotice} style={{ marginTop: 12 }} />
+      ) : null}
+
+      {error ? (
+        <EntryFeedback
+          {...(data
+            ? { title: 'Showing the last update', detail: 'The exam list may have changed.', icon: 'refresh' }
+            : portalIssue(error))}
+          onRetry={() => refetch()}
+          busy={isFetching}
+          testID="dashboard-retry"
+        />
       ) : null}
 
       {initialLoading ? (
@@ -205,18 +236,18 @@ export default function StudentHomeScreen() {
           </View>
           <GlassListSkeleton rows={2} showAvatar={false} />
         </View>
-      ) : (
+      ) : data ? (
         <>
-          <HeroTiltView>
+          <HeroTiltView style={styles.heroWrap}>
             <TourTarget id="student.home.hero">
               {featured ? (
                 <View
-                  {...heroPan.panHandlers}
+                  {...(countPapers > 1 ? heroPan.panHandlers : {})}
                   style={[
                     styles.heroCard,
                     {
-                      backgroundColor: isDark ? '#202020' : '#141414',
-                      borderColor: isDark ? '#393939' : 'transparent',
+                      backgroundColor: colors.heroBg,
+                      borderColor: colors.heroBorder,
                       borderWidth: isDark ? 1 : 0,
                     },
                   ]}
@@ -239,112 +270,89 @@ export default function StudentHomeScreen() {
                         ry={isDark ? '142%' : '120%'}
                       >
                         <Stop offset="0" stopColor={isDark ? '#393939' : '#303030'} />
-                        <Stop offset="1" stopColor={isDark ? '#202020' : '#141414'} />
+                        <Stop offset="1" stopColor={colors.heroBg} />
                       </RadialGradient>
                     </Defs>
                     <Rect x={0} y={0} width={100} height={100} fill="url(#stuHeroGrad)" />
                   </Svg>
 
-                  {/* Interactive GPU 36-loop 3D Weave sculpture + paper steps */}
-                  <Pressable
-                    onPress={() => cyclePaper(1)}
-                    disabled={countPapers < 2}
-                    accessibilityRole={countPapers > 1 ? 'button' : 'none'}
-                    accessibilityLabel="Show next exam"
-                    style={[styles.motifBtn, isWideTitle ? styles.motifBtnWide : null]}
-                  >
-                    <Animated.View style={motifAnimStyle}>
-                      <SignatureWeave
-                        seedKey={featured.title}
-                        size={isWideTitle ? 82 : 132}
-                        paused={!isFocused}
-                      />
+                  {isWideTitle ? (
+                    <Animated.View style={copyAnimStyle}>
+                      <Text style={[styles.heroTitle, styles.heroTitleCompact]}>{featured.title}</Text>
                     </Animated.View>
-                    {countPapers > 1 ? (
-                      <View style={styles.dotStrip}>
-                        {countPapers < 7 ? (
-                          openPapers.map((_, idx) => {
-                            const on = idx === safeIdx;
-                            return (
-                              <View
-                                key={idx}
-                                style={[
-                                  styles.motifDot,
-                                  {
-                                    width: on ? 14 : 5,
-                                    backgroundColor: on ? '#ffffff' : '#565656',
-                                  },
-                                ]}
-                              />
-                            );
-                          })
-                        ) : (
-                          <Text style={styles.dotCountText}>
-                            {safeIdx + 1} / {countPapers}
-                          </Text>
-                        )}
-                      </View>
-                    ) : null}
-                  </Pressable>
-
-                  <Animated.View
-                    style={[
-                      styles.heroCopy,
-                      isWideTitle ? { width: '100%' } : null,
-                      copyAnimStyle,
-                    ]}
-                  >
-                    <StatusBadge
-                      onDark
-                      label={
-                        featured.attempt_status === 'paused'
-                          ? 'Paused'
-                          : featured.attempt_status === 'in_progress'
-                          ? 'In progress'
-                          : 'Available now'
-                      }
-                    />
-                    <Text
-                      numberOfLines={2}
-                      style={[styles.heroTitle, isWideTitle ? styles.heroTitleCompact : null]}
-                    >
-                      {featured.title}
-                    </Text>
-                    <Text style={[styles.heroMeta, isWideTitle ? { width: '68%' } : null]}>
-                      {featured.question_count} question{featured.question_count === 1 ? '' : 's'} ·{' '}
-                      {featured.duration_minutes} min
-                    </Text>
-
-                    {featured.attempt_status === 'in_progress' || featured.attempt_status === 'paused' ? (
-                      <View style={[styles.coverage, isWideTitle ? { width: '68%' } : null]}>
-                        <ProgressBar
-                          onDark
-                          percent={
-                            featured.question_count > 0
-                              ? ((featured.answered_count ?? 0) / featured.question_count) * 100
-                              : 0
-                          }
+                  ) : null}
+                  <View style={styles.paperRow}>
+                    <Animated.View style={[styles.heroCopy, copyAnimStyle]}>
+                      <StatusBadge
+                        onDark
+                        label={
+                          featured.attempt_status === 'paused'
+                            ? 'Paused'
+                            : featured.attempt_status === 'in_progress' ? 'In progress' : 'Available now'
+                        }
+                      />
+                      {!isWideTitle ? (
+                        <Text style={styles.heroTitle} accessibilityLiveRegion="polite">{featured.title}</Text>
+                      ) : null}
+                      <Text style={styles.heroMeta}>
+                        {featured.question_count} question{featured.question_count === 1 ? '' : 's'} ·{' '}
+                        {featured.duration_minutes} min
+                      </Text>
+                      {progress ? (
+                        <View style={styles.coverage}>
+                          <ProgressBar onDark percent={progress.percent} />
+                          <Text style={styles.coverageText}>{progress.label}</Text>
+                        </View>
+                      ) : null}
+                      {!isWideTitle ? (
+                        <PrimaryButton
+                          variant="inverted"
+                          title={actionTitle(featured)}
+                          accessibilityLabel={`${actionTitle(featured)}: ${featured.title}`}
+                          onPress={() => openBrief(featured)}
+                          style={styles.openButton}
                         />
-                        <Text style={styles.coverageText}>
-                          {featured.answered_count ?? 0} of {featured.question_count} answered
-                        </Text>
-                      </View>
-                    ) : null}
+                      ) : null}
+                    </Animated.View>
 
+                    <View style={[styles.artRail, { width: motifSize }]}>
+                      <Pressable
+                        onPress={() => cyclePaper(1)}
+                        disabled={countPapers < 2}
+                        accessible={countPapers > 1}
+                        accessibilityRole="button"
+                        accessibilityLabel="Show next exam"
+                        testID="next-paper"
+                      >
+                        <Animated.View style={motifAnimStyle}>
+                          <SignatureWeave seedKey={featured.title} size={motifSize} paused={!isFocused || chooserOpen} />
+                        </Animated.View>
+                      </Pressable>
+                      {countPapers > 1 ? (
+                        <Pressable
+                          onPress={() => setChooserOpen(true)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Choose exam, ${safeIdx + 1} of ${countPapers}`}
+                          testID="choose-paper"
+                          style={styles.switchButton}
+                        >
+                          <View style={styles.switchLabel}>
+                            <Text style={styles.dotCountText}>{safeIdx + 1} / {countPapers}</Text>
+                            <Icon name="chevron-down" size={14} color={colors.heroInk} />
+                          </View>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+                  {isWideTitle ? (
                     <PrimaryButton
                       variant="inverted"
-                      pill
-                      title={
-                        featured.attempt_status === 'paused'
-                          ? 'View session'
-                          : featured.attempt_status === 'in_progress'
-                          ? 'Resume exam'
-                          : 'View exam'
-                      }
+                      title={actionTitle(featured)}
+                      accessibilityLabel={`${actionTitle(featured)}: ${featured.title}`}
                       onPress={() => openBrief(featured)}
-                      style={{ marginTop: 18 }}
+                      style={styles.wideButton}
                     />
-                  </Animated.View>
+                  ) : null}
                 </View>
               ) : (
                 <ClearSkyCard
@@ -358,117 +366,148 @@ export default function StudentHomeScreen() {
             </TourTarget>
           </HeroTiltView>
 
+          <StatRow
+            items={[
+              {
+                value: openPapers.filter((p) => !p.attempt_status || p.attempt_status === 'not_started').length,
+                label: 'Available',
+                onPress: () => {
+                  setNextNavIntent('tab');
+                  router.push('/(student)/(tabs)/exams');
+                },
+              },
+              {
+                value: data?.stats?.completed_count ?? results.length,
+                label: 'Completed',
+                onPress: () => {
+                  setNextNavIntent('tab');
+                  router.push('/(student)/(tabs)/results');
+                },
+              },
+              {
+                value: avgText,
+                label: 'Average',
+                onPress: () => {
+                  setNextNavIntent('push');
+                  router.push('/(student)/summary' as any);
+                },
+              },
+            ]}
+          />
+
           <TourInviteCard role="student" originRoute="/(student)/(tabs)/home" />
 
-          <StatRow
-        items={[
-          {
-            value: data?.available_exams?.length ?? 0,
-            label: 'Available',
-            onPress: () => {
-              setNextNavIntent('tab');
-              router.push('/(student)/(tabs)/exams');
-            },
-          },
-          {
-            value: data?.stats?.completed_count ?? results.length,
-            label: 'Completed',
-            onPress: () => {
-              setNextNavIntent('tab');
-              router.push('/(student)/(tabs)/results');
-            },
-          },
-          {
-            value: avgText,
-            label: 'Average',
-            onPress: () => {
-              setNextNavIntent('push');
-              router.push('/(student)/summary' as any);
-            },
-          },
-        ]}
-      />
-
-      {openPapers.length > 1 ? (
-        <>
-          <Subtitle
-            title="More exams"
-            onAction={() => {
-              setNextNavIntent('tab');
-              router.push('/(student)/(tabs)/exams');
-            }}
-            style={{ marginTop: 8, marginBottom: 0 }}
-          />
-          {morePapers.map((paper, idx) => (
-            <StaggerItem key={paper.id} family="scroll" index={idx}>
-              <Cell
-                compact
-                icon={paper.is_jamb ? 'layers' : /math/i.test(paper.title) ? 'grid' : 'doc'}
-                title={paper.title}
-                subtitle={`${paper.duration_minutes} min · ${paper.question_count} question${
-                  paper.question_count === 1 ? '' : 's'
-                }`}
-                right={
-                  paper.attempt_status === 'in_progress' ? (
-                    <Tag label="Resume" />
-                  ) : (
-                    <Icon name="chevron-right" size={18} color={colors.muted} />
-                  )
-                }
-                borderTop={idx > 0}
-                onPress={() => openBrief(paper)}
+          {openPapers.length > 1 ? (
+            <>
+              <Subtitle
+                title="More exams"
+                onAction={() => {
+                  setNextNavIntent('tab');
+                  router.push('/(student)/(tabs)/exams');
+                }}
+                style={{ marginTop: 8, marginBottom: 0 }}
               />
-            </StaggerItem>
-          ))}
-        </>
-      ) : null}
+              {morePapers.map((paper, idx) => (
+                <StaggerItem key={paper.id} family="scroll" index={idx}>
+                  <Cell
+                    compact
+                    icon={paper.is_jamb ? 'layers' : /math/i.test(paper.title) ? 'grid' : 'doc'}
+                    title={paper.title}
+                    subtitle={`${paper.duration_minutes} min · ${paper.question_count} question${
+                      paper.question_count === 1 ? '' : 's'
+                    }`}
+                    right={
+                      paper.attempt_status === 'in_progress' ? (
+                        <Tag label="Resume" />
+                      ) : paper.attempt_status === 'paused' ? (
+                        <Tag label="Paused" />
+                      ) : (
+                        <Icon name="chevron-right" size={18} color={colors.muted} />
+                      )
+                    }
+                    borderTop={idx > 0}
+                    onPress={() => openBrief(paper)}
+                  />
+                </StaggerItem>
+              ))}
+            </>
+          ) : null}
 
-      {results.length > 0 ? (
-        <>
-          <Subtitle
-            title="Latest results"
-            onAction={() => {
-              setNextNavIntent('tab');
-              router.push('/(student)/(tabs)/results');
-            }}
-            style={{ marginTop: 10, marginBottom: 0 }}
-          />
-          {results.slice(0, 1).map((res) => {
-            const dateStr = formatShortDate(res.submitted_at);
-            const detail = res.released
-              ? `${res.score ?? 0} of ${res.total_questions} correct`
-              : 'Awaiting release';
-            return (
-              <StaggerItem key={res.attempt_id} family="scroll" index={morePapers.length}>
-                <Cell
-                  compact
-                  icon="doc"
-                  title={res.exam_title}
-                  subtitle={dateStr ? `${dateStr} · ${detail}` : detail}
-                  right={
-                    res.released && res.percentage !== null ? (
-                      <Text style={[styles.scoreVal, { color: colors.ink }]}>
-                        {Math.round(res.percentage)}%
-                      </Text>
-                    ) : (
-                      <Tag label="Pending" />
-                    )
-                  }
-                  onPress={() => {
-                    setNextNavIntent('push');
-                    router.push({
-                      pathname: '/(student)/score',
-                      params: { attemptId: String(res.attempt_id) },
-                    } as any);
-                  }}
-                />
-              </StaggerItem>
-            );
-          })}
+          {results.length > 0 ? (
+            <>
+              <Subtitle
+                title="Latest results"
+                onAction={() => {
+                  setNextNavIntent('tab');
+                  router.push('/(student)/(tabs)/results');
+                }}
+                style={{ marginTop: 10, marginBottom: 0 }}
+              />
+              {results.slice(0, 1).map((res) => {
+                const dateStr = formatShortDate(res.submitted_at);
+                const { detail, value } = resultPreview(res);
+                return (
+                  <StaggerItem key={res.attempt_id} family="scroll" index={morePapers.length}>
+                    <Cell
+                      compact
+                      icon="doc"
+                      title={res.exam_title}
+                      subtitle={dateStr ? `${dateStr} · ${detail}` : detail}
+                      right={
+                        value !== null ? (
+                          <Text style={[styles.scoreVal, { color: colors.ink }]}>{value}</Text>
+                        ) : res.released ? (
+                          <Icon name="chevron-right" size={18} color={colors.muted} />
+                        ) : (
+                          <Tag label="Pending" />
+                        )
+                      }
+                      onPress={() => {
+                        setNextNavIntent('push');
+                        router.push({
+                          pathname: '/(student)/score',
+                          params: { attemptId: String(res.attempt_id) },
+                        } as any);
+                      }}
+                    />
+                  </StaggerItem>
+                );
+              })}
+            </>
+          ) : null}
         </>
       ) : null}
-        </>
-      )}
+      <BottomSheet title="Choose exam" visible={chooserOpen} onClose={closeChooser}>
+        {openPapers.length > 6 || filter ? (
+          <TextField
+            icon="search"
+            value={filter}
+            onChangeText={setFilter}
+            accessibilityLabel="Search exams"
+            placeholder="Search exams"
+            autoCorrect={false}
+            containerStyle={{ marginTop: 0, marginBottom: 8 }}
+          />
+        ) : null}
+        <View>
+          {matches.length === 0 ? <Note plain text="No matching exams." /> : null}
+          {matches.map((paper, index) => (
+            <Cell
+              key={paper.id}
+              title={paper.title}
+              subtitle={`${actionTitle(paper)} · ${paper.question_count} questions · ${paper.duration_minutes} min`}
+              borderTop={index > 0}
+              right={paper.id === featured?.id
+                ? <Icon name="check" color={colors.ink} />
+                : <Icon name="chevron-right" color={colors.muted} />}
+              onPress={() => {
+                setSelectedId(paper.id);
+                closeChooser();
+              }}
+            />
+          ))}
+        </View>
+      </BottomSheet>
     </ScreenFrame>
   );
 }
@@ -478,8 +517,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.monoMedium,
     fontSize: 11,
     letterSpacing: 1.15,
-    marginTop: 4,
-    marginBottom: 5,
+    marginTop: 7,
+    marginBottom: 8,
   },
   greeting: {
     fontFamily: fonts.bold,
@@ -487,54 +526,35 @@ const styles = StyleSheet.create({
     lineHeight: 34,
     letterSpacing: -1.4,
   },
+  heroWrap: {
+    marginTop: 4,
+  },
   heroCard: {
     marginTop: 15,
+    shadowColor: '#000000',
+    shadowOpacity: 0.12,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 8,
+    elevation: 3,
     borderRadius: 27,
-    paddingVertical: 19,
+    paddingVertical: 17,
     paddingHorizontal: 20,
     overflow: 'hidden',
     position: 'relative',
-    minHeight: 194,
+    minHeight: 198,
     justifyContent: 'center',
   },
-  motifBtn: {
-    position: 'absolute',
-    right: 6,
-    top: '50%',
-    marginTop: -76,
-    width: '40%',
-    height: 152,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    zIndex: 2,
+  paperRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  heroCopy: { flex: 1, minWidth: 0 },
+  artRail: { alignItems: 'center', justifyContent: 'center' },
+  switchButton: { minHeight: 44, justifyContent: 'center', alignItems: 'center', minWidth: 74 },
+  switchLabel: {
+    flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 24,
+    paddingHorizontal: 10, paddingVertical: 5, backgroundColor: 'rgba(255,255,255,0.11)',
   },
-  motifBtnWide: {
-    top: undefined,
-    bottom: 12,
-    marginTop: 0,
-    width: '32%',
-    height: 92,
-    right: 10,
-  },
-  dotStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  motifDot: {
-    height: 5,
-    borderRadius: 7,
-  },
-  dotCountText: {
-    color: '#ffffff',
-    fontFamily: fonts.monoMedium,
-    fontSize: 10,
-  },
-  heroCopy: {
-    width: '64%',
-    zIndex: 1,
-  },
+  dotCountText: { color: '#ffffff', fontFamily: fonts.monoMedium, fontSize: 11 },
+  openButton: { marginTop: 18 },
+  wideButton: { alignSelf: 'stretch', marginTop: 12 },
   heroTitle: {
     color: '#ffffff',
     fontFamily: fonts.bold,
@@ -544,8 +564,11 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   heroTitleCompact: {
-    fontSize: 20,
-    lineHeight: 24,
+    fontSize: 22,
+    letterSpacing: -0.9,
+    lineHeight: 27,
+    marginTop: 0,
+    marginBottom: 8,
   },
   heroMeta: {
     color: '#d1d1d1',

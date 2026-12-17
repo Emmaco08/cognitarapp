@@ -1,10 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
-import { ExamItem, fetchStudentDashboard, startStudentExam } from '../../src/api';
+import { ExamItem, fetchStudentDashboard } from '../../src/api';
 import { useSittingStore } from '../../src/stores/sittingStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useTheme } from '../../src/theme/ThemeContext';
@@ -40,7 +40,8 @@ export default function ExamBriefingScreen() {
   const params = useLocalSearchParams<{ examId?: string; tourSample?: string }>();
   const { colors, isDark } = useTheme();
   const showToast = useUiStore((s) => s.showToast);
-  const initFromStart = useSittingStore((s) => s.initFromStart);
+  const beginExam = useSittingStore((s) => s.beginExam);
+  const startLock = useRef(false);
 
   const isTourSample = params.tourSample === '1';
   const examId = Number(params.examId || 0);
@@ -52,33 +53,57 @@ export default function ExamBriefingScreen() {
   });
   const loadingExam = !isTourSample && isLoading && !data;
 
-  const exam = useMemo<ExamItem>(() => {
+  const exam = useMemo(() => {
     if (isTourSample) return TOUR_SAMPLE_EXAM;
     const all = [...(data?.active_exams ?? []), ...(data?.available_exams ?? [])];
-    return all.find((e) => e.id === examId) ?? all[0] ?? TOUR_SAMPLE_EXAM;
+    return all.find((e) => e.id === examId);
   }, [data, examId, isTourSample]);
 
-  const isResuming = exam.attempt_status === 'in_progress' || exam.attempt_status === 'paused';
-  const isPaused = exam.attempt_status === 'paused';
-  const [agreed, setAgreed] = useState(isResuming);
+  const isResuming = exam?.attempt_status === 'in_progress' || exam?.attempt_status === 'paused';
+  const isPaused = exam?.attempt_status === 'paused';
+  const [accepted, setAgreed] = useState<boolean>();
+  const agreed = accepted ?? isResuming;
   const [starting, setStarting] = useState(false);
 
+  if (!exam) {
+    return (
+      <ScreenFrame header={<TopBar title="Exam briefing" />}>
+        {loadingExam ? (
+          <GlassHeroCardSkeleton dark height={206} />
+        ) : (
+          <>
+            <Subtitle title="This paper isn’t available." />
+            <Text style={[styles.planBody, { color: colors.muted }]}>
+              Check your connection and open the paper again from My exams.
+            </Text>
+            <PrimaryButton
+              title="Back to exams"
+              onPress={() => router.replace('/(student)/(tabs)/exams')}
+              style={{ marginTop: 24 }}
+            />
+          </>
+        )}
+      </ScreenFrame>
+    );
+  }
+
   const handleStart = async () => {
-    if (isTourSample || loadingExam) return;
+    if (isTourSample || loadingExam || startLock.current) return;
     if (!agreed) {
       showToast('Read and accept the instructions first.');
       return;
     }
+    startLock.current = true;
     setStarting(true);
     try {
-      const res = await startStudentExam(exam.id);
-      await initFromStart(res);
+      await beginExam(exam);
+      const { receipt } = useSittingStore.getState();
       setNextNavIntent('tab');
-      if (res.already_submitted) {
-        if (res.result?.released && res.result?.attempt_id) {
+      if (receipt) {
+        if (receipt.released && receipt.attempt_id) {
           router.replace({
             pathname: '/(student)/score',
-            params: { attemptId: String(res.result.attempt_id) },
+            params: { attemptId: String(receipt.attempt_id) },
           } as any);
         } else {
           router.replace('/(student)/finished' as any);
@@ -89,6 +114,7 @@ export default function ExamBriefingScreen() {
     } catch (err: any) {
       showToast(err?.message || 'Unable to start exam.');
     } finally {
+      startLock.current = false;
       setStarting(false);
     }
   };
@@ -97,7 +123,7 @@ export default function ExamBriefingScreen() {
     {
       icon: 'wifi',
       title: 'Save as you go',
-      body: 'Stay online and flag questions to review.',
+      body: 'Check the save status below your answers. Flag questions to review later.',
     },
     {
       icon: 'clock',
@@ -145,61 +171,57 @@ export default function ExamBriefingScreen() {
       }
     >
       <TourTarget id="student.brief.hero">
-        {loadingExam ? (
-          <GlassHeroCardSkeleton dark height={206} />
-        ) : (
-          <View style={styles.hero}>
-            <Svg
-              pointerEvents="none"
-              style={StyleSheet.absoluteFill}
-              width="100%"
-              height="100%"
-              preserveAspectRatio="none"
-              viewBox="0 0 100 100"
-            >
-              <Defs>
-                <LinearGradient id="briefGrad" x1="0" y1="0" x2="1" y2="0.85">
-                  <Stop offset="0" stopColor={isDark ? '#202020' : '#111111'} />
-                  <Stop offset="1" stopColor={isDark ? '#333333' : '#282828'} />
-                </LinearGradient>
-              </Defs>
-              <Rect x={0} y={0} width={100} height={100} fill="url(#briefGrad)" />
-            </Svg>
+        <View style={styles.hero}>
+          <Svg
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+            width="100%"
+            height="100%"
+            preserveAspectRatio="none"
+            viewBox="0 0 100 100"
+          >
+            <Defs>
+              <LinearGradient id="briefGrad" x1="0" y1="0" x2="1" y2="0.85">
+                <Stop offset="0" stopColor={isDark ? '#202020' : '#111111'} />
+                <Stop offset="1" stopColor={isDark ? '#333333' : '#282828'} />
+              </LinearGradient>
+            </Defs>
+            <Rect x={0} y={0} width={100} height={100} fill="url(#briefGrad)" />
+          </Svg>
 
-            <View style={styles.motifPos} pointerEvents="none">
-              <SignatureWeave seedKey={exam.title} size={117} paused={!isFocused} />
-            </View>
+          <View style={styles.motifPos} pointerEvents="none">
+            <SignatureWeave seedKey={exam.title} size={117} paused={!isFocused} />
+          </View>
 
-            <View style={styles.heroTop}>
-              <Text style={styles.micro}>
-                {(exam.is_jamb ? 'JAMB CBT' : `${exam.target_class} · School exam`).toUpperCase()}
+          <View style={styles.heroTop}>
+            <Text style={styles.micro}>
+              {(exam.is_jamb ? 'JAMB CBT' : `${exam.target_class} · School exam`).toUpperCase()}
+            </Text>
+            <Text style={styles.title}>{exam.title}</Text>
+          </View>
+
+          {/* Dashed ticket tear line with exact left/right semicircular paper notches */}
+          <View style={styles.ticketRow}>
+            <View style={[styles.notch, styles.notchLeft, { backgroundColor: colors.paper }]} />
+            <View style={styles.ticketLine} />
+            <View style={[styles.notch, styles.notchRight, { backgroundColor: colors.paper }]} />
+          </View>
+
+          <View style={styles.ticketStats}>
+            <View style={styles.ticketStat}>
+              <Icon name="clock" size={18} color="#ffffff" />
+              <Text style={styles.ticketVal}>
+                {isPaused ? 'Paused' : `${exam.duration_minutes} min`}
               </Text>
-              <Text style={styles.title}>{exam.title}</Text>
             </View>
-
-            {/* Dashed ticket tear line with exact left/right semicircular paper notches */}
-            <View style={styles.ticketRow}>
-              <View style={[styles.notch, styles.notchLeft, { backgroundColor: colors.paper }]} />
-              <View style={styles.ticketLine} />
-              <View style={[styles.notch, styles.notchRight, { backgroundColor: colors.paper }]} />
-            </View>
-
-            <View style={styles.ticketStats}>
-              <View style={styles.ticketStat}>
-                <Icon name="clock" size={18} color="#ffffff" />
-                <Text style={styles.ticketVal}>
-                  {isPaused ? 'Paused' : `${exam.duration_minutes} min`}
-                </Text>
-              </View>
-              <View style={styles.ticketStat}>
-                <Icon name="doc" size={18} color="#ffffff" />
-                <Text style={styles.ticketVal}>
-                  {exam.question_count} question{exam.question_count === 1 ? '' : 's'}
-                </Text>
-              </View>
+            <View style={styles.ticketStat}>
+              <Icon name="doc" size={18} color="#ffffff" />
+              <Text style={styles.ticketVal}>
+                {exam.question_count} question{exam.question_count === 1 ? '' : 's'}
+              </Text>
             </View>
           </View>
-        )}
+        </View>
       </TourTarget>
 
       {exam.subjects && exam.subjects.length > 1 ? (

@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet, Text } from 'react-native';
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -25,6 +25,13 @@ export const ToastNotice: React.FC = () => {
   const clearToast = useUiStore((s) => s.clearToast);
 
   const progress = useSharedValue(0);
+
+  // Android and web have a polite live region; VoiceOver needs an explicit announcement.
+  useEffect(() => {
+    if (message && Platform.OS === 'ios') {
+      AccessibilityInfo.announceForAccessibilityWithOptions(message, { queue: true });
+    }
+  }, [message, nonce]);
 
   useEffect(() => {
     if (!message) return;

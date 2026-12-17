@@ -96,16 +96,16 @@ export function normalizeStudentResultSummary(raw: any): StudentResultSummary {
     grade: released ? (raw?.grade ?? raw?.grade_label ?? null) : null,
     remark: released ? (raw?.remark ?? raw?.grade_remark ?? null) : null,
     released,
-    allow_review: isJamb ? false : Boolean(raw?.allow_review),
+    allow_review: released && !isJamb && Boolean(raw?.allow_review),
     submitted_at: raw?.submitted_at ?? raw?.completed_at ?? undefined,
     is_jamb: isJamb,
     jamb_score:
       released && jambResult?.utme_score != null
         ? Number(jambResult.utme_score)
-        : raw?.jamb_score != null
+        : released && raw?.jamb_score != null
         ? Number(raw.jamb_score)
         : null,
-    subject_breakdown: Array.isArray(rawSubjects)
+    subject_breakdown: released && Array.isArray(rawSubjects)
       ? rawSubjects.map((sb: any) => ({
           subject: String(sb?.subject ?? sb?.subject_name ?? sb?.name ?? ''),
           score: Number(sb?.score ?? sb?.correct ?? 0),
@@ -404,6 +404,7 @@ export async function startStudentExam(examId: number): Promise<StartExamRespons
     method: 'POST',
     body: { platform: 'mobile' },
   });
+  if (raw?.ok !== true) throw new Error('The school portal did not confirm this paper.');
   return normalizeStartExamResponse(raw, examId);
 }
 
@@ -436,10 +437,17 @@ export async function syncStudentAttempt(
   const raw = await apiRequest<any>(`/api/v1/portal/student/attempts/${attemptId}/sync`, {
     method: 'POST',
     body,
-    retries: 2,
+    // The exam screen retries dirty batches. Do not block final submission
+    // behind three long requests when a school connection is unavailable.
+    timeoutMs: 8000,
   });
 
-  const isSubmitted = Boolean(raw?.submitted || raw?.auto_submitted || raw?.force_submitted);
+  const isSubmitted = Boolean(raw?.submitted || raw?.auto_submitted || raw?.force_submitted ||
+    raw?.status === 'submitted' || raw?.status === 'force_submitted');
+  if (raw?.ok !== true || (raw.attempt_id && raw.attempt_id !== attemptId) ||
+      (isSubmitted ? raw.result?.attempt_id !== attemptId : !Number.isFinite(raw.remaining_seconds))) {
+    throw new Error('The school portal did not confirm saving your answers.');
+  }
   const receipt = isSubmitted && raw?.result ? normalizeSubmitReceipt(raw, attemptId) : null;
   const remRaw = raw?.remaining_seconds;
   const remainingSeconds =
@@ -486,6 +494,9 @@ export async function submitStudentAttempt(
     },
     retries: 2,
   });
+  if (raw?.ok !== true || raw.result?.attempt_id !== attemptId) {
+    throw new Error('Submission not confirmed. Please try again.');
+  }
   return normalizeSubmitReceipt(raw, attemptId);
 }
 
@@ -512,7 +523,7 @@ export async function fetchStudentResult(attemptId: string): Promise<StudentResu
     submitted_at: r.submitted_at ?? r.completed_at ?? undefined,
     released,
     // JAMB answers/corrections are strictly restricted to teachers
-    allow_review: isJamb ? false : Boolean(r.allow_review),
+    allow_review: released && !isJamb && Boolean(r.allow_review),
     score: released && r.score != null ? Number(r.score) : null,
     total_questions: Number(r.total_questions ?? r.total ?? 0),
     percentage: released && r.percentage != null ? Number(r.percentage) : null,
@@ -522,11 +533,11 @@ export async function fetchStudentResult(attemptId: string): Promise<StudentResu
     jamb_score:
       released && jambResult?.utme_score != null
         ? Number(jambResult.utme_score)
-        : r.jamb_score != null
+        : released && r.jamb_score != null
         ? Number(r.jamb_score)
         : null,
     jamb_result: released ? jambResult : null,
-    subject_breakdown: rawBreakdown.map((sb: any) => ({
+    subject_breakdown: (released ? rawBreakdown : []).map((sb: any) => ({
       subject: String(sb?.subject ?? sb?.subject_name ?? sb?.name ?? ''),
       score: Number(sb?.score ?? sb?.correct ?? 0),
       total: Number(sb?.total ?? sb?.questions ?? 0),
@@ -543,6 +554,6 @@ export async function fetchStudentResult(attemptId: string): Promise<StudentResu
           ? Math.round((Number(sb?.score ?? sb?.correct ?? 0) / Number(sb?.total ?? sb?.questions ?? 1)) * 100)
           : 0,
     })),
-    review_items: !isJamb && Array.isArray(r.review_items) ? r.review_items : undefined,
+    review_items: released && !isJamb && r.allow_review && Array.isArray(r.review_items) ? r.review_items : undefined,
   };
 }

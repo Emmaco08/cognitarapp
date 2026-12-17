@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import { Icon } from './Icon';
@@ -75,6 +75,23 @@ export function usePagination<T>(
   };
 }
 
+const target = 44;
+const controlsGap = 8;
+const pageGap = 5;
+
+// Reserve both arrows before fitting full-sized targets around the selected page.
+// Geist Mono has a 0.6em advance; round up for device scaling.
+export function pageWindow(page: number, total: number, width: number, fontScale = 1) {
+  const digits = String(total).length;
+  const pillWidth = Math.max(target, Math.ceil(8 * digits * Math.max(1, fontScale)) + 14);
+  const room = width - 2 * (target + controlsGap);
+  const slots = Math.floor((room + pageGap) / (pillWidth + pageGap));
+  if (slots < 1 || total <= 1) return [];
+  const size = Math.min(total, slots >= 5 ? 5 : slots >= 3 ? 3 : 1);
+  const start = Math.max(1, Math.min(total - size + 1, page - Math.floor(size / 2)));
+  return Array.from({ length: size }, (_, index) => start + index);
+}
+
 export interface PaginationBarProps {
   page: number;
   totalPages: number;
@@ -100,42 +117,35 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
   onGoToPage,
   onPageChange,
 }) => {
-  const { colors } = useTheme();
+  const { colors, width, edge } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  const [controlsWidth, setControlsWidth] = useState(0);
   if (totalPages <= 1 || totalItems === 0) return null;
 
-  const handlePrev = () => {
-    if (onPrev) onPrev();
-    else onPageChange?.(Math.max(1, page - 1));
-  };
-
-  const handleNext = () => {
-    if (onNext) onNext();
-    else onPageChange?.(Math.min(totalPages, page + 1));
-  };
-
-  const handleGoTo = (num: number) => {
-    if (onGoToPage) onGoToPage(num);
-    else onPageChange?.(num);
-  };
-
-  const pageNumbers: number[] = [];
-  if (totalPages <= 5) {
-    for (let i = 1; i <= totalPages; i++) pageNumbers.push(i);
-  } else {
-    const startP = Math.max(1, Math.min(page - 1, totalPages - 3));
-    const endP = Math.min(totalPages, startP + 3);
-    for (let i = startP; i <= endP; i++) pageNumbers.push(i);
-  }
+  const goTo = onGoToPage ?? onPageChange;
+  const canPrev = page > 1 && !!(onPrev || goTo);
+  const canNext = page < totalPages && !!(onNext || goTo);
+  const pageNumbers = goTo
+    ? pageWindow(page, totalPages, controlsWidth || width - 2 * edge - 30, fontScale)
+    : [];
 
   return (
     <View style={[styles.wrap, { borderColor: colors.rule, backgroundColor: colors.wash }]}>
-      <Text style={[styles.meta, { color: colors.muted }]}>
-        Showing {startIndex}-{endIndex} of {totalItems} {itemLabel}
+      <Text
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={`Page ${page} of ${totalPages}. Showing ${startIndex} to ${endIndex} of ${totalItems} ${itemLabel}`}
+        style={[styles.meta, { color: colors.muted }]}
+      >
+        {startIndex} to {endIndex} of {totalItems} {itemLabel} · {page}/{totalPages}
       </Text>
-      <View style={styles.controls}>
+      <View
+        onLayout={(event) => setControlsWidth(event.nativeEvent.layout.width)}
+        style={styles.controls}
+      >
         <Pressable
-          onPress={handlePrev}
-          disabled={page <= 1}
+          onPress={onPrev ?? (() => goTo?.(page - 1))}
+          disabled={!canPrev}
+          accessibilityState={{ disabled: !canPrev }}
           accessibilityRole="button"
           accessibilityLabel="Previous page"
           style={({ pressed }) => [
@@ -143,12 +153,11 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
             {
               backgroundColor: pressed ? colors.shade : colors.paper,
               borderColor: colors.rule,
-              opacity: page <= 1 ? 0.38 : 1,
+              opacity: canPrev ? 1 : 0.38,
             },
           ]}
         >
-          <Icon name="chevron-left" size={15} color={colors.ink} />
-          <Text style={[styles.navBtnText, { color: colors.ink }]}>Prev</Text>
+          <Icon name="chevron-left" size={18} color={colors.ink} />
         </Pressable>
 
         <View style={styles.pagesRow}>
@@ -157,7 +166,7 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
             return (
               <Pressable
                 key={num}
-                onPress={() => handleGoTo(num)}
+                onPress={() => goTo?.(num)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 accessibilityLabel={`Page ${num}`}
@@ -180,14 +189,12 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
               </Pressable>
             );
           })}
-          {totalPages > 5 && pageNumbers[pageNumbers.length - 1] < totalPages ? (
-            <Text style={[styles.ellipsis, { color: colors.muted }]}>/{totalPages}</Text>
-          ) : null}
         </View>
 
         <Pressable
-          onPress={handleNext}
-          disabled={page >= totalPages}
+          onPress={onNext ?? (() => goTo?.(page + 1))}
+          disabled={!canNext}
+          accessibilityState={{ disabled: !canNext }}
           accessibilityRole="button"
           accessibilityLabel="Next page"
           style={({ pressed }) => [
@@ -195,12 +202,11 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
             {
               backgroundColor: pressed ? colors.shade : colors.paper,
               borderColor: colors.rule,
-              opacity: page >= totalPages ? 0.38 : 1,
+              opacity: canNext ? 1 : 0.38,
             },
           ]}
         >
-          <Text style={[styles.navBtnText, { color: colors.ink }]}>Next</Text>
-          <Icon name="chevron-right" size={15} color={colors.ink} />
+          <Icon name="chevron-right" size={18} color={colors.ink} />
         </Pressable>
       </View>
     </View>
@@ -226,29 +232,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: controlsGap,
   },
   navBtn: {
-    flexDirection: 'row',
+    width: target,
+    height: target,
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    justifyContent: 'center',
     borderRadius: 14,
     borderWidth: 1,
-  },
-  navBtnText: {
-    fontFamily: fonts.semibold,
-    fontSize: 12.5,
   },
   pagesRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    flex: 1,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: pageGap,
   },
   pagePill: {
-    minWidth: 30,
-    height: 30,
+    minWidth: target,
+    minHeight: target,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
@@ -258,10 +262,5 @@ const styles = StyleSheet.create({
   pagePillText: {
     fontFamily: fonts.monoSemiBold,
     fontSize: 12,
-  },
-  ellipsis: {
-    fontFamily: fonts.monoMedium,
-    fontSize: 11.5,
-    marginLeft: 2,
   },
 });

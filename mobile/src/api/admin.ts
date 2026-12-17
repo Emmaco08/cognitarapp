@@ -98,10 +98,36 @@ function normalizeRosterMember(raw: any, defaultRole: UserRole): RosterMember {
   };
 }
 
+// A missing queue counter means "unknown", not "no work left".
+function queueCount(raw: unknown): number | undefined {
+  const n = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw;
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+}
+
 export async function fetchPortalControl(): Promise<PortalControlState> {
   const data = await apiRequest<any>('/api/v1/portal/control', { method: 'GET' });
   const sc = data?.school ?? data ?? {};
-  const counts = data?.counts ?? {};
+  const master = sc.online_portal_enabled ?? data?.portal_enabled;
+  const teachers = sc.online_teachers_enabled ?? data?.allow_teacher_login;
+  const students = sc.online_students_enabled ?? data?.allow_student_login;
+  if (data?.ok === false || [master, teachers, students].some((value) => typeof value !== 'boolean')) {
+    throw new Error('Unable to confirm portal access. Refresh and try again.');
+  }
+  const counts = data.counts ?? {};
+  // Mirror Desktop's Cloud panel via the summary endpoint. Never download the
+  // full school delta, or acknowledge a desktop import from a mobile device.
+  const desktopChanges = {
+    submissions: queueCount(counts.unsynced_submissions),
+    exams: queueCount(counts.online_created_exams),
+    questions: queueCount(counts.online_created_questions),
+    teachers: queueCount(counts.online_created_teachers),
+    students: queueCount(counts.online_created_students),
+  };
+  const breakdown = Object.values(desktopChanges);
+  const pending = queueCount(counts.pullable_total ?? data.pending_desktop_imports)
+    ?? (breakdown.every((n): n is number => n !== undefined)
+      ? queueCount(breakdown.reduce((sum, n) => sum + n, 0))
+      : undefined);
   const rawChanges = Array.isArray(data?.recent_changes)
     ? data.recent_changes
     : Array.isArray(data?.sync_events)
@@ -110,14 +136,15 @@ export async function fetchPortalControl(): Promise<PortalControlState> {
   const rawBackups = Array.isArray(data?.backups) ? data.backups : [];
 
   return {
-    portal_enabled: sc.online_portal_enabled ?? data.portal_enabled ?? true,
-    allow_student_login: sc.online_students_enabled ?? data.allow_student_login ?? true,
-    allow_teacher_login: sc.online_teachers_enabled ?? data.allow_teacher_login ?? true,
+    portal_enabled: master,
+    allow_student_login: students,
+    allow_teacher_login: teachers,
     school_notice: String(sc.online_portal_notice ?? data.school_notice ?? ''),
     active_exams_count: Number(counts.active_exams ?? data.active_exams_count ?? 0),
     live_sittings_count: Number(counts.live_sittings_count ?? counts.live_sittings ?? data.live_sittings_count ?? 0),
     pending_students_count: Number(counts.pending_students ?? data.pending_students_count ?? 0),
-    pending_desktop_imports: Number(counts.pullable_total ?? data.pending_desktop_imports ?? 0),
+    pending_desktop_imports: pending,
+    desktop_changes: desktopChanges,
     last_sync_at: sc.online_synced_at ?? data.last_sync_at ?? null,
     sync_events: rawChanges.map((ev: any) => ({
       id: ev?.local_id ?? ev?.id,
@@ -128,7 +155,7 @@ export async function fetchPortalControl(): Promise<PortalControlState> {
           }`
       ),
       created_at: ev?.created_at ?? ev?.updated_at ?? undefined,
-      imported: Boolean(ev?.imported),
+      imported: typeof ev?.imported === 'boolean' ? ev.imported : undefined,
     })),
     backups: rawBackups.map((b: any) => {
       const bytes = Number(b?.compressed_bytes ?? b?.raw_size_bytes ?? 0);
@@ -145,39 +172,27 @@ export async function fetchPortalControl(): Promise<PortalControlState> {
   };
 }
 
-export async function fetchSyncDelta(): Promise<{
-  ok: boolean;
-  counts?: Record<string, number>;
-  summary?: string;
-  raw?: any;
-}> {
-  const data = await apiRequest<any>('/api/v1/portal/sync/delta', { method: 'GET' });
-  return {
-    ok: Boolean(data?.ok ?? true),
-    counts: data?.counts,
-    summary: data?.summary,
-    raw: data,
-  };
-}
-
 export async function updatePortalControl(payload: {
   portal_enabled?: boolean;
   allow_student_login?: boolean;
   allow_teacher_login?: boolean;
   school_notice?: string;
-  action?: 'create_backup' | 'mark_imported';
 }): Promise<{ ok: boolean; control?: PortalControlState; message?: string }> {
   const body: Record<string, unknown> = {};
   if (payload.portal_enabled !== undefined) body.online_portal_enabled = payload.portal_enabled;
   if (payload.allow_student_login !== undefined) body.online_students_enabled = payload.allow_student_login;
   if (payload.allow_teacher_login !== undefined) body.online_teachers_enabled = payload.allow_teacher_login;
   if (payload.school_notice !== undefined) body.online_portal_notice = payload.school_notice;
-  if (payload.action) body.action = payload.action;
 
-  return apiRequest('/api/v1/portal/control', {
+  if (Object.keys(body).length === 0) throw new Error('No access change specified.');
+  const result = await apiRequest<{ ok: boolean; message?: string }>('/api/v1/portal/control', {
     method: 'PATCH',
     body,
   });
+  if (result?.ok !== true) {
+    throw new Error(result?.message || 'Unable to confirm the access change.');
+  }
+  return result;
 }
 
 export async function fetchRoster(query?: {

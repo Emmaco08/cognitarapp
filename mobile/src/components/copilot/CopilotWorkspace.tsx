@@ -73,6 +73,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import { BottomSheet, Icon, Tag } from '../ui';
 import { fetchCopilotWelcome } from '../../api/copilot';
+import { patchKey } from '../../api/copilotReview';
 import { CopilotParticles } from '../art/CopilotParticles';
 import { setNextNavIntent } from '../../motion/navigationIntent';
 import { CopilotMarkdown } from './CopilotMarkdown';
@@ -405,6 +406,7 @@ export const CopilotWorkspace: React.FC<{
   const [bubbleMenu, setBubbleMenu] = useState<{ msg: CopilotMessage; top: number } | null>(null);
   const [moreActionsMsg, setMoreActionsMsg] = useState<CopilotMessage | null>(null);
   const [dislikeMsgId, setDislikeMsgId] = useState<string | null>(null);
+  const cardLock = useRef(false);
   const [cardBusyKey, setCardBusyKey] = useState<string | null>(null);
   const [flyingMsgId, setFlyingMsgId] = useState<string | null>(null);
   const [animatingReplyId, setAnimatingReplyId] = useState<string | null>(null);
@@ -981,9 +983,22 @@ export const CopilotWorkspace: React.FC<{
     undoPayload?: Record<string, unknown> | null;
   }) => {
     const busyKey = `${params.msgId}:${params.cardKind}:${params.actionIndex ?? 0}`;
-    if (cardBusyKey) return;
+    if (cardLock.current || cardBusyKey) return;
+    const current = useCopilotStore.getState();
+    if (current.activeThreadId !== activeThreadId || current.privateMode !== privateMode) return;
+    const before = current.messages.find(m => m.id === params.msgId);
+    if (!before) return;
+    if (params.cardKind === 'patch') {
+      const patch = before.question_patch;
+      if (!patch || (params.undo
+        ? patch.state !== 'applied' || !patch.undo_payload
+        : patch.state !== 'pending' || patch.receipt)) return;
+    }
+    cardLock.current = true;
     setCardBusyKey(busyKey);
-    const idem = params.idempotencyKey || generateClientUuid();
+    const idem = params.idempotencyKey || (params.cardKind === 'patch'
+      ? patchKey(activeThreadId, params.msgId, Boolean(params.undo))
+      : generateClientUuid());
 
     try {
       const res = await executeCopilotAction(
@@ -1002,7 +1017,10 @@ export const CopilotWorkspace: React.FC<{
         roleScope
       );
 
-      const targetMsg = messages.find((m) => m.id === params.msgId);
+      const latest = useCopilotStore.getState();
+      if (current.accountScopeKey !== latest.accountScopeKey || current.activeThreadId !== latest.activeThreadId ||
+        current.privateMode !== latest.privateMode) return;
+      const targetMsg = latest.messages.find((m) => m.id === params.msgId);
       if (!targetMsg) return;
 
       const nextCardState: 'applied' | 'undone' | 'pending' = params.undo
@@ -1071,7 +1089,11 @@ export const CopilotWorkspace: React.FC<{
           post_followups: res.ok ? res.post_followups : undefined,
           question_patch: {
             ...targetMsg.question_patch,
-            state: nextCardState,
+            state: res.ok && res.status === 'succeeded' ? nextCardState : 'pending',
+            pending_write: res.status === 'unknown' ? {
+              undo: Boolean(params.undo),
+              count: Array.isArray(params.actionPayload.questions) ? params.actionPayload.questions.length : 0,
+            } : undefined,
             result_message: res.summary,
             undo_payload: res.undo_payload ?? null,
             receipt: res.receipt,
@@ -1081,7 +1103,8 @@ export const CopilotWorkspace: React.FC<{
       }
 
       if (res.ok) {
-        showToast(res.status === 'pending_approval' ? 'Submitted for approval' : 'Done');
+        showToast(res.status === 'pending_approval' ? 'Submitted for approval'
+          : res.status === 'partial' ? 'Partially completed. Review the receipt.' : 'Done');
         void queryClient.invalidateQueries();
       } else {
         showToast(res.summary);
@@ -1089,17 +1112,45 @@ export const CopilotWorkspace: React.FC<{
     } catch (err: any) {
       showToast(err?.message || 'Action could not be completed.');
     } finally {
+      cardLock.current = false;
       setCardBusyKey(null);
     }
   };
 
   const handleReconcileOperation = async (msgId: string, operationId: string) => {
+    if (cardLock.current) return;
+    cardLock.current = true;
+    const current = useCopilotStore.getState();
     setCardBusyKey(`reconcile:${operationId}`);
     try {
       const res = await reconcileCopilotOperation(operationId, roleScope);
+      const latest = useCopilotStore.getState();
+      if (current.accountScopeKey !== latest.accountScopeKey || current.activeThreadId !== latest.activeThreadId ||
+        current.privateMode !== latest.privateMode) return;
       if (res.found && res.receipt) {
-        const target = messages.find((m) => m.id === msgId);
-        if (target?.input_card?.receipt?.operation_id === operationId) {
+        const target = latest.messages.find((m) => m.id === msgId);
+        if (target?.question_patch?.receipt?.operation_id === operationId) {
+          const patch = target.question_patch;
+          const pending = patch.pending_write;
+          const count = res.response_body?.inserted_count ?? res.receipt.counts?.applied;
+          if (res.receipt.status === 'succeeded' && (!res.ok || !pending ||
+            (!pending.undo && (count !== pending.count || res.receipt.counts?.failed)))) {
+            showToast('Count not confirmed. Check the paper before trying again.');
+            return;
+          }
+          updateMessage(msgId, {
+            question_patch: {
+              ...patch,
+              state: res.receipt.status === 'succeeded' ? pending?.undo ? 'undone' : 'applied' : 'pending',
+              pending_write: res.receipt.status === 'unknown' ? pending : undefined,
+              receipt: res.receipt,
+              result_message: res.receipt.public_summary,
+              undo_payload: res.receipt.status === 'succeeded' && !pending?.undo
+                ? res.response_body?.undo_payload ?? null : null,
+            },
+          });
+          if (res.receipt.status === 'succeeded' || res.receipt.status === 'partial') void queryClient.invalidateQueries();
+        } else if (target?.input_card?.receipt?.operation_id === operationId) {
           updateMessage(msgId, {
             input_card: {
               ...target.input_card,
@@ -1119,11 +1170,12 @@ export const CopilotWorkspace: React.FC<{
         }
         showToast(`Status verified: ${res.receipt.status.replace('_', ' ')}`);
       } else {
-        showToast('No completed change was recorded for that request.');
+        showToast('No matching receipt yet. Check the paper before trying again.');
       }
     } catch {
       showToast('Could not verify status right now.');
     } finally {
+      cardLock.current = false;
       setCardBusyKey(null);
     }
   };
@@ -1488,7 +1540,7 @@ export const CopilotWorkspace: React.FC<{
                               <VisualBlocksView blocks={msg.visual_blocks.filter(b => b.type !== 'web_sources' || !msg.sources?.length)} />
                             ) : null}
 
-                            {msg.receipt && !msg.input_card && proposals.length === 0 ? (
+                            {msg.receipt && !msg.input_card && !msg.question_patch && proposals.length === 0 ? (
                               <ReceiptBannerView
                                 receipt={msg.receipt}
                                 busy={cardBusyKey === `reconcile:${msg.receipt.operation_id}`}
@@ -1643,7 +1695,7 @@ export const CopilotWorkspace: React.FC<{
                                 patch={msg.question_patch}
                                 profile={actorProfile}
                                 roleScope={roleScope}
-                                busy={cardBusyKey === `${msg.id}:patch:0`}
+                                busy={Boolean(cardBusyKey)}
                                 onApply={async (applyArgs, actionType) => {
                                   await handleRunConfirmedAction({
                                     msgId: msg.id,
@@ -1658,6 +1710,7 @@ export const CopilotWorkspace: React.FC<{
                                   });
                                 }}
                                 onDiscard={() => {
+                                  if (cardLock.current) return;
                                   updateMessage(msg.id, {
                                     question_patch: { ...msg.question_patch!, state: 'cancelled' },
                                   });

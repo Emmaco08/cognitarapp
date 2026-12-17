@@ -77,7 +77,7 @@ export const TopBar: React.FC<{
         triggerKey={isFocused ? title : 'blur'}
         style={styles.topTitleWrap}
       >
-        <Text numberOfLines={1} style={[styles.topTitle, { color: colors.ink }]}>
+        <Text accessibilityRole="header" numberOfLines={2} style={[styles.topTitle, { color: colors.ink }]}>
           {title}
         </Text>
       </RiseView>
@@ -107,7 +107,7 @@ export const PageHead: React.FC<{
       ]}
     >
       <View style={styles.grow}>
-        <Text style={[styles.pageTitle, { color: colors.ink, fontSize: isCompactWidth ? 27 : 31 }]}>
+        <Text accessibilityRole="header" style={[styles.pageTitle, { color: colors.ink, fontSize: isCompactWidth ? 27 : 31 }]}>
           {title}
         </Text>
         {description ? (
@@ -229,7 +229,7 @@ export const DashHead: React.FC<{
         </Animated.View>
       </View>
       <View style={styles.grow}>
-        <Text numberOfLines={1} style={[styles.dashSchool, { color: colors.ink }]}>
+        <Text accessibilityRole="header" numberOfLines={2} style={[styles.dashSchool, { color: colors.ink }]}>
           {schoolName}
         </Text>
         <Text numberOfLines={1} style={[styles.dashSub, { color: colors.muted }]}>

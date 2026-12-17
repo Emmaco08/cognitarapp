@@ -25,10 +25,12 @@ export interface NavTabItem {
 const NavTabButton: React.FC<{
   item: NavTabItem;
   focused: boolean;
+  selected: boolean;
+  onLongPress: () => void;
   copilotBusy?: boolean;
   compactEmblem?: boolean;
   onPress: () => void;
-}> = ({ item, focused, copilotBusy = false, compactEmblem = false, onPress }) => {
+}> = ({ item, focused, selected, onLongPress, copilotBusy = false, compactEmblem = false, onPress }) => {
   const { colors, reduceMotion } = useTheme();
   const { animStyle: pressStyle, onPressIn, onPressOut } = useV11PressScale(false);
 
@@ -56,10 +58,11 @@ const NavTabButton: React.FC<{
     <Animated.View style={[styles.tabWrap, pressStyle]}>
       <Pressable
         onPress={onPress}
+        onLongPress={onLongPress}
         onPressIn={onPressIn}
         onPressOut={onPressOut}
         accessibilityRole="tab"
-        accessibilityState={{ selected: focused }}
+        accessibilityState={{ selected, busy: copilotBusy }}
         accessibilityLabel={item.label}
         style={styles.tabItem}
       >
@@ -76,7 +79,7 @@ const NavTabButton: React.FC<{
           </Animated.View>
         )}
         <Text
-          numberOfLines={1}
+          numberOfLines={2}
           style={[
             styles.tabLabel,
             {
@@ -114,6 +117,7 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
     };
   }, []);
 
+  const visibleItems = items.filter((item) => state.routes.some((r) => r.name === item.name));
   const activeRouteName = state.routes[state.index]?.name;
   const [pendingRouteName, setPendingRouteName] = useState<string | null>(null);
 
@@ -124,15 +128,16 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
   const visualRouteName = pendingRouteName ?? activeRouteName;
   const activePos = Math.max(
     0,
-    items.findIndex((item) => item.name === visualRouteName)
+    visibleItems.findIndex((item) => item.name === visualRouteName)
   );
-  const isCopilotActive = items[activePos]?.isCopilot === true;
+  const isCopilotActive = visibleItems[activePos]?.isCopilot === true;
 
   // Exact V11 formula (appmotion.md line 61): left = 10 + (barWidth - 20) * place - 13.5
-  const barWidth = Math.max(260, width);
-  const place = (activePos + 0.5) / Math.max(items.length, 1);
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  const barWidth = (measuredWidth || width) - insets.left - insets.right;
+  const place = (activePos + 0.5) / Math.max(visibleItems.length, 1);
   const targetLeft =
-    10 + (barWidth - 20) * place - components.bottomNav.indicatorWidth / 2;
+    insets.left + 10 + (barWidth - 20) * place - components.bottomNav.indicatorWidth / 2;
 
   const indicatorX = useSharedValue(targetLeft);
   const indicatorOpacity = useSharedValue(isCopilotActive ? 0 : 1);
@@ -160,6 +165,11 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
 
   return (
     <View
+      accessibilityRole="tablist"
+      accessibilityLabel="Main navigation"
+      accessibilityElementsHidden={keyboardOpen}
+      importantForAccessibility={keyboardOpen ? 'no-hide-descendants' : 'auto'}
+      onLayout={(event) => setMeasuredWidth(event.nativeEvent.layout.width)}
       pointerEvents={keyboardOpen ? 'none' : 'auto'}
       style={[
         styles.navBar,
@@ -167,17 +177,10 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
           backgroundColor: colors.paper,
           borderTopColor: colors.rule,
           paddingBottom: Math.max(16, insets.bottom + 10),
+          paddingLeft: 10 + insets.left,
+          paddingRight: 10 + insets.right,
         },
-        keyboardOpen
-          ? {
-              height: 0,
-              overflow: 'hidden',
-              paddingTop: 0,
-              paddingBottom: 0,
-              borderTopWidth: 0,
-              opacity: 0,
-            }
-          : null,
+        keyboardOpen ? { display: 'none' } : null,
       ]}
     >
       <Animated.View
@@ -191,7 +194,7 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
         ]}
       />
 
-      {items.map((item, itemIndex) => {
+      {visibleItems.map((item, itemIndex) => {
         const route = state.routes.find((r) => r.name === item.name);
         if (!route) return null;
         const focused = route.name === visualRouteName;
@@ -202,11 +205,12 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
             target: route.key,
             canPreventDefault: true,
           });
+          if (event.defaultPrevented) return;
           if (route.name === activeRouteName && item.isCopilot) {
             triggerCenterRetap();
             return;
           }
-          if (route.name !== activeRouteName && !event.defaultPrevented) {
+          if (route.name !== activeRouteName) {
             const dir: -1 | 0 | 1 =
               itemIndex > activePos ? 1 : itemIndex < activePos ? -1 : 0;
             setPendingRouteName(route.name);
@@ -220,6 +224,8 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
             key={item.name}
             item={item}
             focused={focused}
+            selected={route.name === activeRouteName}
+            onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}
             copilotBusy={item.isCopilot ? copilotBusy : false}
             compactEmblem={height <= 670}
             onPress={onPress}
@@ -234,7 +240,6 @@ const styles = StyleSheet.create({
   navBar: {
     flexDirection: 'row',
     paddingTop: 9,
-    paddingHorizontal: 10,
     borderTopWidth: 1,
     position: 'relative',
     overflow: 'visible',
@@ -261,6 +266,8 @@ const styles = StyleSheet.create({
     overflow: 'visible',
   },
   tabLabel: {
+    textAlign: 'center',
+    maxWidth: '100%',
     fontSize: 10.5,
     lineHeight: 14,
     letterSpacing: -0.1,

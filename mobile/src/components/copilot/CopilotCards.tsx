@@ -32,6 +32,7 @@ import {
   CopilotV12Receipt,
   CopilotVisualBlock,
 } from '../../api/types';
+import { needsReview, questionIssue } from '../../api/copilotReview';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import { Icon, PrimaryButton, ProgressBar, SecondaryButton, Tag } from '../ui';
@@ -121,7 +122,7 @@ export const ReceiptBannerView: React.FC<{
 
       {isPending ? (
         <Text style={[styles.receiptSubNote, { color: colors.muted }]}>
-          Sign-in details stay inactive until a School Administrator approves this registration.
+          A school administrator must approve this request before it takes effect.
         </Text>
       ) : null}
 
@@ -877,13 +878,6 @@ export const PlanCardView: React.FC<{
 /* ============================================================================
  * 4. QuestionPatchCard (Regular + Common Entrance Question Picker + OCR Review)
  * ==========================================================================*/
-function isQuestionFlagged(op: CopilotQuestionPatchOp): boolean {
-  const ans = String(op.answer || '').trim().toUpperCase();
-  const validAns = ans === 'A' || ans === 'B' || ans === 'C' || ans === 'D';
-  const missingCore = !String(op.question || '').trim() || !String(op.option1 || '').trim() || !String(op.option2 || '').trim();
-  return Boolean(op.flagged || !validAns || missingCore || op.verification?.ok === false);
-}
-
 export const QuestionPatchCard: React.FC<{
   patch: CopilotQuestionPatch;
   profile: CopilotActorProfile | null;
@@ -896,16 +890,19 @@ export const QuestionPatchCard: React.FC<{
   onReconcile?: (operationId: string) => void;
 }> = ({ patch, profile, roleScope, busy, onApply, onDiscard, onUndo, onOpenHandover, onReconcile }) => {
   const { colors } = useTheme();
-  const isCe = patch.target_exam_kind === 'ce_exam' || roleScope === 'admin';
+  const isCe = patch.target_exam_kind === 'ce_exam';
   const examChoices = useMemo(
-    () => (isCe ? profile?.accessible_ce_exams ?? [] : profile?.accessible_exams ?? []),
+    () => (isCe ? profile?.accessible_ce_exams ?? [] : profile?.accessible_exams ?? [])
+      .filter(ex => !ex.active && Number.isSafeInteger(Number(ex.id)) && Number(ex.id) > 0),
     [isCe, profile]
   );
 
   const [ops, setOps] = useState<CopilotQuestionPatchOp[]>(patch.ops);
   const [selected, setSelected] = useState<boolean[]>(() => patch.ops.map((q) => !q.excluded));
   const [targetExamId, setTargetExamId] = useState<string>(() => {
-    if (patch.target_exam_id) return String(patch.target_exam_id);
+    if (patch.target_exam_id && examChoices.some(ex => Number(ex.id) === patch.target_exam_id)) {
+      return String(patch.target_exam_id);
+    }
     if (patch.default_target === '__new__') return '__new__';
     return "";
   });
@@ -926,7 +923,16 @@ export const QuestionPatchCard: React.FC<{
     patch.class_name || availableClasses[0] || (isCe ? 'JSS 1' : '')
   );
   const [showTargetPicker, setShowTargetPicker] = useState(false);
-  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  // Keep partial edits local until the teacher explicitly accepts them. Back cancels edits.
+  const [editor, setEditor] = useState<{ index: number; draft: CopilotQuestionPatchOp } | null>(null);
+  const editingIdx = editor?.index ?? null;
+  const editingOp = editor?.draft;
+  const editIssue = editingOp ? questionIssue(editingOp) : undefined;
+  const beginReview = (index: number) => {
+    if (busy) return;
+    const original = ops[index];
+    setEditor({ index, draft: { ...original, answer: needsReview(original) ? '' : original.answer } });
+  };
 
   const cardEnter = useSharedValue(0);
   const closedEnter = useSharedValue(0);
@@ -957,14 +963,14 @@ export const QuestionPatchCard: React.FC<{
   }));
 
   if (patch.state === "cancelled") return <DismissedAction title="Question review"/>;
-  if (patch.receipt && (patch.state === 'applied' || patch.receipt.status !== 'succeeded')) {
+  if (patch.receipt) {
     return (
       <ReceiptBannerView
         receipt={patch.receipt}
         busy={busy}
         onOpenHandover={onOpenHandover}
         onReconcile={onReconcile}
-        onUndo={patch.undo_payload && onUndo ? () => void onUndo() : undefined}
+        onUndo={patch.state === 'applied' && patch.undo_payload && onUndo ? () => void onUndo() : undefined}
       />
     );
   }
@@ -1004,31 +1010,38 @@ export const QuestionPatchCard: React.FC<{
     );
   }
 
+  if (roleScope === 'admin' && !isCe) {
+    return <Text style={[styles.cardSub, { color: colors.ink }]}>Administrators can only add questions to Common Entrance papers.</Text>;
+  }
+
   const selectedOps = ops.filter((_, i) => selected[i]);
   const unresolvedFlaggedIndices = ops
     .map((q, idx) => ({ q, idx }))
-    .filter(({ q, idx }) => selected[idx] && isQuestionFlagged(q))
+    .filter(({ q, idx }) => selected[idx] && needsReview(q))
     .map(({ idx }) => idx);
   const blockedByFlags = unresolvedFlaggedIndices.length > 0;
 
   const selectedExam = examChoices.find((e) => String(e.id) === targetExamId);
+  const creating = targetExamId === '__new__';
+  const incompleteTarget = creating && (!newExamName.trim() || !newExamClass.trim());
+  const nextReview = unresolvedFlaggedIndices.find(i => i !== editingIdx);
   const targetLabel =
     targetExamId === '__new__'
       ? `+ Create new: ${newExamName}`
-      : selectedExam?.name || patch.exam_name || 'Select target paper';
+      : selectedExam?.name || 'Choose an inactive paper';
 
   const handleApplyPress = async () => {
-    if (!targetExamId) { setShowTargetPicker(true); return; }
-    if (!selectedOps.length || blockedByFlags) return;
+    if (busy || incompleteTarget || !selectedOps.length || blockedByFlags || selectedOps.length > 100) return;
+    if (!creating && !selectedExam) { setShowTargetPicker(true); return; }
     const actionType = isCe ? 'insert_ce_questions' : 'insert_questions_to_exam';
     const cleanQuestions = selectedOps.map((q) => ({
       section: q.section || patch.section_name || 'Section A',
-      question: q.question,
-      option1: q.option1,
-      option2: q.option2,
-      option3: q.option3,
-      option4: q.option4,
-      answer: q.answer.toUpperCase(),
+      question: q.question.trim(),
+      option1: q.option1.trim(),
+      option2: q.option2.trim(),
+      option3: q.option3?.trim() ?? '',
+      option4: q.option4?.trim() ?? '',
+      answer: q.answer.trim().toUpperCase(),
       difficulty: q.difficulty || 'medium',
       explanation: q.explanation || '',
       mandatory: Boolean(q.mandatory),
@@ -1041,8 +1054,8 @@ export const QuestionPatchCard: React.FC<{
       ...(patch.passage_group ? { passage_group: patch.passage_group } : {}),
     };
     if (targetExamId === '__new__') {
-      const cleanName = newExamName.trim() || (isCe ? 'Common Entrance Paper' : 'New Draft Exam');
-      const cleanClass = newExamClass.trim() || availableClasses[0] || (isCe ? 'JSS 1' : 'General');
+      const cleanName = newExamName.trim();
+      const cleanClass = newExamClass.trim();
       if (isCe) {
         params.create_ce_exam = {
           name: cleanName,
@@ -1063,11 +1076,14 @@ export const QuestionPatchCard: React.FC<{
       params.exam_id = eid;
       params.exam_local_id = eid;
       if (isCe) params.ce_exam_id = eid;
+      if (eid === patch.target_exam_id && patch.target_section_id &&
+        selectedExam?.sections?.some(s => Number(s.id) === patch.target_section_id)) {
+        params.section_id = patch.target_section_id;
+      }
     }
     await onApply(params, actionType);
   };
 
-  const editingOp = editingIdx !== null ? ops[editingIdx] : null;
 
   return (
     <Animated.View
@@ -1091,9 +1107,15 @@ export const QuestionPatchCard: React.FC<{
         <Text style={[styles.cardSub, { color: colors.muted, marginTop: 6 }]}>{patch.summary}</Text>
       ) : null}
 
+      {patch.research ? (
+        <Text style={[styles.cardSub, { color: colors.ink, marginTop: 8 }]}>
+          Open Sources above to check the facts. Choose the correct answer for each question you include.
+        </Text>
+      ) : null}
       {blockedByFlags ? (
         <Pressable
-          onPress={() => setEditingIdx(unresolvedFlaggedIndices[0])}
+          accessibilityRole="button"
+          onPress={() => beginReview(unresolvedFlaggedIndices[0])}
           style={[
             styles.closedCard,
             { backgroundColor: colors.wash, borderColor: colors.ink, marginTop: 8 },
@@ -1101,15 +1123,15 @@ export const QuestionPatchCard: React.FC<{
         >
           <Icon name="alert" size={15} color={colors.ink} />
           <Text style={[styles.closedText, { color: colors.ink, flex: 1 }]}>
-            {unresolvedFlaggedIndices.length} selected question
-            {unresolvedFlaggedIndices.length === 1 ? '' : 's'} need review before import. Tap to check Q
-            {unresolvedFlaggedIndices[0] + 1}.
+            {selectedOps.length - unresolvedFlaggedIndices.length} of {selectedOps.length} checked · Review Q{unresolvedFlaggedIndices[0] + 1}
           </Text>
         </Pressable>
       ) : null}
 
       {/* Target exam picker */}
       <Pressable
+        disabled={busy}
+        accessibilityRole="button"
         onPress={() => setShowTargetPicker(true)}
         style={[styles.selectTrigger, { backgroundColor: colors.wash, borderColor: colors.rule, marginTop: 10 }]}
       >
@@ -1168,11 +1190,16 @@ export const QuestionPatchCard: React.FC<{
         </View>
       ) : null}
 
+      {incompleteTarget || selectedOps.length > 100 ? (
+        <Text style={[styles.cardSub, { color: colors.ink }]}>
+          {incompleteTarget ? 'Enter a paper name and class.' : 'Select at most 100 questions per import.'}
+        </Text>
+      ) : null}
       {/* Question preview list */}
       <View style={styles.qList}>
         {ops.map((op, idx) => {
           const isChecked = selected[idx];
-          const needsCheck = isQuestionFlagged(op);
+          const needsCheck = needsReview(op);
           return (
             <RiseView key={idx} y={8} delay={Math.min(idx, 6) * 35} duration={220} curve="css">
               <View
@@ -1191,6 +1218,9 @@ export const QuestionPatchCard: React.FC<{
                       setSelected((prev) => prev.map((v, i) => (i === idx ? !v : v)))
                     }
                     accessibilityRole="checkbox"
+                    disabled={busy}
+                    hitSlop={8}
+                    accessibilityLabel={'Include question ' + (idx + 1)}
                     accessibilityState={{ checked: isChecked }}
                     style={({ pressed }) => [
                       styles.checkBox,
@@ -1204,13 +1234,13 @@ export const QuestionPatchCard: React.FC<{
                     {isChecked ? <Icon name="check" size={12} color={colors.paper} /> : null}
                   </Pressable>
                   <Text style={[styles.qMeta, { color: colors.muted, flex: 1 }]}>
-                    Q{idx + 1} · {op.answer ? `Answer ${op.answer.toUpperCase()}` : 'Answer missing'}
+                    Q{idx + 1} · {needsCheck && op.answer ? 'Suggested ' + op.answer : op.answer ? `Answer ${op.answer.toUpperCase()}` : 'Answer missing'}
                     {op.source_page !== undefined ? ` · Page ${op.source_page}` : ''}
                     {op.difficulty ? ` · ${op.difficulty}` : ''}
                   </Text>
                   {needsCheck ? <Tag label="Needs check" inverted={isChecked} /> : null}
                   <Pressable
-                    onPress={() => setEditingIdx(idx)}
+                    onPress={() => beginReview(idx)}
                     accessibilityRole="button"
                     accessibilityLabel={`Review question ${idx + 1}`}
                     hitSlop={8}
@@ -1223,7 +1253,7 @@ export const QuestionPatchCard: React.FC<{
                     {op.flag_reason || op.verification?.note}
                   </Text>
                 ) : null}
-                <Pressable onPress={() => setEditingIdx(idx)}>
+                <Pressable onPress={() => beginReview(idx)}>
                   <InlineMathText
                     text={op.question}
                     style={[styles.qStem, { color: colors.ink }]}
@@ -1264,22 +1294,23 @@ export const QuestionPatchCard: React.FC<{
       </View>
 
       <View style={styles.actionsRow}>
-        <SecondaryButton title="Discard" compact onPress={onDiscard} style={{ flex: 0.4 }} />
+        <SecondaryButton title="Discard" compact disabled={busy} onPress={onDiscard} style={{ flex: 0.4 }} />
         <PrimaryButton
           title={
             busy
               ? 'Adding...'
-              : !targetExamId ? 'Choose paper' : blockedByFlags
-              ? `Review ${unresolvedFlaggedIndices.length} flagged`
+              : blockedByFlags
+              ? 'Review Q' + (unresolvedFlaggedIndices[0] + 1)
+              : !selectedExam && !creating ? 'Choose paper'
               : `Add ${selectedOps.length} question${selectedOps.length === 1 ? '' : 's'}`
           }
           icon={blockedByFlags ? 'alert' : 'plus'}
           variant="compact"
           loading={busy}
-          disabled={selectedOps.length === 0}
+          disabled={busy || selectedOps.length === 0 || (!blockedByFlags && (incompleteTarget || selectedOps.length > 100))}
           onPress={() => {
             if (blockedByFlags) {
-              setEditingIdx(unresolvedFlaggedIndices[0]);
+              beginReview(unresolvedFlaggedIndices[0]);
               return;
             }
             void handleApplyPress();
@@ -1347,15 +1378,15 @@ export const QuestionPatchCard: React.FC<{
         visible={editingIdx !== null && Boolean(editingOp)}
         transparent
         animationType="fade"
-        onRequestClose={() => setEditingIdx(null)}
+        onRequestClose={() => setEditor(null)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setEditingIdx(null)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setEditor(null)}>
           <Pressable
             onPress={() => {}}
             style={[styles.pickerSheet, { backgroundColor: colors.paper, borderColor: colors.rule }]}
           >
             {editingOp && editingIdx !== null ? (
-              <ScrollView style={{ maxHeight: 500 }}>
+              <ScrollView key={editingIdx} keyboardShouldPersistTaps="handled" style={{ maxHeight: 500 }}>
                 <View style={[styles.cardTopRow, { marginBottom: 10 }]}>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.formTitle, { color: colors.ink }]}>
@@ -1390,7 +1421,7 @@ export const QuestionPatchCard: React.FC<{
                   </Pressable>
                 </View>
 
-                {isQuestionFlagged(editingOp) ? (
+                {needsReview(editingOp) ? (
                   <View
                     style={[
                       styles.closedCard,
@@ -1399,9 +1430,8 @@ export const QuestionPatchCard: React.FC<{
                   >
                     <Icon name="alert" size={14} color={colors.ink} />
                     <Text style={[styles.tinyLabel, { color: colors.ink, flex: 1 }]}>
-                      {editingOp.flag_reason ||
-                        editingOp.verification?.note ||
-                        'Confirm stem, options, and answer key before importing.'}
+                      {ops[editingIdx].answer ? 'Suggested ' + ops[editingIdx].answer + '. ' : ''}
+                      {editingOp.flag_reason || 'Check the prompt and choices, then pick the answer.'}
                     </Text>
                   </View>
                 ) : null}
@@ -1412,7 +1442,7 @@ export const QuestionPatchCard: React.FC<{
                     multiline
                     value={editingOp.question}
                     onChangeText={(txt) =>
-                      setOps((prev) => prev.map((it, i) => (i === editingIdx ? { ...it, question: txt } : it)))
+                      setEditor({ index: editingIdx, draft: { ...editingOp, question: txt, answer: '' } })
                     }
                     placeholder="Question text"
                     placeholderTextColor={colors.placeholder}
@@ -1426,7 +1456,7 @@ export const QuestionPatchCard: React.FC<{
                       <TextInput
                         value={editingOp[key] ?? ''}
                         onChangeText={(txt) =>
-                          setOps((prev) => prev.map((it, i) => (i === editingIdx ? { ...it, [key]: txt } : it)))
+                          setEditor({ index: editingIdx, draft: { ...editingOp, [key]: txt, answer: '' } })
                         }
                         placeholder={`Option ${['A', 'B', 'C', 'D'][oi]}`}
                         placeholderTextColor={colors.placeholder}
@@ -1436,25 +1466,16 @@ export const QuestionPatchCard: React.FC<{
                   ))}
                   <Text style={[styles.fieldLabel, { color: colors.muted, marginTop: 4 }]}>Correct answer</Text>
                   <View style={styles.chipPickRow}>
-                    {(['A', 'B', 'C', 'D'] as const).map((ltr) => {
-                      const active = String(editingOp.answer || '').toUpperCase() === ltr;
+                    {(['A', 'B', 'C', 'D'] as const).map((ltr, i) => {
+                      const active = editingOp.answer === ltr;
+                      const option = [editingOp.option1, editingOp.option2, editingOp.option3, editingOp.option4][i];
+                      if (!option?.trim()) return null;
                       return (
                         <Pressable
                           key={ltr}
-                          onPress={() =>
-                            setOps((prev) =>
-                              prev.map((it, i) =>
-                                i === editingIdx
-                                  ? {
-                                      ...it,
-                                      answer: ltr,
-                                      flagged: false,
-                                      verification: { ...it.verification, ok: true, status: 'verified' },
-                                    }
-                                  : it
-                              )
-                            )
-                          }
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: active }}
+                          onPress={() => setEditor({ index: editingIdx, draft: { ...editingOp, answer: ltr } })}
                           style={[
                             styles.chipPick,
                             {
@@ -1470,33 +1491,29 @@ export const QuestionPatchCard: React.FC<{
                       );
                     })}
                   </View>
+                  {editIssue ? <Text accessibilityLiveRegion="polite" style={[styles.cardSub, { color: colors.ink }]}>{editIssue}</Text> : null}
                   <View style={styles.actionsRow}>
                     <SecondaryButton
                       title={selected[editingIdx] ? 'Exclude' : 'Include'}
                       compact
                       onPress={() => {
                         setSelected((prev) => prev.map((v, i) => (i === editingIdx ? !v : v)));
-                        setEditingIdx(null);
+                        setEditor(null);
                       }}
                       style={{ flex: 0.45 }}
                     />
                     <PrimaryButton
-                      title="Save & mark checked"
+                      title={nextReview !== undefined ? 'Check & next' : 'Mark checked'}
                       icon="check"
                       variant="compact"
+                      disabled={Boolean(editIssue)}
                       onPress={() => {
-                        setOps((prev) =>
-                          prev.map((it, i) =>
-                            i === editingIdx
-                              ? {
-                                  ...it,
-                                  flagged: false,
-                                  verification: { ...it.verification, ok: true, status: 'verified' },
-                                }
-                              : it
-                          )
-                        );
-                        setEditingIdx(null);
+                        if (editIssue) return;
+                        setOps(prev => prev.map((op, index) => index === editingIdx
+                          ? { ...editingOp, flagged: false, flag_reason: undefined, verification: { ok: true, status: 'staff_checked' } }
+                          : op));
+                        if (nextReview === undefined) setEditor(null);
+                        else beginReview(nextReview);
                       }}
                       style={{ flex: 1 }}
                     />

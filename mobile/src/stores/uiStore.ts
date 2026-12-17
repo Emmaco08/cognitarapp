@@ -15,7 +15,7 @@ interface UiState {
   markConnectionRestored: () => void;
   finishConnectionRestore: () => void;
   setNotificationsOpen: (open: boolean) => void;
-  markAlertsRead: () => void;
+  setUnreadAlerts: (active: boolean) => void;
 }
 
 export const useUiStore = create<UiState>((set) => ({
@@ -24,7 +24,7 @@ export const useUiStore = create<UiState>((set) => ({
   toastDurationMs: 2450,
   isOffline: false,
   isRestored: false,
-  unreadAlerts: true,
+  unreadAlerts: false,
   notificationsOpen: false,
 
   showToast: (message, durationMs = 2450) =>
@@ -57,5 +57,5 @@ export const useUiStore = create<UiState>((set) => ({
       unreadAlerts: open ? false : s.unreadAlerts,
     })),
 
-  markAlertsRead: () => set({ unreadAlerts: false }),
+  setUnreadAlerts: (active) => set((s) => ({ unreadAlerts: active && !s.notificationsOpen })),
 }));

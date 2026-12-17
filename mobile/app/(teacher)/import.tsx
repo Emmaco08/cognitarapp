@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
-import { bulkImportQuestions, fetchExams, parseQuestionsWithAI } from '../../src/api';
+import { bulkImportQuestions, fetchExamDetail, fetchExams, parseQuestionsWithAI } from '../../src/api';
+import { questionIssue } from '../../src/api/copilotReview';
 import { useAuthStore } from '../../src/stores/authStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useTheme } from '../../src/theme/ThemeContext';
@@ -27,7 +28,7 @@ import {
 import { InlineMathText } from '../../src/components/exam/InlineMathText';
 
 function isBinaryDoc(name: string, mime?: string): boolean {
-  const lower = `${name} ${mime || ''}`.toLowerCase();
+  const lower = [mime, name].join(' ').toLowerCase();
   return lower.endsWith('.docx') || lower.endsWith('.pdf') || lower.includes('wordprocessingml') || lower.includes('pdf');
 }
 
@@ -41,7 +42,7 @@ export default function TeacherImportScreen() {
 
   const { data } = useQuery({ queryKey: ['teacher-exams'], queryFn: () => fetchExams() });
   const draftExams = (data?.exams ?? []).filter((e) => !e.is_active);
-  const [selectedTitle, setSelectedTitle] = useState('');
+  const [paperId, setPaperId] = useState(Number(params.examId) || 0);
   const [rawText, setRawText] = useState('');
   const [pickedFile, setPickedFile] = useState<{
     name: string;
@@ -52,12 +53,40 @@ export default function TeacherImportScreen() {
   const [parsing, setParsing] = useState(false);
   const [importing, setImporting] = useState(false);
 
-  const targetExam =
-    draftExams.find((e) => e.id === Number(params.examId || 0)) ??
-    draftExams.find((e) => e.title === selectedTitle) ??
-    draftExams[0];
+  const [sectionId, setSectionId] = useState<number | null>(null);
+  const [index, setIndex] = useState(0);
+  const lock = useRef(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const targetExam = draftExams.find(e => e.id === paperId);
+  const paperLabels = draftExams.map(e => e.title + ' · #' + e.id);
+  const detail = useQuery({
+    queryKey: ['exam-detail', paperId],
+    queryFn: () => fetchExamDetail(paperId),
+    enabled: Boolean(targetExam && user?.role === 'teacher'),
+  });
+  const sections = detail.data?.sections ?? [];
+  const sectionLabels = sections.map(s => s.title + ' · #' + s.id);
+  const section = sections.length === 1 ? sections[0] : sections.find(s => s.id === sectionId);
+  const ready = user?.role === 'teacher' && detail.isSuccess && !detail.isFetching &&
+    detail.data.exam.id === paperId && !detail.data.exam.is_active &&
+    (!sections.length || (section && section.id > 0));
+  const current = parsed[index];
+  const missing = parsed.findIndex(q => !q.checked);
+  const issue = current ? questionIssue({
+    question: current.question_text, answer: current.correct_option,
+    option1: current.option_a, option2: current.option_b, option3: current.option_c, option4: current.option_d,
+  }) : undefined;
+  const canImport = Boolean(targetExam && ready && parsed.length && missing === -1 && !unconfirmed);
+  const clearPreview = () => {
+    setParsed([]);
+    setIndex(0);
+    setUnconfirmed(false);
+  };
 
   const handlePickFile = async () => {
+    if (lock.current) return;
+    lock.current = true;
+    setParsing(true);
     try {
       const res = await DocumentPicker.getDocumentAsync({
         type: [
@@ -101,23 +130,29 @@ export default function TeacherImportScreen() {
           });
           setPickedFile({ name, mimeType, file_base64: b64 });
         } else {
-          const content = await FileSystem.readAsStringAsync(asset.uri).catch(() => '');
-          if (content) setRawText(content.slice(0, 30000));
+          const content = await FileSystem.readAsStringAsync(asset.uri);
+          setRawText(content.slice(0, 30000));
           setPickedFile({ name, mimeType });
         }
       }
-      setParsed([]);
+      if (binary) setRawText('');
+      clearPreview();
       showToast(`Loaded ${name}`);
     } catch {
       showToast('Could not read file.');
+    } finally {
+      lock.current = false;
+      setParsing(false);
     }
   };
 
   const handleParse = async () => {
+    if (lock.current) return;
     if (!rawText.trim() && !pickedFile?.file_base64) {
       showToast('Paste question text or choose a DOCX, PDF, CSV, or TXT file first.');
       return;
     }
+    lock.current = true;
     setParsing(true);
     try {
       const res = await parseQuestionsWithAI(
@@ -129,16 +164,19 @@ export default function TeacherImportScreen() {
         },
         user?.role
       );
-      setParsed(res.questions);
+      setIndex(0);
+      setParsed(res.questions.map(q => ({ ...q, checked: false })));
       showToast(`Parsed ${res.questions.length} question${res.questions.length === 1 ? '' : 's'}`);
     } catch (err: any) {
       showToast(err?.message || 'Could not parse questions.');
     } finally {
+      lock.current = false;
       setParsing(false);
     }
   };
 
   const handleImport = async () => {
+    if (lock.current || !canImport) return;
     if (!targetExam) {
       showToast('Create a draft paper first.');
       return;
@@ -147,18 +185,26 @@ export default function TeacherImportScreen() {
       showToast('Parse questions before importing.');
       return;
     }
+    lock.current = true;
     setImporting(true);
     try {
-      const res = await bulkImportQuestions(targetExam.id, { questions: parsed }, user?.role);
-      await Promise.all([
+      // Never take section/group IDs from generated text or a different paper.
+      const questions = parsed.map(q => ({ ...q, section_id: section?.id ?? null, group_id: null }));
+      const res = await bulkImportQuestions(targetExam.id, { questions }, user?.role);
+      clearPreview();
+      await Promise.allSettled([
         queryClient.invalidateQueries({ queryKey: ['exam-detail', targetExam.id] }),
         queryClient.invalidateQueries({ queryKey: ['teacher-exams'] }),
       ]);
       showToast(`Imported ${res.imported_count} question${res.imported_count === 1 ? '' : 's'}`);
       router.replace({ pathname: '/(teacher)/paper', params: { examId: String(targetExam.id) } } as any);
     } catch (err: any) {
-      showToast(err?.message || 'Import failed.');
+      if (err?.code === 'IMPORT_UNCONFIRMED' || err?.isNetwork || err?.status >= 500 || err?.status === 408) {
+        setUnconfirmed(true);
+        showToast('Check the paper before trying another import.');
+      } else showToast(err?.message || 'Import failed.');
     } finally {
+      lock.current = false;
       setImporting(false);
     }
   };
@@ -167,10 +213,15 @@ export default function TeacherImportScreen() {
     <ScreenFrame
       header={<TopBar title="Import questions" />}
       footer={
-        parsed.length > 0 ? (
+        unconfirmed ? (
+          <PrimaryButton title="Check paper" onPress={() =>
+            router.replace({ pathname: '/(teacher)/paper', params: { examId: String(paperId) } } as any)
+          } />
+        ) : parsed.length > 0 ? (
           <PrimaryButton
             title={importing ? 'Importing...' : `Import ${parsed.length} question${parsed.length === 1 ? '' : 's'}`}
             icon="check"
+            disabled={!canImport || importing || parsing}
             loading={importing}
             onPress={handleImport}
           />
@@ -193,16 +244,38 @@ export default function TeacherImportScreen() {
       {draftExams.length > 0 ? (
         <SelectField
           label="Destination draft paper"
-          value={targetExam?.title || draftExams[0].title}
-          options={draftExams.map((e) => e.title)}
-          onChange={setSelectedTitle}
+          value={paperLabels[draftExams.findIndex(e => e.id === paperId)] || ''}
+          options={paperLabels}
+          onChange={choice => {
+            if (lock.current || unconfirmed) return;
+            setPaperId(draftExams[paperLabels.indexOf(choice)].id);
+            setSectionId(null);
+          }}
         />
       ) : (
         <Note text="Create an inactive draft paper before importing questions." />
       )}
 
+      {targetExam ? (
+        detail.isError ? (
+          <SecondaryButton compact title="Retry loading sections" onPress={() => void detail.refetch()} />
+        ) : detail.isFetching ? (
+          <Note text="Checking the draft and its sections…" />
+        ) : detail.data?.exam.is_active ? (
+          <Note text="This paper is live. Choose another draft." />
+        ) : sections.length ? (
+          <SelectField
+            label="Destination section"
+            value={sectionLabels[sections.findIndex(s => s.id === section?.id)] || ''}
+            options={sectionLabels}
+            onChange={choice => {
+              if (!lock.current && !unconfirmed) setSectionId(sections[sectionLabels.indexOf(choice)].id);
+            }}
+          />
+        ) : null
+      ) : null}
       <Gap size={12} />
-      <SecondaryButton title="Choose document (DOCX, PDF, TXT)" icon="upload" onPress={handlePickFile} />
+      <SecondaryButton title="Choose document (DOCX, PDF, TXT)" icon="upload" disabled={parsing || importing || unconfirmed} onPress={handlePickFile} />
 
       {pickedFile ? (
         <Panel style={styles.fileChip}>
@@ -219,7 +292,8 @@ export default function TeacherImportScreen() {
             size={30}
             iconSize={14}
             accessibilityLabel="Clear file"
-            onPress={() => setPickedFile(null)}
+            disabled={parsing || importing || unconfirmed}
+            onPress={() => { setPickedFile(null); setRawText(''); clearPreview(); }}
           />
         </Panel>
       ) : null}
@@ -228,32 +302,73 @@ export default function TeacherImportScreen() {
         label="Or paste questions"
         multiline
         value={rawText}
-        onChangeText={setRawText}
+        editable={!parsing && !importing && !unconfirmed}
+        onChangeText={text => { setRawText(text); setPickedFile(null); clearPreview(); }}
         placeholder="1. What is the SI unit of force?&#10;A. Watt  B. Joule  C. Newton  D. Pascal&#10;Answer: C"
       />
 
-      {parsed.length > 0 ? (
+      {unconfirmed ? (
+        <Note text="Import not confirmed. Inspect the paper before starting another import to avoid duplicate questions." />
+      ) : current ? (
         <>
-          <Subtitle title={`Preview (${parsed.length})`} />
-          {parsed.slice(0, 40).map((q, idx) => (
-            <Panel key={idx} bordered style={styles.previewCard}>
-              <View style={styles.previewHead}>
-                <Tag label={`Q${idx + 1} · Key ${q.correct_option || 'A'}`} />
-                <CircleButton
-                  icon="trash"
-                  size={28}
-                  iconSize={13}
-                  transparent
-                  accessibilityLabel="Remove parsed question"
-                  onPress={() => setParsed((prev) => prev.filter((_, i) => i !== idx))}
-                />
-              </View>
-              <InlineMathText
-                text={String(q.question_text || q.question || 'Question')}
-                style={[styles.previewStem, { color: colors.ink }]}
+          <Subtitle title={'Answer check · ' + parsed.filter(q => q.checked).length + ' of ' + parsed.length} />
+          <Panel bordered style={styles.previewCard}>
+            <View style={styles.previewHead}>
+              <Tag label={'Q' + (index + 1) + (current.checked ? ' · Key ' + current.correct_option :
+                current.correct_option ? ' · Suggested ' + current.correct_option : ' · No answer key')} />
+              <CircleButton
+                icon="trash"
+                size={44}
+                transparent
+                disabled={importing}
+                accessibilityLabel="Remove this question"
+                onPress={() => {
+                  setParsed(prev => prev.filter((_, i) => i !== index));
+                  setIndex(Math.max(0, Math.min(index, parsed.length - 2)));
+                }}
               />
-            </Panel>
-          ))}
+            </View>
+            <InlineMathText text={current.question_text || 'Missing question'} style={[styles.previewStem, { color: colors.ink }]} />
+            <Text style={[styles.fileMeta, { color: colors.muted }]}>Tap the correct option to confirm the key.</Text>
+            {(['A', 'B', 'C', 'D'] as const).map(letter => {
+              const text = current['option_' + letter.toLowerCase()];
+              if (!text) return null;
+              const chosen = current.checked && current.correct_option === letter;
+              const color = chosen ? colors.paper : colors.ink;
+              return (
+                <Pressable
+                  key={letter}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: chosen }}
+                  accessibilityLabel={letter + '. ' + text}
+                  disabled={importing}
+                  style={[styles.answer, { backgroundColor: chosen ? colors.ink : colors.wash }]}
+                  onPress={() => {
+                    if (lock.current) return;
+                    const next = parsed.map((q, i) => i === index ? { ...q, correct_option: letter, checked: true } : q);
+                    if (questionIssue({
+                      question: current.question_text, option1: current.option_a, option2: current.option_b,
+                      option3: current.option_c, option4: current.option_d, answer: letter,
+                    })) return;
+                    setParsed(next);
+                    const nextMissing = next.findIndex((q, i) => i > index && !q.checked);
+                    const remaining = next.findIndex(q => !q.checked);
+                    if (remaining >= 0) setIndex(nextMissing >= 0 ? nextMissing : remaining);
+                  }}
+                >
+                  <Text style={{ color, fontFamily: fonts.bold }}>{letter}</Text>
+                  <View style={{ flex: 1 }}><InlineMathText text={text} style={{ color }} /></View>
+                </Pressable>
+              );
+            })}
+            {issue ? <Note text={issue + ' Remove this question if the options are incomplete.'} /> : null}
+            <View style={styles.previewHead}>
+              <SecondaryButton compact title="Previous" disabled={index === 0 || importing} onPress={() => setIndex(index - 1)} />
+              <SecondaryButton compact title="Next" disabled={index + 1 >= parsed.length || importing} onPress={() => setIndex(index + 1)} />
+            </View>
+          </Panel>
+          {!targetExam ? <Note text="Select a destination draft above." />
+            : sections.length > 1 && !section ? <Note text="Select the section for these questions above." /> : null}
         </>
       ) : null}
     </ScreenFrame>
@@ -276,6 +391,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 12,
     marginTop: 2,
+  },
+  answer: {
+    minHeight: 48, padding: 12, borderRadius: 14, gap: 12, flexDirection: 'row', alignItems: 'center',
   },
   previewCard: {
     marginBottom: 10,

@@ -578,9 +578,13 @@ export async function bulkImportQuestions(
     method: 'POST',
     body: { questions: mappedQuestions },
   });
+  const count = res?.added ?? res?.imported_count;
+  if (res?.ok !== true || !Number.isSafeInteger(count) || count !== mappedQuestions.length) {
+    throw new ApiError('Import count not confirmed. Check the paper before retrying.', { code: 'IMPORT_UNCONFIRMED' });
+  }
   return {
-    ok: Boolean(res?.ok ?? true),
-    imported_count: Number(res?.added ?? res?.imported_count ?? mappedQuestions.length),
+    ok: true,
+    imported_count: count,
     undo_token: res?.undo_token,
   };
 }

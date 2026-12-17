@@ -340,7 +340,14 @@ export async function fetchRegistrationMeta(schoolCode: string): Promise<{
   return {
     classes: rawClasses.map(String).filter(Boolean),
     specialisations: rawSpecs.length ? rawSpecs.map(String).filter(Boolean) : ['General'],
-    allow_self_registration: data.available ?? data.allow_self_registration ?? true,
+    // GET /register returns school-level flags. "available" belongs to the
+    // username check, not the school's registration policy.
+    allow_self_registration: [
+      data?.allow_self_registration,
+      data?.school?.allow_student_self_registration,
+      data?.school?.online_portal_enabled,
+      data?.school?.online_students_enabled,
+    ].every((flag) => flag !== false),
     username_available: data.username_available,
   };
 }

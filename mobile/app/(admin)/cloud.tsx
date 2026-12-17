@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchPortalControl, fetchSyncDelta, updatePortalControl } from '../../src/api';
+import { fetchPortalControl, updatePortalControl } from '../../src/api';
 import { useAuthStore } from '../../src/stores/authStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useTheme } from '../../src/theme/ThemeContext';
@@ -17,7 +17,6 @@ import {
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
-  StatRow,
   Subtitle,
   Tag,
   TextField,
@@ -28,13 +27,22 @@ import {
 import { PowerDial } from '../../src/components/art/PowerDial';
 import { StaggerItem } from '../../src/motion/v11Motion';
 
+function localTime(value?: string | null): string | undefined {
+  if (!value) return;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return;
+  return date.toLocaleString(undefined, {
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+}
+
 export default function AdminCloudScreen() {
   const { colors } = useTheme();
   const queryClient = useQueryClient();
   const school = useAuthStore((s) => s.school);
   const showToast = useUiStore((s) => s.showToast);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, isPaused, refetch } = useQuery({
     queryKey: ['admin-control'],
     queryFn: fetchPortalControl,
   });
@@ -45,16 +53,16 @@ export default function AdminCloudScreen() {
   const [backupsOpen, setBackupsOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [licenceOpen, setLicenceOpen] = useState(false);
-  const [deltaResult, setDeltaResult] = useState<{ summary?: string; counts?: Record<string, number> } | null>(null);
-  const [deltaChecking, setDeltaChecking] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const serverOn = data?.portal_enabled !== false;
-  const teachersOn = data?.allow_teacher_login !== false;
-  const studentsOn = data?.allow_student_login !== false;
+  const stale = isError || isPaused;
+  const serverOn = data?.portal_enabled === true;
+  const teachersOn = data?.allow_teacher_login === true;
+  const studentsOn = data?.allow_student_login === true;
   const schoolCode = school?.school_code || '';
 
   const applyControl = async (patch: Parameters<typeof updatePortalControl>[0], message: string) => {
+    if (busy || !data || stale) return;
     setBusy(true);
     try {
       await updatePortalControl(patch);
@@ -83,7 +91,7 @@ export default function AdminCloudScreen() {
   };
 
   const handleToggleMaster = () => {
-    setPauseTarget(0);
+    if (!busy && data && !stale) setPauseTarget(0);
   };
 
   const handleToggleTeachers = (next: boolean) => {
@@ -125,26 +133,12 @@ export default function AdminCloudScreen() {
     try {
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(schoolCode);
+        showToast('School ID copied');
       } else {
         await Share.share({ message: schoolCode });
       }
     } catch {
-      // ignore clipboard errors
-    }
-    showToast('Copied');
-  };
-
-  const handleCheckSyncDelta = async () => {
-    setDeltaChecking(true);
-    try {
-      const res = await fetchSyncDelta();
-      setDeltaResult({ summary: res.summary, counts: res.counts });
-      showToast('Sync delta checked');
-      refetch();
-    } catch (err: any) {
-      showToast(err?.message || 'Unable to check sync delta.');
-    } finally {
-      setDeltaChecking(false);
+      showToast('Unable to share your school ID.');
     }
   };
 
@@ -161,17 +155,46 @@ export default function AdminCloudScreen() {
     pauseTarget === 0 ? 'Teachers and students' : pauseTarget === 1 ? 'Teachers' : 'Students';
   const backups = data?.backups ?? [];
   const syncEvents = data?.sync_events ?? [];
+  const lastSync = localTime(data?.last_sync_at);
+  const pending = data?.pending_desktop_imports;
+  const queueLabel = pending === undefined
+    ? 'Import count unavailable'
+    : pending === 0
+    ? 'No changes waiting'
+    : `${pending} change${pending === 1 ? '' : 's'} waiting`;
+  const changes = data?.desktop_changes;
+  const importRows = [
+    { label: 'Student submissions', icon: 'check-circle', count: changes?.submissions },
+    { label: 'Exams', icon: 'doc', count: changes?.exams },
+    { label: 'Questions', icon: 'layers', count: changes?.questions },
+    { label: 'Teacher accounts', icon: 'teacher', count: changes?.teachers },
+    { label: 'Student accounts', icon: 'grad', count: changes?.students },
+  ];
+  const staleNotice = stale ? (
+    <Note title="Showing previous data" text="Could not reach the portal. Refresh to check for changes." />
+  ) : null;
+  const refresh = () => { void refetch({ cancelRefetch: false }); };
 
   return (
     <ScreenFrame
       header={<TopBar title="Manage access" />}
       refreshing={isFetching && !isLoading}
-      onRefresh={() => refetch()}
+      onRefresh={refresh}
     >
       {isLoading && !data ? (
         <GlassDetailSkeleton />
+      ) : !data ? (
+        <>
+          <Note title="Portal status unavailable" text="Check your connection before managing access." />
+          <Gap size={12} />
+          <PrimaryButton title="Try again" icon="refresh" loading={isFetching} onPress={refresh} />
+        </>
       ) : (
         <>
+          {staleNotice}
+          {stale ? (
+            <PrimaryButton title="Refresh status" icon="refresh" loading={isFetching} onPress={refresh} />
+          ) : null}
           {/* Exact 218dp 59-tick PowerDial + 107dp circular button */}
           <TourTarget id="admin.cloud.power">
             <View style={styles.dialWrap}>
@@ -181,7 +204,7 @@ export default function AdminCloudScreen() {
 
           <View style={styles.serverTitle}>
             <Text style={[styles.serverH2, { color: colors.ink }]}>
-              {`Server ${serverOn ? 'online' : 'paused'}`}
+              {`${stale ? 'Last known:' : 'Server'} ${serverOn ? 'online' : 'paused'}`}
             </Text>
             <Text style={[styles.serverSub, { color: colors.muted }]}>
               {serverOn ? 'Manage who can sign in to your school.' : 'Only administrators can sign in.'}
@@ -194,14 +217,14 @@ export default function AdminCloudScreen() {
                 title="Teachers"
                 subtitle={serverOn ? (teachersOn ? 'Sign-in enabled' : 'Access paused') : 'Server paused'}
                 value={serverOn && teachersOn}
-                disabled={!serverOn}
+                disabled={!serverOn || stale || busy}
                 onChange={handleToggleTeachers}
               />
               <ToggleRow
                 title="Students"
                 subtitle={serverOn ? (studentsOn ? 'Sign-in enabled' : 'Access paused') : 'Server paused'}
                 value={serverOn && studentsOn}
-                disabled={!serverOn}
+                disabled={!serverOn || stale || busy}
                 onChange={handleToggleStudents}
                 borderTop
               />
@@ -215,7 +238,7 @@ export default function AdminCloudScreen() {
                 title="Sign-in notice"
                 subtitle={data?.school_notice || 'Add a message for paused accounts'}
                 compact
-                onPress={() => {
+                onPress={stale || busy ? undefined : () => {
                   setNoticeDraft(data?.school_notice || '');
                   setNoticeOpen(true);
                 }}
@@ -247,22 +270,21 @@ export default function AdminCloudScreen() {
                 title="Cloud backups"
                 subtitle={
                   backups.length > 0
-                    ? `${backups.length} snapshot${backups.length === 1 ? '' : 's'} stored`
-                    : 'Create or inspect snapshots'
+                    ? `Latest: ${localTime(backups[0].created_at) || backups[0].label}`
+                    : 'Check backups from Desktop'
                 }
                 compact
                 borderTop
-                onPress={() => setBackupsOpen(true)}
+                onPress={() => { setBackupsOpen(true); refresh(); }}
               />
               <Cell
                 left={adIcon('download')}
                 title="Desktop import"
-                subtitle={`${data?.pending_desktop_imports ?? 0} change${
-                  (data?.pending_desktop_imports ?? 0) === 1 ? '' : 's'
-                } waiting`}
+                subtitle={pending ? 'Waiting for the school PC' : queueLabel}
+                right={pending ? <Tag label={String(pending)} filled /> : undefined}
                 compact
                 borderTop
-                onPress={() => setSyncOpen(true)}
+                onPress={() => { setSyncOpen(true); refresh(); }}
               />
             </Deck>
           </StaggerItem>
@@ -290,6 +312,7 @@ export default function AdminCloudScreen() {
           title={busy ? 'Updating...' : isPausing ? 'Pause access' : 'Restore access'}
           icon={isPausing ? 'pause' : 'play'}
           loading={busy}
+          disabled={stale || !data}
           onPress={confirmAction}
         />
         <Gap size={10} />
@@ -303,6 +326,7 @@ export default function AdminCloudScreen() {
         </Text>
         <TextField
           multiline
+          maxLength={280}
           value={noticeDraft}
           onChangeText={setNoticeDraft}
           placeholder="e.g. Exam portal opens at 08:30 AM."
@@ -312,17 +336,19 @@ export default function AdminCloudScreen() {
           title={busy ? 'Saving...' : 'Save notice'}
           icon="check"
           loading={busy}
+          disabled={stale || !data}
           onPress={() => applyControl({ school_notice: noticeDraft.trim() }, 'Sign-in notice saved')}
         />
       </BottomSheet>
 
       {/* Cloud Backups Sheet */}
       <BottomSheet visible={backupsOpen} title="Cloud backups" onClose={() => setBackupsOpen(false)}>
+        {staleNotice}
         <Text style={[styles.reason, { color: colors.muted, marginBottom: 12 }]}>
-          Encrypted snapshots of your school database synced from CogniTara Desktop or created on demand.
+          To create a snapshot, open Backups in CogniTara Desktop and select “Send backup to Cloud”.
         </Text>
         {backups.length === 0 ? (
-          <Note text="No cloud backup snapshots recorded yet. Create one now or sync from CogniTara Desktop." />
+          <Note text="No backups listed yet." />
         ) : (
           <Deck>
             {backups.slice(0, 8).map((b, idx) => (
@@ -330,7 +356,7 @@ export default function AdminCloudScreen() {
                 key={String(b.id)}
                 icon="server"
                 title={b.label}
-                subtitle={b.created_at ? b.created_at.slice(0, 16).replace('T', ' ') : 'Snapshot'}
+                subtitle={localTime(b.created_at) || 'Snapshot'}
                 right={b.size_label ? <Tag label={b.size_label} /> : undefined}
                 compact
                 borderTop={idx > 0}
@@ -340,77 +366,69 @@ export default function AdminCloudScreen() {
         )}
         <Gap size={14} />
         <PrimaryButton
-          title={busy ? 'Creating backup...' : 'Create cloud backup'}
-          icon="server"
-          loading={busy}
-          onPress={() => applyControl({ action: 'create_backup' }, 'Cloud backup created')}
+          title="Refresh backups"
+          icon="refresh"
+          loading={isFetching}
+          onPress={refresh}
         />
       </BottomSheet>
 
-      {/* Desktop Sync & Import Sheet */}
-      <BottomSheet visible={syncOpen} title="Desktop sync" onClose={() => setSyncOpen(false)}>
-        <StatRow
-          items={[
-            { value: data?.pending_desktop_imports ?? 0, label: 'Waiting' },
-            { value: syncEvents.length, label: 'Recent items' },
-            { value: data?.live_sittings_count ?? 0, label: 'Live now' },
-          ]}
-        />
-        <Text style={[styles.reason, { color: colors.muted, marginBottom: 12 }]}>
-          {data?.last_sync_at
-            ? `Last desktop sync: ${String(data.last_sync_at).slice(0, 16).replace('T', ' ')}`
-            : 'Open CogniTara Desktop and run Pull / Push to exchange exams, roster changes, and results.'}
-        </Text>
-
-        {deltaResult ? (
-          <Note
-            title="Live sync delta"
-            text={
-              deltaResult.summary ||
-              (deltaResult.counts
-                ? Object.entries(deltaResult.counts)
-                    .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`)
-                    .join(' · ')
-                : 'Portal and desktop queues are checked.')
-            }
+      {/* Pulling changes and confirming imports happen on Desktop only. */}
+      <BottomSheet visible={syncOpen} title="Desktop import" onClose={() => setSyncOpen(false)}>
+        {staleNotice}
+        <Deck style={styles.adCard}>
+          <Cell
+            title={queueLabel}
+            subtitle={lastSync ? `Last desktop sync: ${lastSync}` : 'Last desktop sync unavailable'}
+            icon="download"
           />
-        ) : null}
-
-        {syncEvents.length === 0 ? (
-          <Note text="No recent desktop sync events queued." />
-        ) : (
-          <Deck>
-            {syncEvents.slice(0, 8).map((ev, idx) => (
-              <Cell
-                key={String(ev.id ?? idx)}
-                icon="download"
-                title={ev.label}
-                subtitle={ev.created_at ? ev.created_at.slice(0, 16).replace('T', ' ') : undefined}
-                right={<Tag label={ev.imported ? 'Synced' : 'Queued'} filled={!ev.imported} />}
-                compact
-                borderTop={idx > 0}
-              />
-            ))}
-          </Deck>
-        )}
-
-        <Gap size={14} />
-        <PrimaryButton
-          title={deltaChecking ? 'Checking...' : 'Check live sync delta'}
-          icon="refresh"
-          loading={deltaChecking}
-          onPress={handleCheckSyncDelta}
+          {importRows.map(({ label, icon, count }) => (
+            <Cell
+              key={label}
+              title={label}
+              icon={icon}
+              right={<Tag label={count === undefined ? 'Unknown' : String(count)} filled={!!count} />}
+              compact
+              borderTop
+            />
+          ))}
+        </Deck>
+        <Note
+          text="In CogniTara Desktop, open Cloud and select “Import from Cloud” on the school computer. Then refresh here to check what remains."
         />
+        <Gap size={12} />
+        <PrimaryButton
+          title="Refresh status"
+          loading={isFetching}
+          icon="refresh"
+          onPress={refresh}
+        />
+        {syncEvents.length > 0 ? (
+          <>
+            <Subtitle title="Recent exam changes" style={styles.sectionHead} />
+            <Deck>
+              {syncEvents.map((ev, idx) => (
+                <Cell
+                  key={String(ev.id ?? idx)}
+                  icon="doc"
+                  title={ev.label}
+                  subtitle={localTime(ev.created_at)}
+                  compact
+                  borderTop={idx > 0}
+                />
+              ))}
+            </Deck>
+          </>
+        ) : null}
       </BottomSheet>
 
       {/* Licence & Account Sheet */}
       <BottomSheet visible={licenceOpen} title="Licence & account" onClose={() => setLicenceOpen(false)}>
         <Deck>
           <Cell
-            icon="award"
+            icon="key"
             title={school?.school_name || 'School workspace'}
             subtitle={schoolCode ? `School ID · ${schoolCode}` : 'Online cloud portal'}
-            right={<Tag label="Active" filled />}
             compact
           />
           <Cell
@@ -421,7 +439,7 @@ export default function AdminCloudScreen() {
             borderTop
           />
           <Cell
-            icon="file"
+            icon="doc"
             title="Active exams"
             subtitle={`${data?.active_exams_count ?? 0} live · ${data?.pending_students_count ?? 0} pending approvals`}
             compact
@@ -431,7 +449,7 @@ export default function AdminCloudScreen() {
         <Gap size={12} />
         <Note text="Manage subscription renewals or seat upgrades from your CogniTara Cloud account using your School ID." />
         <Gap size={14} />
-        <PrimaryButton title="Copy School ID" icon="copy" onPress={handleCopyId} />
+        <PrimaryButton title={Platform.OS === 'web' ? 'Copy School ID' : 'Share School ID'} icon="copy" onPress={handleCopyId} />
       </BottomSheet>
     </ScreenFrame>
   );

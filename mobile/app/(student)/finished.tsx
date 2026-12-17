@@ -197,8 +197,10 @@ export default function ExamFinishedScreen() {
   const timedOut = Boolean(receipt?.timed_out);
   const forced = receipt?.status === 'force_submitted';
   const released = Boolean(receipt?.released);
-  const answeredCount = Object.keys(answers).length;
-  const totalCount = receipt?.total_questions ?? questions.length;
+  // A JAMB score is scaled (usually /400), not the number of correct answers.
+  const scaled = Boolean(exam?.is_jamb || exam?.is_standardized);
+  const answeredCount = questions.filter((q) => Boolean(answers[String(q.id)])).length;
+  const totalCount = questions.length;
   const correctCount = receipt?.score ?? 0;
   const wrongCount = Math.max(0, answeredCount - correctCount);
   const blankCount = Math.max(0, totalCount - answeredCount);
@@ -250,7 +252,22 @@ export default function ExamFinishedScreen() {
     router.replace('/(student)/(tabs)/home');
   };
 
-  const stripCount = Math.min(Math.max(totalCount, 0), 80);
+  if (!receipt?.ok) {
+    return (
+      <ScreenFrame>
+        <View style={styles.center}>
+          <Text style={[styles.sub, { color: colors.muted }]}>
+            No submission receipt is available. Check My results for a confirmed paper.
+          </Text>
+          <PrimaryButton
+            title={exam ? 'Return to paper' : 'My results'}
+            onPress={() => router.replace(exam ? '/(student)/sit' : '/(student)/(tabs)/results')}
+          />
+        </View>
+      </ScreenFrame>
+    );
+  }
+  const stripCount = Math.min(totalCount, 80);
 
   return (
     <ScreenFrame
@@ -298,7 +315,7 @@ export default function ExamFinishedScreen() {
               <Text style={[styles.paperName, { color: colors.ink }]}>
                 {exam?.title || 'Submitted exam'}
               </Text>
-              <Text style={[styles.stampTime, { color: colors.muted }]}>Today</Text>
+              <Text style={[styles.stampTime, { color: colors.muted }]}>Received</Text>
             </View>
           </StaggerItem>
 
@@ -324,12 +341,13 @@ export default function ExamFinishedScreen() {
             </View>
           </StaggerItem>
 
-          {released && stripCount > 0 ? (
+          {released && !scaled && receipt.score != null && stripCount > 0 ? (
             <>
               <View style={styles.answerStrip}>
                 {Array.from({ length: stripCount }, (_, i) => {
-                  const isCorrect = i < correctCount;
-                  const isWrong = i >= correctCount && i < correctCount + wrongCount;
+                  const position = i * totalCount / stripCount;
+                  const isCorrect = position < correctCount;
+                  const isWrong = position >= correctCount && position < correctCount + wrongCount;
                   return (
                     <StripGrowBar
                       key={i}
@@ -355,7 +373,7 @@ export default function ExamFinishedScreen() {
             </>
           ) : (
             <Text style={[styles.pendingNote, { color: colors.muted }]}>
-              Your school will release your score after review.
+              {released ? 'Open your result for details.' : 'Your school hasn’t released this score yet.'}
             </Text>
           )}
 
@@ -368,9 +386,11 @@ export default function ExamFinishedScreen() {
 
           <StaggerItem family="student" index={3}>
             <View style={styles.row}>
-              <Text style={[styles.rowLabel, { color: colors.muted }]}>Answered</Text>
+              <Text style={[styles.rowLabel, { color: colors.muted }]}>
+                {totalCount > 0 ? 'Answered' : 'Status'}
+              </Text>
               <Text style={[styles.metaVal, { color: colors.ink }]}>
-                {answeredCount} of {totalCount}
+                {totalCount > 0 ? `${answeredCount} of ${totalCount}` : 'Submitted'}
               </Text>
             </View>
           </StaggerItem>

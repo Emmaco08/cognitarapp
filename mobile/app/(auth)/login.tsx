@@ -1,14 +1,14 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../src/theme/ThemeContext';
-import { fonts } from '../../src/theme/tokens';
+import { EntryFeedback, GateHeading } from '../../src/components/entry/EntryFeedback';
+import { EntryIssue, portalIssue } from '../../src/utils/entry';
 import { ApiError } from '../../src/api';
 import { useAuthStore } from '../../src/stores/authStore';
 import {
   BottomSheet,
   Gap,
-  Icon,
   LinkButton,
   Note,
   PrimaryButton,
@@ -29,7 +29,7 @@ type ErrorKind = null | 'username' | 'password' | 'credentials';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { colors, isDark, reduceMotion, edge, isCompactWidth } = useTheme();
+  const { isDark, reduceMotion, edge, isCompactWidth } = useTheme();
   const school = useAuthStore((s) => s.school);
   const signIn = useAuthStore((s) => s.signIn);
   const clearSchool = useAuthStore((s) => s.clearSchool);
@@ -44,6 +44,7 @@ export default function LoginScreen() {
   const [shakeUserNonce, setShakeUserNonce] = useState(0);
   const [shakePassNonce, setShakePassNonce] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [issue, setIssue] = useState<EntryIssue | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [pausedNotice, setPausedNotice] = useState<string | null>(null);
 
@@ -55,6 +56,7 @@ export default function LoginScreen() {
 
   const clearError = () => {
     if (errorKind !== null) setErrorKind(null);
+    if (issue) setIssue(null);
   };
 
   const launchLoginBridge = (
@@ -91,6 +93,7 @@ export default function LoginScreen() {
   };
 
   const handleChangeSchool = async () => {
+    if (submitting) return;
     setHelpOpen(false);
     await clearSchool();
     // V11 shared.md: Change school uses bridge toward School with forward body motion (+32x)
@@ -99,6 +102,7 @@ export default function LoginScreen() {
 
   const handleSignIn = async () => {
     if (submitting) return;
+    setIssue(null);
     if (!username.trim()) {
       setErrorKind('username');
       setShakeUserNonce((n) => n + 1);
@@ -112,6 +116,7 @@ export default function LoginScreen() {
       return;
     }
 
+    setErrorKind(null);
     setSubmitting(true);
     try {
       const user = await signIn(username.trim(), password);
@@ -132,11 +137,18 @@ export default function LoginScreen() {
         setPausedNotice(
           err.schoolNotice || err.message || `${schoolName} has paused online access. Contact your administrator to continue.`
         );
-      } else {
+      } else if (
+        err instanceof ApiError &&
+        (err.status === 400 || err.status === 401) &&
+        err.code !== 'invalid_session_payload'
+      ) {
         setPassword('');
         setErrorKind('credentials');
         setShakePassNonce((n) => n + 1);
         passRef.current?.focus();
+      } else {
+        // A transport failure is not a rejected password. Allow an immediate retry.
+        setIssue(portalIssue(err));
       }
     } finally {
       setSubmitting(false);
@@ -156,6 +168,14 @@ export default function LoginScreen() {
   );
 
   const isDenied = errorKind !== null;
+  const feedback: EntryIssue | null =
+    errorKind === 'credentials'
+      ? { title: 'We couldn’t sign you in', detail: 'Check your username and password. Passwords are case-sensitive.' }
+      : errorKind === 'username'
+      ? { title: 'Enter your username' }
+      : errorKind === 'password'
+      ? { title: 'Enter your password' }
+      : issue;
 
   return (
     <ScreenFrame
@@ -169,17 +189,14 @@ export default function LoginScreen() {
       </StaggerItem>
 
       <StaggerItem family={gateFamily} index={1}>
-        <View style={styles.gateTitle}>
-          <Text style={[styles.h1, { color: colors.ink, fontSize: isCompactWidth ? 33 : 41 }]}>
-            Welcome <Text style={[styles.accent, { fontSize: isCompactWidth ? 37 : 46 }]}>back.</Text>
-          </Text>
-          <Text style={[styles.schoolSub, { color: colors.muted }]}>{schoolName}</Text>
-        </View>
+        <GateHeading title="Welcome" accent="back." detail={schoolName} />
       </StaggerItem>
 
       <StaggerItem family={gateFamily} index={2}>
         <TextField
           inputRef={userRef}
+          autoComplete="username"
+          editable={!submitting}
           label="Username"
           icon="user"
           gateStyle
@@ -202,6 +219,8 @@ export default function LoginScreen() {
       <StaggerItem family={gateFamily} index={4}>
         <TextField
           inputRef={passRef}
+          autoComplete="current-password"
+          editable={!submitting}
           label="Password"
           labelRight={
             <LinkButton
@@ -230,40 +249,20 @@ export default function LoginScreen() {
         />
       </StaggerItem>
 
-      {isDenied ? (
+      {feedback ? (
         <RiseView
           y={-6}
           duration={V11_DURATIONS.loginAlert}
           curve="js"
-          triggerKey={`${errorKind}:${shakeUserNonce}:${shakePassNonce}`}
+          triggerKey={`${feedback.title}:${shakeUserNonce}:${shakePassNonce}`}
         >
-          <View
-            accessibilityRole="alert"
-            testID="login-error-box"
-            style={[styles.errorBox, { backgroundColor: colors.wash }]}
-          >
-            <Icon name="alert" size={19} color={colors.ink} />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.errorTitle, { color: colors.ink }]}>
-                {errorKind === 'username'
-                  ? 'Enter your username'
-                  : errorKind === 'password'
-                  ? 'Enter your password'
-                  : "We couldn't sign you in"}
-              </Text>
-              {errorKind === 'credentials' ? (
-                <Text style={[styles.errorSub, { color: colors.muted }]}>
-                  Check your username and password. Passwords are case-sensitive.
-                </Text>
-              ) : null}
-            </View>
-          </View>
+          <EntryFeedback {...feedback} testID="login-error-box" />
         </RiseView>
       ) : null}
 
       <StaggerItem family={gateFamily} index={8}>
         <PrimaryButton
-          title={submitting ? 'Signing in...' : isDenied ? 'Try again' : 'Sign in'}
+          title={submitting ? 'Signing in...' : feedback ? 'Try again' : 'Sign in'}
           variant="gate"
           loading={submitting}
           onPress={handleSignIn}
@@ -278,6 +277,7 @@ export default function LoginScreen() {
             title="Register as a student"
             icon="arrow-up-right"
             onPress={() => {
+              if (submitting) return;
               setNextNavIntent('push');
               router.push('/(auth)/register');
             }}
@@ -323,46 +323,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 8,
-  },
-  gateTitle: {
-    marginBottom: 4,
-  },
-  h1: {
-    fontFamily: fonts.bold,
-    letterSpacing: -2.2,
-    lineHeight: 46,
-  },
-  accent: {
-    fontFamily: fonts.serif,
-    fontStyle: 'italic',
-    fontWeight: '400',
-    letterSpacing: -1.8,
-  },
-  schoolSub: {
-    fontFamily: fonts.medium,
-    fontSize: 15,
-    lineHeight: 22,
-    marginTop: 7,
-    marginBottom: 10,
-  },
-  errorBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    marginTop: 14,
-    marginBottom: -4,
-    padding: 14,
-    borderRadius: 16,
-  },
-  errorTitle: {
-    fontFamily: fonts.bold,
-    fontSize: 14,
-    letterSpacing: -0.2,
-  },
-  errorSub: {
-    fontFamily: fonts.medium,
-    fontSize: 13,
-    lineHeight: 19,
-    marginTop: 3,
   },
 });
