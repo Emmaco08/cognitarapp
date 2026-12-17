@@ -81,6 +81,7 @@ import { canRoleVisitPath } from '../../utils/rbac';
 import { patchKey } from '../../api/copilotReview';
 import { CopilotParticles } from '../art/CopilotParticles';
 import { setNextNavIntent } from '../../motion/navigationIntent';
+import { CopilotTurnBoundary } from './CopilotTurnBoundary';
 import { CopilotMarkdown } from './CopilotMarkdown';
 import {
   CopilotFeedbackCard, ThumbUpIcon, ThumbDownIcon,
@@ -1133,6 +1134,11 @@ export const CopilotWorkspace: React.FC<{
       const targetMsg = latest.messages.find((m) => m.id === params.msgId);
       if (!targetMsg) return;
 
+      if (!params.undo && res.receipt.status === 'succeeded' &&
+          (params.actionType === 'create_exam' || params.actionType === 'create_ce_exam')) {
+        setProfileReload(n => n + 1);
+      }
+
       const nextCardState: 'applied' | 'undone' | 'pending' = params.undo
         ? res.ok
           ? 'undone'
@@ -1704,7 +1710,7 @@ export const CopilotWorkspace: React.FC<{
                     const resolved = actions.length>0 && actions.every(a=>a?.state==='applied'||a?.state==='cancelled'||a?.state==='undone');
                     const promptOnly = resolved && /\b(?:confirm|review below|fill in|click|approve|tap|ready to)\b/i.test(msg.content);
                     return (
-                      <View key={msg.id} style={styles.assistantTurn} onLayout={e=>{
+                      <CopilotTurnBoundary key={msg.id} color={colors.ink}><View style={styles.assistantTurn} onLayout={e=>{
                         if(!isLatestAssistant || msg.is_streaming || !incoming.current)return;
                         incoming.current=false;
                         const {height:h,y}=e.nativeEvent.layout;
@@ -2068,7 +2074,7 @@ export const CopilotWorkspace: React.FC<{
                             ) : null}
                           </Animated.View>
                         )}
-                      </View>
+                      </View></CopilotTurnBoundary>
                     );
                   })}
                 </View>

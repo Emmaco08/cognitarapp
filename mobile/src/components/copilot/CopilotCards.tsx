@@ -1,3 +1,4 @@
+import { reviewPage, REVIEW_PAGE_SIZE } from '../../api/copilotDraftReview';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Linking,
@@ -907,6 +908,8 @@ export const QuestionPatchCard: React.FC<{
     [isCe, profile]
   );
 
+  const [page, setPage] = useState(0);
+  const [expanded, setExpanded] = useState(false);
   const [ops, setOps] = useState<CopilotQuestionPatchOp[]>(patch.ops);
   const [selected, setSelected] = useState<boolean[]>(() => patch.ops.map((q) => !q.excluded));
   const [targetExamId, setTargetExamId] = useState<string>(() => {
@@ -916,6 +919,12 @@ export const QuestionPatchCard: React.FC<{
     if (patch.default_target === '__new__') return '__new__';
     return "";
   });
+  // The paper may have just been created in this chat, after the staff profile was loaded.
+  // Match only the server-proposed ID within the fresh, role-scoped inactive-paper list.
+  useEffect(() => {
+    if (!patch.target_exam_id || !examChoices.some(ex => Number(ex.id) === patch.target_exam_id)) return;
+    setTargetExamId(previous => previous || String(patch.target_exam_id));
+  }, [patch.target_exam_id, examChoices]);
   const [newExamName, setNewExamName] = useState(
     patch.requested_new_name || patch.exam_name || (isCe ? 'Common Entrance Paper' : 'New Draft Exam')
   );
@@ -940,6 +949,8 @@ export const QuestionPatchCard: React.FC<{
   const editIssue = editingOp ? questionIssue(editingOp) : undefined;
   const beginReview = (index: number) => {
     if (busy) return;
+    setExpanded(true);
+    setPage(Math.floor(index / REVIEW_PAGE_SIZE));
     const original = ops[index];
     setEditor({ index, draft: { ...original, answer: needsReview(original) ? '' : original.answer } });
   };
@@ -1024,6 +1035,8 @@ export const QuestionPatchCard: React.FC<{
     return <Text style={[styles.cardSub, { color: colors.ink }]}>Administrators can only add questions to Common Entrance papers.</Text>;
   }
 
+  const window = reviewPage(ops, page);
+  const showRows = expanded || ops.length <= REVIEW_PAGE_SIZE;
   const selectedOps = ops.filter((_, i) => selected[i]);
   const unresolvedFlaggedIndices = ops
     .map((q, idx) => ({ q, idx }))
@@ -1207,13 +1220,22 @@ export const QuestionPatchCard: React.FC<{
           {incompleteTarget ? 'Enter a paper name and class.' : 'Select at most 100 questions per import.'}
         </Text>
       ) : null}
-      {/* Question preview list */}
+      {!showRows && <SecondaryButton title={`Preview ${ops.length} questions`} compact onPress={() => setExpanded(true)} />}
+      {showRows && window.pages > 1 && (
+        <View style={{ flexDirection:'row', gap:8, alignItems:'center', justifyContent:'space-between' }}>
+          <SecondaryButton title="Previous" compact disabled={window.current === 0} onPress={() => setPage(window.current - 1)}/>
+          <Text accessibilityLiveRegion="polite" style={[styles.cardSub,{color:colors.ink}]}>{window.start + 1} to {window.start + window.items.length} of {ops.length}</Text>
+          <SecondaryButton title="Next" compact disabled={window.current + 1 >= window.pages} onPress={() => setPage(window.current + 1)}/>
+        </View>
+      )}
+      {/* Preserve all choices and original indexes; render only a small preview window. */}
       <View style={styles.qList}>
-        {ops.map((op, idx) => {
+        {showRows && window.items.map((op, localIndex) => {
+          const idx = window.start + localIndex;
           const isChecked = selected[idx];
           const needsCheck = needsReview(op);
           return (
-            <RiseView key={idx} y={8} delay={Math.min(idx, 6) * 35} duration={220} curve="css">
+            <View key={idx}>
               <View
                 style={[
                   styles.qItem,
@@ -1267,7 +1289,7 @@ export const QuestionPatchCard: React.FC<{
                 ) : null}
                 <Pressable onPress={() => beginReview(idx)}>
                   <InlineMathText
-                    text={op.question}
+                    numberOfLines={3} text={op.question}
                     style={[styles.qStem, { color: colors.ink }]}
                   />
                   <View style={styles.qOpts}>
@@ -1287,7 +1309,7 @@ export const QuestionPatchCard: React.FC<{
                           </Text>
                           <View style={{ flex: 1 }}>
                             <InlineMathText
-                              text={val}
+                              numberOfLines={2} text={val}
                               style={[
                                 styles.qOptText,
                                 { color: isAns ? colors.ink : colors.muted, fontFamily: isAns ? fonts.semibold : fonts.medium },
@@ -1300,7 +1322,7 @@ export const QuestionPatchCard: React.FC<{
                   </View>
                 </Pressable>
               </View>
-            </RiseView>
+            </View>
           );
         })}
       </View>

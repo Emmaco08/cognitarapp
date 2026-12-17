@@ -1,3 +1,4 @@
+import { metadataOnly, safeChart } from './copilotDraftReview';
 import { focusContext, type CopilotFocus } from './copilotContext';
 import { readUploadSession } from './uploadSession';
 import { Platform } from 'react-native';
@@ -279,13 +280,9 @@ export function normalizeQuestionPatch(raw: any): CopilotQuestionPatch | null {
               : undefined,
           excluded: Boolean(op?.excluded || src?.excluded),
           source_page:
-            op?.source_page ?? src?.source_page ?? op?.page ?? src?.page ?? undefined,
+            [op?.source_page, src?.source_page, op?.page, src?.page].find(v => typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))),
           verification:
-            op?.verification && typeof op.verification === 'object'
-              ? op.verification
-              : src?.verification && typeof src.verification === 'object'
-              ? src.verification
-              : undefined,
+            (() => { const v = op?.verification ?? src?.verification; return v && typeof v === 'object' ? {ok: v.ok === true, status: typeof v.status === 'string' ? v.status : undefined, note: typeof v.note === 'string' ? v.note : undefined} : undefined; })(),
         };
       }),
     state,
@@ -422,7 +419,7 @@ export function normalizeV12Receipt(raw: any): CopilotV12Receipt | null {
 export function normalizeAgentTurnPayload(
   data: any,
   fallbackThreadId?: string | null,
-  context: { history?: boolean; webRequested?: boolean } = {}
+  context: { history?: boolean; webRequested?: boolean; prompt?: string } = {}
 ) {
   const hasExplicitOk = data && typeof data === 'object' && 'ok' in data;
   const ok = hasExplicitOk ? data.ok === true : false;
@@ -449,12 +446,14 @@ export function normalizeAgentTurnPayload(
   const inputCard = usable && !isInsertAction(data?.input_card?.action_type) ? normalizeInputCard(data?.input_card) : null;
   const plan = usable ? normalizePlanCard(data?.plan_card) : null;
   const planCard = plan?.steps.some(step => isInsertAction(step.action_type)) ? null : plan;
+  const editOnly = metadataOnly(String(context.prompt ?? data?.prompt ?? ''));
   const rawPatch = data?.question_patch ?? data?.patch;
-  const questionPatch = usable ? normalizeQuestionPatch(rawPatch) : null;
+  const unexpectedPatch = editOnly && rawPatch && !['applied','done','undone','cancelled'].includes(String(rawPatch.persisted_state ?? rawPatch.state ?? ''));
+  const questionPatch = usable && !unexpectedPatch ? normalizeQuestionPatch(rawPatch) : null;
   const sources = extractSources(data);
   // Show sanitized sources once, through the native reader.
   const visualBlocks: CopilotVisualBlock[] = Array.isArray(data?.visual_blocks)
-    ? data.visual_blocks.filter((b: any) => b && b.type !== 'web_sources') : [];
+    ? data.visual_blocks.slice(0, 16).map((b: any) => b?.type === 'bar_chart' ? safeChart(b) : b).filter((b: any) => b && b.type !== 'web_sources') : [];
   const research = context.webRequested || data?.web_search === true ||
     /(?:^|\s)\/web\b|\bresearch\b|\bsearch (?:the )?(?:web|internet)\b/i.test(String(data?.prompt ?? '')) ||
     /web|research/i.test(String(rawPatch?.source_mode ?? '')) ||
@@ -462,7 +461,11 @@ export function normalizeAgentTurnPayload(
     (Array.isArray(data?.visual_blocks) && data.visual_blocks.some((b: any) => b?.type === 'web_sources')) ||
     Array.isArray(data?.web_sources) || Boolean(sources);
   let blockedReason = '';
-  if (rawPatch && (!usable || !questionPatch)) {
+  if (unexpectedPatch) {
+    blockedReason = 'You asked to edit the existing paper, not add questions. This question batch is not available to apply.' +
+      (proposedActions.length || inputCard ? ' Review the settings below before applying them.' : ' Which paper setting and new value should I use?') +
+      (/\btopic\b/i.test(String(context.prompt ?? data?.prompt ?? '')) ? ' For the topic, do you mean the paper title, its subject, or the content of existing questions?' : '');
+  } else if (rawPatch && (!usable || !questionPatch)) {
     blockedReason = 'No usable questions came back. Ask Copilot to try again.';
   } else if (questionPatch?.state === 'pending') {
     if (research && (!hasResearchEvidence(sources) || data?.offline_or_empty || data?.research_failed)) {
@@ -1206,11 +1209,12 @@ export async function fetchCopilotThreadDetail(
 
   for (const rec of rawRecords) {
     if (rec?.role === 'user' || rec?.role === 'assistant') {
-      const normalized = normalizeAgentTurnPayload(rec, threadId, { history: true });
+      const previous = messages[messages.length - 1];
+      const normalized = normalizeAgentTurnPayload(rec, threadId, { history: true, prompt: rec.role === 'assistant' && previous?.role === 'user' ? previous.content : undefined });
       messages.push({
         id: String(rec.id ?? `m-${messages.length}`),
         role: rec.role,
-        content: String(rec.content ?? normalized.reply ?? ''),
+        content: rec.role === 'assistant' ? normalized.reply : String(rec.content ?? ''),
         created_at: rec.created_at,
         proposal: normalized.proposal,
         proposed_actions: normalized.proposed_actions,

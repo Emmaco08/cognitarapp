@@ -459,13 +459,13 @@ export function preNormalizeMathInput(raw: string): string {
   if (s.includes('&')) {
     s = s.replace(/&[A-Za-z0-9#]+;/g, (entity) => {
       if (entity in HTML_ENTITY_MAP) return HTML_ENTITY_MAP[entity];
-      if (entity.startsWith('&#x') || entity.startsWith('&#X')) {
+      if (/^&#x[0-9a-f]+;$/i.test(entity)) {
         const code = parseInt(entity.slice(3, -1), 16);
-        return Number.isFinite(code) ? String.fromCodePoint(code) : entity;
+        return code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : entity;
       }
-      if (entity.startsWith('&#')) {
+      if (/^&#[0-9]+;$/.test(entity)) {
         const code = parseInt(entity.slice(2, -1), 10);
-        return Number.isFinite(code) ? String.fromCodePoint(code) : entity;
+        return code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : entity;
       }
       return entity;
     });
@@ -2082,6 +2082,13 @@ export const InlineMathText: React.FC<InlineMathTextProps> = ({
   const { colors } = useTheme();
 
   const parsed = useMemo(() => {
+    // Keep complex/malformed generated formulas readable without unbounded recursion or native layout.
+    let depth = 0;
+    if (text.length > 8192 || Array.from(text).some(c => {
+      if (c === '{') return ++depth > 24;
+      if (c === '}') depth = Math.max(0, depth - 1);
+      return false;
+    })) return { mode:'singleLine' as const, segments:[{type:'text' as const, content:text}] };
     const rawTokens = tokenizeMathInput(text);
     if (numberOfLines !== undefined) {
       return {

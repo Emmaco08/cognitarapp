@@ -5,6 +5,7 @@ on:
     branches:
       - dot/mobile-ultra-review-20261217
       - dot/android-admin-tour-startup-preview-20261217
+      - dot/android-admin-tour-copilot-preview-20261217
     paths:
       - '.github/workflows/build-android-preview.yml'
 
@@ -248,7 +249,7 @@ jobs:
   publish-preview:
     name: Attach APK to its own Android prerelease
     needs: [build-preview, verify-native-preview]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/dot/mobile-ultra-review-20261217' || github.ref == 'refs/heads/dot/android-admin-tour-startup-preview-20261217')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dot/mobile-ultra-review-20261217' || github.ref == 'refs/heads/dot/android-admin-tour-startup-preview-20261217' || github.ref == 'refs/heads/dot/android-admin-tour-copilot-preview-20261217')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
