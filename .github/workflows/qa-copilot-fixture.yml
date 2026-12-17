@@ -1,0 +1,154 @@
+name: Isolated Android Copilot exam regression
+on:
+  push:
+    branches: [qa/mobile-copilot-synthetic-20261217]
+    paths: ['.github/workflows/qa-copilot-fixture.yml', 'mobile/scripts/android-preview/copilot_fixture.py']
+permissions:
+  contents: read
+concurrency:
+  group: qa-cognitara-synthetic-compound-exam
+  cancel-in-progress: true
+
+jobs:
+  copilot-native-fixture:
+    name: Isolated Android 35 teacher chat regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      APP_VARIANT: preview
+      EXPO_PUBLIC_API_BASE_URL: 'http://127.0.0.1:8399'
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies and verify source
+        run: |
+          npm ci --no-audit --no-fund
+          npx --no-install tsc --noEmit
+          python3 scripts/android-preview/copilot_fixture.py prepare
+
+      - name: Generate Android project
+        run: |
+          npx --no-install expo prebuild --platform android --no-install
+          python3 scripts/android-preview/copilot_fixture.py manifest
+          # The legacy RN plugin does not set APK abiFilters. Without this,
+          # prebuilt AARs leak incomplete x86 libraries into an ARM-only app.
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          def previewAbis = project.providers.gradleProperty('cognitaraPreviewAbi').get().split(',').toList()
+          android {
+            packagingOptions {
+              jniLibs {
+                // Preview's ARM translation smoke needs extracted DSOs. Otherwise
+                // SoLoader derives a direct ZIP path for the x86_64 emulator host.
+                useLegacyPackaging = true
+              }
+            }
+            defaultConfig {
+              ndk {
+                abiFilters.clear()
+                abiFilters.addAll(previewAbis)
+              }
+            }
+          }
+          GRADLE
+
+      - name: Prepare Android build tools
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK not configured}}"
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          # sdkmanager exits after reading enough responses, making yes terminate via SIGPIPE.
+          (set +o pipefail; yes | "$sdkmanager" --licenses >/dev/null)
+          "$sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;26.1.10909125"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Assemble QA-only x86_64 APK
+        run: |
+          # Settings plugins can resolve their classpath through the Plugin Portal,
+          # which redirects normal Maven Central modules to the rate-limited origin.
+          # Prepend Google's Central mirror before project settings run; preserve
+          # the Plugin Portal for markers and plugins not published to Central.
+          cat > "$RUNNER_TEMP/preview-repositories.gradle" <<'GRADLE'
+          def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def redirectCentral = { repos ->
+            repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).all { repo ->
+              if (repo.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                repo.setUrl(centralMirror)
+              }
+            }
+          }
+          gradle.beforeSettings { settings ->
+            def pluginRepos = settings.pluginManagement.repositories
+            pluginRepos.maven { name = 'PreviewCentralMirror'; url = centralMirror }
+            pluginRepos.gradlePluginPortal()
+            redirectCentral(pluginRepos)
+            settings.buildscript.repositories.maven {
+              name = 'PreviewSettingsCentralMirror'
+              url = centralMirror
+            }
+            redirectCentral(settings.buildscript.repositories)
+            redirectCentral(settings.dependencyResolutionManagement.repositories)
+          }
+          gradle.beforeProject { p ->
+            redirectCentral(p.buildscript.repositories)
+            redirectCentral(p.repositories)
+          }
+          GRADLE
+          chmod +x android/gradlew
+          build_for_abis() {
+            local abis="$1"
+            local log="$RUNNER_TEMP/preview-gradle-${abis%%,*}.log"
+            for attempt in 1 2; do
+              if ./android/gradlew -p android --init-script "$RUNNER_TEMP/preview-repositories.gradle" \
+                assembleRelease "-PreactNativeArchitectures=$abis" "-PcognitaraPreviewAbi=$abis" \
+                --no-daemon --max-workers=2 \
+                -x lintVitalRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease 2>&1 | tee "$log"; then
+                return 0
+              fi
+              if [[ "$attempt" == 2 ]] || ! grep -Ei 'status code (429|502|503|504)|too many requests' "$log" >/dev/null; then
+                return 1
+              fi
+              echo "::warning::Repository temporarily unavailable. Retrying once in 30 seconds."
+              sleep 30
+            done
+          }
+          mkdir -p preview-dist smoke-dist
+          build_for_abis 'x86_64'
+
+      - name: Replay live generation and restored thread on native Android
+        working-directory: .
+        run: |
+          mkdir -p native-check
+          python3 mobile/scripts/android-preview/copilot_fixture.py serve > "$RUNNER_TEMP/copilot-fixture.log" 2>&1 &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 8 --retry-all-errors http://127.0.0.1:8399/health
+          # Reuse the verified emulator boot, replacing only its anonymous test runner.
+          sed '/^python3 mobile\/scripts\/android-preview\/smoke.py /,$d' mobile/scripts/android-preview/verify.sh > "$RUNNER_TEMP/fixture-avd.sh"
+          grep -q 'aapt2.*dump badging' "$RUNNER_TEMP/fixture-avd.sh"
+          grep -q 'smoke.py' "$RUNNER_TEMP/fixture-avd.sh" && exit 2
+          echo 'python3 mobile/scripts/android-preview/copilot_fixture.py device "$candidate"' >> "$RUNNER_TEMP/fixture-avd.sh"
+          bash "$RUNNER_TEMP/fixture-avd.sh" mobile/android/app/build/outputs/apk/release/app-release.apk
