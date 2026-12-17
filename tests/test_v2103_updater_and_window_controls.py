@@ -593,6 +593,11 @@ def test_playwright_titlebar_controls_and_update_flows():
             assert page.is_visible("#updBox")
             assert not page.is_visible("#autoUpdateBanner"), "Floating dock must auto-hide in Settings"
 
+            page.get_by_role("button", name="Network", exact=True).click()
+            assert page.is_visible("#autoUpdateBanner")
+            page.get_by_role("button", name="Updates", exact=True).click()
+            assert not page.is_visible("#autoUpdateBanner")
+
             # Switch to ready state and click Install & restart -> Portrait Installation Card appears!
             page.evaluate("""() => {
                 window.__studioPreview.renderUpdateState({

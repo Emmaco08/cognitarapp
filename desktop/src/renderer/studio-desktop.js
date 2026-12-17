@@ -1806,6 +1806,7 @@
   function settingsPage(page) {
     settingsSections.forEach((el) => el.classList.toggle("is-away", el.dataset.page !== page));
     Array.from(settingsNav.children).forEach(btn => btn.setAttribute("aria-pressed", String(btn.textContent === page)));
+    if (state.activeView === "settings" && state.updateState) renderAutoUpdateBanner(state.updateState);
   }
   const groups = ["School","Preferences","Preferences","Network","Data import","School","Updates","Support"];
   settingsSections.forEach((el,i) => {
@@ -1822,6 +1823,9 @@
   settingsPage("School");
   function showView(name) {
     state.activeView = name;
+    if (name === "settings" && state.updateState && ["downloading", "downloaded"].includes(state.updateState.status)) {
+      settingsPage("Updates");
+    }
     $$(".view").forEach(function (v) { v.classList.toggle("is-active", v.dataset.view === name); });
     $$("#railNav button").forEach(function (b) { b.classList.toggle("is-active", b.dataset.view === name); });
     moveIndicator();
@@ -3949,7 +3953,7 @@
     var sheetOpen = Boolean(sheet && !sheet.hidden);
     var dismissKey = upd ? ((upd.availableVersion || "") + ":" + (upd.status || "")) : "";
     var isDismissed = Boolean(dockDismissedForKey && dockDismissedForKey === dismissKey);
-    var inSettings = state.activeView === "settings";
+    var inSettings = state.activeView === "settings" && !$("#settingsUpdatesSection").classList.contains("is-away");
     var inAppMode = state.mode === "app";
 
     var showDock = Boolean(
