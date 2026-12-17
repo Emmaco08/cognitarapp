@@ -36,11 +36,27 @@ def check(apk):
     return results
 
 
+def require_extraction(apk, manifest):
+    """Ensure SoLoader can use the installer-extracted ARM native library directory."""
+    # Unspecified is true per Android's manifest default. AGP usually writes true.
+    # aapt2 prints Boolean true as 0xffffffff and false as 0x0.
+    native_attr = [l for l in manifest.splitlines() if re.search(r'\bextractNativeLibs(?:\(|=)', l)]
+    if len(native_attr) > 1 or (native_attr and not re.search(r'=\s*(?:\(type 0x12\))?(?:0xffffffff|true)\s*$', native_attr[0], re.I)):
+        raise ValueError('Preview manifest does not permit native library extraction: ' + str(native_attr))
+    with zipfile.ZipFile(apk) as package:
+        entries = [i for i in package.infolist() if re.fullmatch(r'lib/[^/]+/[^/]+\.so', i.filename)]
+        if not entries or any(i.compress_type != zipfile.ZIP_DEFLATED for i in entries):
+            raise ValueError('Preview native libraries are not all packaged as compressed ZIP entries')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('apk', type=Path)
     parser.add_argument('--preview', action='store_true', help='Report compatibility issues without blocking a 4 KB test build')
+    parser.add_argument('--extraction-manifest', type=Path, help='Require compressed DSOs and a manifest that allows extraction (aapt2 xmltree text)')
     args = parser.parse_args()
+    if args.extraction_manifest:
+        require_extraction(args.apk, args.extraction_manifest.read_text())
     result = check(args.apk)
     failing = [path for path, lib in result.items() if lib['min_load_alignment'] < PAGE or not lib['zip_offset_aligned']]
     print(json.dumps({'libraries': result, 'not_16k_aligned': failing}, indent=2))

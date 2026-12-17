@@ -19,7 +19,7 @@ sdkmanager 'platform-tools' 'emulator' 'build-tools;35.0.0' "$image" > native-ch
 printf 'no\n' | avdmanager create avd -n cognitara_ci -k "$image" -d pixel_2
 adb start-server
 emulator -avd cognitara_ci -port 5554 -gpu swiftshader_indirect -memory 3072 -cores 2 \
-  -no-audio -no-window -no-snapshot -no-boot-anim \
+  -no-audio -no-window -no-snapshot -no-boot-anim -no-metrics \
   -dns-server 127.0.0.1 > native-check/emulator.log 2>&1 &
 emu_pid=$!
 trap 'kill "$emu_pid" 2>/dev/null || true' EXIT
@@ -41,11 +41,11 @@ check_apk() {
   "$sdk/build-tools/35.0.0/apksigner" verify "$target"
   "$sdk/build-tools/35.0.0/aapt2" dump badging "$target" | grep "^package: name='net.cognitara.mobile.preview' "
 }
+check_apk "$candidate"
+python3 mobile/scripts/android-preview/smoke.py "$candidate" native-check/candidate
 if [[ -n "$baseline" && -s "$baseline" ]]; then
   check_apk "$baseline"
   if ! python3 mobile/scripts/android-preview/smoke.py "$baseline" native-check/baseline; then
     echo '::warning::Old preview smoke unavailable. No baseline comparison.'
   fi
 fi
-check_apk "$candidate"
-python3 mobile/scripts/android-preview/smoke.py "$candidate" native-check/candidate

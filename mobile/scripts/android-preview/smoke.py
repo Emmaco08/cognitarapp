@@ -74,15 +74,40 @@ def frames(raw):
             'over_50ms': sum(ms > 50 for ms in samples)}
 
 
-def cold_start(label):
-    started = time.monotonic()
-    result = shell('am', 'start', '-W', '-S', '-n', PKG + '/.MainActivity')
+def launch_timing(result):
+    """Return OS timing only when Android reports this preview activity, not Launcher."""
     elapsed = re.search(r'TotalTime:\s*(\d+)', result)
-    if not re.search(r'Status:\s*ok', result) or not elapsed:
-        raise RuntimeError('Launch did not return a completed activity: ' + result)
-    pos = target(label)
-    return {'activity_total_ms': int(elapsed.group(1)),
-            'label_observed_ms': round((time.monotonic() - started) * 1000)}, pos
+    activity = re.search(r'^Activity:\s*(\S+)', result, re.MULTILINE)
+    expected = {PKG + '/.MainActivity', PKG + '/' + PKG + '.MainActivity'}
+    if (elapsed and activity and activity.group(1) in expected
+            and re.search(r'^Status:\s*ok\s*$', result, re.MULTILINE)):
+        return int(elapsed.group(1))
+    return None
+
+
+def cold_start(label, output):
+    shell('am', 'force-stop', PKG)
+    started = time.monotonic()
+    # Android's -W can hang or report Launcher after a failure. The exact
+    # in-app accessibility target and live process, not the stopwatch, gate launch.
+    process = subprocess.Popen(
+        ['adb', 'shell', 'am', 'start', '-W', '-n', PKG + '/.MainActivity'],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    result = ''
+    try:
+        pos = target(label, timeout=45)
+        observed_ms = round((time.monotonic() - started) * 1000)
+        if not shell('pidof', PKG).strip():
+            raise RuntimeError('Preview process not running after matching its UI')
+    finally:
+        try:
+            result, _ = process.communicate(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            result, _ = process.communicate(timeout=5)
+            result = (result or '') + '\nActivityManager timing did not complete.\n'
+        output.write_text(result or '')
+    return {'activity_total_ms': launch_timing(result), 'label_observed_ms': observed_ms}, pos
 
 
 def observe(apk, output):
@@ -103,7 +128,9 @@ def observe(apk, output):
     if 'Success' not in installed:
         raise RuntimeError('Install did not succeed: ' + installed)
     try:
-        result['first_launch'], _ = cold_start('Skip')
+        # Fresh CI emulator only. Keep baseline and candidate crash logs independent.
+        shell('logcat', '-b', 'crash', '-c')
+        result['first_launch'], _ = cold_start('Skip', output / 'first_launch.txt')
         # Skip is mounted before its reveal animation enables touches.
         time.sleep(3)
         skip = target('Skip')
@@ -126,18 +153,27 @@ def observe(apk, output):
         target('Your School ID')
         shell('input', 'keyevent', 'KEYCODE_BACK')
         target('Help')
-        result['returning_launch'], _ = cold_start('Help')
+        result['returning_launch'], _ = cold_start('Help', output / 'returning_launch.txt')
         result['visible_after_restart'] = True
         report = json.dumps(result, indent=2)
         print(report, flush=True)
         (output / 'metrics.json').write_text(report + '\n')
     except Exception:
         # Fresh CI emulator, no authenticated accounts. Never collect a full device log.
-        (output / 'failure.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=15))
-        (output / 'crash.txt').write_text(shell('logcat', '-b', 'crash', '-d', '-t', 120))
+        try:
+            (output / 'failure.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=12))
+        except subprocess.SubprocessError:
+            pass
+        try:
+            (output / 'crash.txt').write_text(run('adb', 'shell', 'logcat', '-b', 'crash', '-d', '-t', 120, timeout=12))
+        except subprocess.SubprocessError:
+            pass
         raise
     finally:
-        run('adb', 'uninstall', PKG)
+        try:
+            run('adb', 'uninstall', PKG, timeout=20)
+        except subprocess.SubprocessError as error:
+            print(f'::warning::Disposable emulator cleanup failed: {error}')
 
 
 if __name__ == '__main__':

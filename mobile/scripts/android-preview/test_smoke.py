@@ -56,5 +56,53 @@ class PreviewTest(unittest.TestCase):
             readelf.assert_called_once()
 
 
+    def test_activity_timing_never_mistakes_launcher_for_preview(self):
+        self.assertIsNone(smoke.launch_timing('Status: ok\nActivity: com.android.launcher/.Launcher\nTotalTime: 7'))
+        self.assertEqual(smoke.launch_timing('Status: ok\nActivity: net.cognitara.mobile.preview/.MainActivity\nTotalTime: 314\n'), 314)
+        self.assertIsNone(smoke.launch_timing('Status: timeout\nActivity: net.cognitara.mobile.preview/.MainActivity\nTotalTime: 314\n'))
+
+    @patch.object(smoke.subprocess, 'Popen')
+    @patch.object(smoke, 'shell', side_effect=['', '155'])
+    @patch.object(smoke, 'target', return_value=(80, 100))
+    def test_launch_requires_real_ui_not_activity_timing(self, target, shell, popen):
+        process = popen.return_value
+        process.communicate.return_value = ('Status: ok\nActivity: com.android.launcher/.Launcher', None)
+        with tempfile.TemporaryDirectory() as tmp:
+            report, point = smoke.cold_start('Skip', Path(tmp, 'launch.txt'))
+        self.assertEqual(point, (80, 100))
+        self.assertIsNone(report['activity_total_ms'])
+        target.assert_called_once_with('Skip', timeout=45)
+        first, last = shell.call_args_list
+        self.assertEqual(first.args, ('am', 'force-stop', smoke.PKG))
+        self.assertEqual(last.args, ('pidof', smoke.PKG))
+
+    @patch.object(smoke.subprocess, 'Popen')
+    @patch.object(smoke, 'shell', return_value='')
+    @patch.object(smoke, 'target', side_effect=RuntimeError('No preview screen'))
+    def test_successful_am_does_not_override_missing_app_ui(self, target, shell, popen):
+        popen.return_value.communicate.return_value = ('Status: ok\nActivity: net.cognitara.mobile.preview/.MainActivity\nTotalTime: 314\n', None)
+        with tempfile.TemporaryDirectory() as tmp:
+            launch = Path(tmp, 'launch.txt')
+            with self.assertRaisesRegex(RuntimeError, 'No preview screen'):
+                smoke.cold_start('Skip', launch)
+            self.assertIn('TotalTime: 314', launch.read_text())
+
+    def test_preview_requires_manifest_extraction_and_real_compression(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp, 'test.apk')
+            allowed = '  A: android:extractNativeLibs(0x010104ea)=(type 0x12)0xffffffff'
+            denied = '  A: android:extractNativeLibs(0x010104ea)=(type 0x12)0x0'
+            with zipfile.ZipFile(apk, 'w', compression=zipfile.ZIP_STORED) as z:
+                z.writestr('lib/arm64-v8a/libdemo.so', 'fixture')
+            with self.assertRaisesRegex(ValueError, 'compressed ZIP entries'):
+                check_alignment.require_extraction(apk, allowed)
+            with zipfile.ZipFile(apk, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+                z.writestr('lib/arm64-v8a/libdemo.so', 'fixture')
+            check_alignment.require_extraction(apk, allowed)
+            check_alignment.require_extraction(apk, 'E: application')
+            with self.assertRaisesRegex(ValueError, 'does not permit'):
+                check_alignment.require_extraction(apk, denied)
+
+
 if __name__ == '__main__':
     unittest.main()
