@@ -1,3 +1,4 @@
+import base64
 import os
 import tempfile
 import unittest
@@ -105,13 +106,32 @@ class PreviewTest(unittest.TestCase):
                 check_alignment.require_extraction(apk, denied)
 
 
+    def probe_reply(self, nonce, xml):
+        encoded = base64.b64encode(xml.encode()).decode()
+        return (f'INSTRUMENTATION_RESULT: snapshot_nonce={nonce}\n'
+                f'INSTRUMENTATION_RESULT: snapshot_b64={encoded}\n'
+                'INSTRUMENTATION_CODE: -1\n')
+
     @patch.object(smoke, 'run')
-    def test_ui_dump_never_reads_stale_file_after_failed_dump(self, run):
-        run.side_effect = ['ERROR: could not get idle state.', 'UI hierchary dumped to: /data/local/tmp/cognitara-smoke-window.xml',
-                           '<hierarchy><node package="net.cognitara.mobile.preview" text="Skip" bounds="[10,4][24,22]"/></hierarchy>']
-        self.assertEqual(smoke.target('Skip'), (17, 13))
-        self.assertIn('rm -f /data/local/tmp/cognitara-smoke-window.xml && uiautomator dump', run.call_args_list[0].args[2])
-        self.assertEqual(run.call_args_list[2].args, ('adb', 'exec-out', 'cat', '/data/local/tmp/cognitara-smoke-window.xml'))
+    @patch.object(smoke.secrets, 'token_hex', side_effect=['89abcdef89abcdef', '1234567812345678'])
+    def test_target_rejects_old_snapshot_and_reads_fresh_active_preview(self, nonce, run):
+        xml = ('<hierarchy package="net.cognitara.mobile.preview">'
+               '<node package="net.cognitara.mobile.preview" text="Your School ID"'
+               ' visible-to-user="true" bounds="[10,4][24,22]"/></hierarchy>')
+        run.side_effect = [self.probe_reply('old-stale-nonce!', xml), self.probe_reply('1234567812345678', xml)]
+        self.assertEqual(smoke.target('Your School ID'), (17, 13))
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[1].args[-3:], ('snapshot_nonce', '1234567812345678', smoke.PROBE))
+
+    def test_valid_nonce_does_not_allow_another_foreground_app_or_hidden_label(self):
+        nonce = '1234567812345678'
+        other = '<hierarchy package="com.android.launcher"/>'
+        with self.assertRaisesRegex(ValueError, 'Active Android window is not the preview'):
+            smoke.parse_snapshot(self.probe_reply(nonce, other), nonce)
+        hidden = ('<hierarchy package="net.cognitara.mobile.preview">'
+                  '<node package="net.cognitara.mobile.preview" text="Your School ID"'
+                  ' visible-to-user="false" bounds="[10,4][24,22]"/></hierarchy>')
+        self.assertIsNone(smoke.target_in(smoke.parse_snapshot(self.probe_reply(nonce, hidden), nonce), 'Your School ID'))
 
     def test_release_equivalence_rejects_changed_js_and_incomplete_or_mixed_abis(self):
         with tempfile.TemporaryDirectory() as tmp:

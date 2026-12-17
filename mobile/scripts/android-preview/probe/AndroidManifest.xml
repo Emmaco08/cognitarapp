@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="net.cognitara.mobile.qaprobe">
+    <application android:allowBackup="false" android:label="Cognitara QA probe" android:testOnly="true" />
+    <instrumentation android:name=".Snapshot"
+        android:targetPackage="net.cognitara.mobile.qaprobe"
+        android:label="Read live Android accessibility window" />
+</manifest>

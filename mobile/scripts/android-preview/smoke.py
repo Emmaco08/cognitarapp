@@ -1,5 +1,7 @@
 """Anonymous smoke of a non-distribution native x86_64 Android build on a disposable Android emulator, not a physical device."""
 import argparse
+import base64
+import binascii
 import csv
 import hashlib
 import json
@@ -7,12 +9,14 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import statistics
 import subprocess
 import time
 import xml.etree.ElementTree as ET
 
 PKG = 'net.cognitara.mobile.preview'
+PROBE = 'net.cognitara.mobile.qaprobe/.Snapshot'
 
 
 def run(*args, timeout=35):
@@ -26,7 +30,8 @@ def shell(*args):
 def target_in(xml, label):
     """Match only exact accessibility labels of the preview under test."""
     for node in ET.fromstring(xml).iter('node'):
-        if node.get('package') != PKG or label not in (node.get('text'), node.get('content-desc')):
+        if (node.get('package') != PKG or node.get('visible-to-user') == 'false'
+                or label not in (node.get('text'), node.get('content-desc'))):
             continue
         box = re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', node.get('bounds', ''))
         if box:
@@ -36,28 +41,53 @@ def target_in(xml, label):
     return None
 
 
-def target(label, timeout=35):
+def parse_snapshot(raw, nonce):
+    def result_value(key):
+        found = re.findall(r'^INSTRUMENTATION_RESULT: ' + key + r'=(.*)$', raw, re.MULTILINE)
+        return found[0].strip() if len(found) == 1 else None
+
+    if result_value('snapshot_nonce') != nonce:
+        raise ValueError('Probe did not return the requested snapshot nonce')
+    if not re.search(r'^INSTRUMENTATION_CODE: -1\s*$', raw, re.MULTILINE):
+        raise ValueError(result_value('snapshot_error') or 'Probe did not complete')
+    data = result_value('snapshot_b64')
+    if not data or len(data) > 176000:
+        raise ValueError('Missing or oversized Android snapshot')
+    try:
+        xml = base64.b64decode(data, validate=True).decode('utf-8')
+    except (UnicodeError, binascii.Error) as error:
+        raise ValueError('Invalid Android snapshot encoding') from error
+    root = ET.fromstring(xml)
+    if root.tag != 'hierarchy' or root.get('package') != PKG:
+        raise ValueError('Active Android window is not the preview')
+    return xml
+
+
+def target(label, timeout=35, without=None):
     deadline = time.monotonic() + timeout
-    dump = '/data/local/tmp/cognitara-smoke-window.xml'
     last = 'no UI hierarchy returned'
     while time.monotonic() < deadline:
         try:
-            # exec-out has no controlling terminal. Use a new file every time and
-            # never read a previous successful dump when UIAutomator fails.
-            status = run('adb', 'shell', f'rm -f {dump} && uiautomator dump {dump}',
-                         timeout=max(.1, min(13, deadline - time.monotonic())))
-            if 'dumped to:' in status:
-                xml = run('adb', 'exec-out', 'cat', dump, timeout=3)
-                pos = target_in(xml, label)
-                if pos:
-                    return pos
-                last = 'label absent from valid UI hierarchy'
-            else:
-                last = status[-200:]
+            nonce = secrets.token_hex(8)
+            raw = run('adb', 'shell', 'am', 'instrument', '-w', '-r',
+                      '-e', 'snapshot_nonce', nonce, PROBE,
+                      timeout=max(.1, min(12, deadline - time.monotonic())))
+            xml = parse_snapshot(raw, nonce)
+            pos = target_in(xml, label)
+            if pos and (without is None or not target_in(xml, without)):
+                return pos
+            last = 'expected label(s) absent from active preview hierarchy'
         except (ValueError, ET.ParseError, subprocess.SubprocessError) as error:
             last = str(error)[-250:]
         time.sleep(.25)
     raise RuntimeError(f'Did not observe {label!r} in {PKG} within {timeout}s: {last}')
+
+
+def screenshot(path):
+    png = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=12)
+    if not png.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise ValueError('Android screenshot did not return a PNG')
+    path.write_bytes(png)
 
 
 def frames(raw):
@@ -171,9 +201,11 @@ def observe(apk, output):
         # Open a real native sheet without typing a school ID, email or password.
         shell('input', 'tap', *target('Help'))
         target('Your School ID')
+        screenshot(output / 'school-id-sheet.png')
         shell('input', 'keyevent', 'KEYCODE_BACK')
-        target('Help')
+        target('Help', without='Your School ID')
         result['returning_launch'], _ = cold_start('Help', output / 'returning_launch.txt')
+        screenshot(output / 'school-screen-restarted.png')
         result['visible_after_restart'] = True
         report = json.dumps(result, indent=2)
         print(report, flush=True)
@@ -181,8 +213,8 @@ def observe(apk, output):
     except Exception:
         # Fresh CI emulator, no authenticated accounts. Never collect a full device log.
         try:
-            (output / 'failure.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=12))
-        except subprocess.SubprocessError:
+            screenshot(output / 'failure.png')
+        except (ValueError, subprocess.SubprocessError):
             pass
         try:
             (output / 'crash.txt').write_text(run('adb', 'shell', 'logcat', '-b', 'crash', '-d', '-t', 120, timeout=12))

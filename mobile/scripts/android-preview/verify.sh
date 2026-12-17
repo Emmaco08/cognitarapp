@@ -14,7 +14,7 @@ if [[ ! -w /dev/kvm ]]; then
 fi
 image='system-images;android-35;google_apis;x86_64'
 (set +o pipefail; yes | sdkmanager --licenses >/dev/null)
-sdkmanager 'platform-tools' 'emulator' 'build-tools;35.0.0' "$image" > native-check/sdk.log
+sdkmanager 'platform-tools' 'emulator' 'build-tools;35.0.0' 'platforms;android-35' "$image" > native-check/sdk.log
 printf 'no\n' | avdmanager create avd -n cognitara_ci -k "$image" -d pixel_2
 adb start-server
 emulator -avd cognitara_ci -port 5554 -gpu swiftshader_indirect -memory 3072 -cores 2 \
@@ -43,4 +43,6 @@ sleep 4
 
 "$sdk/build-tools/35.0.0/apksigner" verify "$candidate"
 "$sdk/build-tools/35.0.0/aapt2" dump badging "$candidate" | grep "^package: name='net.cognitara.mobile.preview' "
+bash mobile/scripts/android-preview/probe/build.sh "$sdk" "$RUNNER_TEMP/cognitara-probe"
+adb install -t "$RUNNER_TEMP/cognitara-probe/probe.apk"
 python3 mobile/scripts/android-preview/smoke.py "$candidate" native-check/x86_64-qa

@@ -19,9 +19,13 @@ one binary are not represented as launching the other.
    exercises Skip → School ID → scroll → Help → Back → process restart.
    Only the anonymous app is opened; both IP families are blocked for its
    synthetic app UID. The script refuses a physical device or an existing
-   preview installation. No school, account, or Copilot data is used.
+   preview installation. No school, account, or Copilot data is used. An
+   independent emulator-only instrumentation package observes fresh active-window
+   accessibility snapshots, including while the Help sheet is animating. It has
+   no network permission and is not included in either app APK.
 4. The `Android-smoke-<commit>` artifact includes the comparison of the bundled
-   files, `x86_64-qa/metrics.json` and raw Android frame stats.
+   files, `x86_64-qa/metrics.json`, raw Android frame stats, and screenshots
+   of the open sheet and school screen after process restart.
    `activity_total_ms` is Android's `am start -W` launch measurement, null when
    the OS did not time the preview activity even though its UI appeared.
    Observed-label timings include ADB and UIAutomator overhead.
