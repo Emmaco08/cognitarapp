@@ -64,6 +64,8 @@
     .an-table th.is-center, .an-table td.is-center { text-align: center; }
     .an-table th.is-right, .an-table td.is-right { text-align: right; }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app ad-studio">
 {{ admin_shell_start(active='analytics', crumb='School Analytics') }}

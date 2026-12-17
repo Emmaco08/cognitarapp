@@ -15,6 +15,8 @@
   <script src="{{ url_for('static', filename='vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
   <script src="{{ url_for('static', filename='js/cognitara-actions.js') }}"></script>
   {{ ct_boot_script() }}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app tc-studio">
 {{ teacher_shell_start(active='progression', crumb='Student Progression') }}

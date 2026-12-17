@@ -8,8 +8,7 @@ export const dynamic = "force-dynamic";
 function buildFallbackNotes(targetVersion: string): { title: string; notes: DesktopReleaseNoteItem[] } {
   const cleanTarget = targetVersion.replace(/^v/i, "");
   const matched =
-    CHANGELOG_RELEASES.find((r) => r.version.replace(/^v/i, "") === cleanTarget) ||
-    CHANGELOG_RELEASES[0];
+    CHANGELOG_RELEASES.find((r) => r.version.replace(/^v/i, "") === cleanTarget);
   if (!matched) {
     return {
       title: `CogniTara Studio ${cleanTarget}`,
@@ -59,10 +58,10 @@ export async function GET() {
       (ghRelease?.version || LATEST_WINDOWS_RELEASE.version).replace(/^v/i, "")
     );
     const fallback = buildFallbackNotes(latestVersion);
-    const releaseNotes = s.desktop_release_notes.length > 0 ? s.desktop_release_notes : fallback.notes;
+    const releaseNotes = s.latest_desktop_version?.replace(/^v/i, "") === latestVersion && s.desktop_release_notes.length > 0 ? s.desktop_release_notes : fallback.notes;
 
     const directInstallerUrl =
-      (ghRelease?.url && /\.exe(\?|$)/i.test(ghRelease.url) ? ghRelease.url : "") ||
+      (ghRelease?.url && ghRelease.version.replace(/^v/i, "") === latestVersion && /\.exe(\?|$)/i.test(ghRelease.url) ? ghRelease.url : "") ||
       `https://github.com/Emmaco08/cognitarapp/releases/download/v${latestVersion}/CogniTara-Studio-Setup-${latestVersion}-x64.exe`;
 
     return NextResponse.json({

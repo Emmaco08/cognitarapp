@@ -67,6 +67,8 @@
     .sd-ans--ok { background: var(--ct-ok-soft); border-color: var(--ct-ok-line); }
     .sd-ans small { display: block; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 4px; }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app ad-studio">
 {{ admin_shell_start(active='students', crumb='Exam Script Review') }}

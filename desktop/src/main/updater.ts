@@ -334,6 +334,8 @@ export class StudioUpdater {
   private stagedDeltaZipPath: string | null = null;
   private stagedDeltaManifestPath: string | null = null;
   private stagedDeltaVersion: string | null = null;
+  private stagedDigest: string | null = null;
+  private stagedManifest: string | null = null;
   private stagedFullInstallerPath: string | null = null;
   private stagedFullInstallerVersion: string | null = null;
   private cachedManifestByVersion = new Map<string, DeltaPatchManifest>();
@@ -781,6 +783,8 @@ export class StudioUpdater {
         return false;
       }
       rawFs.writeFileSync(destManifest, JSON.stringify(manifest, null, 2), "utf8");
+      this.stagedDigest = actualSha;
+      this.stagedManifest = JSON.stringify(manifest);
       this.stagedDeltaZipPath = destZip;
       this.stagedDeltaManifestPath = destManifest;
       this.stagedDeltaVersion = cleanVer;
@@ -813,7 +817,10 @@ export class StudioUpdater {
     try {
       const parsed = JSON.parse(raw);
       const tag = String(parsed?.tag_name || "").replace(/^v/i, "").trim();
-      if (!tag || !/^\d+\.\d+\.\d+/.test(tag)) return null;
+      if (!/^\d+\.\d+\.\d+$/.test(tag) || parsed.draft || parsed.prerelease ||
+          !Array.isArray(parsed.assets) ||
+          !parsed.assets.some((a: any) => a.name === `CogniTara-Studio-Setup-${tag}-x64.exe`) ||
+          !parsed.assets.some((a: any) => a.name === "SHA256SUMS.txt")) return null;
       return {
         version: tag,
         title: String(parsed?.name || `CogniTara Studio v${tag}`),
@@ -834,7 +841,7 @@ export class StudioUpdater {
     if (!raw) return this.policy;
     try {
       const parsed = JSON.parse(raw);
-      if (!parsed || !parsed.ok) return this.policy;
+      if (!parsed?.ok || !/^v?\d+\.\d+\.\d+$/i.test(String(parsed.latest_version))) return this.policy;
       const highlights: DesktopReleaseNoteItem[] = Array.isArray(parsed.release_notes)
         ? parsed.release_notes
             .filter((x: any) => x && typeof x.text === "string" && x.text.trim())
@@ -1703,6 +1710,8 @@ export class StudioUpdater {
           }
 
           rawFs.writeFileSync(destManifest, JSON.stringify(manifest, null, 2), "utf8");
+          this.stagedDigest = downloaded.sha256;
+          this.stagedManifest = JSON.stringify(manifest);
           this.stagedDeltaZipPath = downloaded.path;
           this.stagedDeltaManifestPath = destManifest;
           this.stagedDeltaVersion = targetVer;
@@ -1787,6 +1796,7 @@ export class StudioUpdater {
 
         const sumsText = await this.fetchTextWithRedirects(sumsUrl);
         const expectedSha = this.parseExpectedSha256(sumsText, updateAssetName);
+        if (!expectedSha) throw new Error("Could not verify the Windows download. Reconnect and retry.");
 
         let downloadedPath = destExe;
         let downloadedSize = 0;
@@ -1797,7 +1807,7 @@ export class StudioUpdater {
             const st = rawFs.statSync(destExe);
             if (st.size >= 1024 * 1024) {
               const existingSha = await computeFileSha256(destExe);
-              if (expectedSha && existingSha === expectedSha) {
+              if (existingSha === expectedSha) {
                 downloadedSize = st.size;
                 reused = true;
               }
@@ -1825,7 +1835,7 @@ export class StudioUpdater {
             });
             return { ok: false, state: this.getState() };
           }
-          if (expectedSha && downloaded.sha256 !== expectedSha) {
+          if (downloaded.sha256 !== expectedSha) {
             try {
               rawFs.unlinkSync(downloaded.path);
             } catch {
@@ -1837,6 +1847,7 @@ export class StudioUpdater {
           downloadedSize = downloaded.size;
         }
 
+        this.stagedDigest = expectedSha;
         this.stagedFullInstallerPath = downloadedPath;
         this.stagedFullInstallerVersion = targetVer;
         this.cleanupStaleUpdates([downloadedPath]);
@@ -1929,6 +1940,27 @@ export class StudioUpdater {
       return { ok: false, error: "no_downloaded_update" };
     }
 
+    // Electron verifies its own provider downloads. Re-check files staged by our
+    // downloader after any idle period, before stopping the school server.
+    const staged = this.stagedDeltaZipPath || this.stagedFullInstallerPath;
+    if (staged) {
+      this.installInProgress = true;
+      try {
+        if (!this.stagedDigest || (await computeFileSha256(staged)) !== this.stagedDigest ||
+            (this.stagedDeltaZipPath && (!this.stagedDeltaManifestPath ||
+              JSON.stringify(JSON.parse(rawFs.readFileSync(this.stagedDeltaManifestPath, "utf8"))) !== this.stagedManifest))) {
+          throw new Error("Invalid staged update");
+        }
+      } catch {
+        this.stagedDeltaZipPath = this.stagedDeltaManifestPath = this.stagedDeltaVersion = null;
+        this.stagedFullInstallerPath = this.stagedFullInstallerVersion = null;
+        const error = "Update files changed or are missing. Download the update again.";
+        this.setState({ status: "error", error });
+        return { ok: false, error };
+      } finally {
+        this.installInProgress = false;
+      }
+    }
     const allowed = await this.callbacks.onConfirmBeforeInstall();
     if (!allowed) {
       return { ok: false, canceled: true };
@@ -2443,19 +2475,13 @@ export class StudioUpdater {
 
       const sumsText = await this.fetchTextWithRedirects(sumsUrl);
       const expectedSha = this.parseExpectedSha256(sumsText, setupAssetName);
+      if (!expectedSha) throw new Error("Could not verify the Windows download. Reconnect and retry.");
 
       let needDownload = true;
       if (rawFs.existsSync(destSetup)) {
         const st = rawFs.statSync(destSetup);
         if (st.size >= 64 * 1024) {
-          if (expectedSha) {
-            const existingSha = await computeFileSha256(destSetup);
-            if (existingSha === expectedSha) {
-              needDownload = false;
-            }
-          } else {
-            needDownload = false;
-          }
+          needDownload = (await computeFileSha256(destSetup)) !== expectedSha;
         }
       }
 
@@ -2468,7 +2494,7 @@ export class StudioUpdater {
           78,
           64 * 1024
         );
-        if (expectedSha && dl.sha256 !== expectedSha) {
+        if (dl.sha256 !== expectedSha) {
           try {
             rawFs.unlinkSync(dl.path);
           } catch {

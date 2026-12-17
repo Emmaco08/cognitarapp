@@ -155,6 +155,8 @@
     .ls-pulse-dot--warn { background: var(--tc-ink-2); }
     .ls-pulse-dot--bad { background: var(--tc-ink-3); }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app tc-studio">
 {{ teacher_shell_start(active='support', crumb='Live Support') }}

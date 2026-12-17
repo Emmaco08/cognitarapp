@@ -264,6 +264,8 @@
     }
     .ecc-ta:focus { outline: none; border-color: var(--ct-accent-line); }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app ad-studio">
 {{ admin_shell_start(active='control', crumb='Exam Control Center') }}

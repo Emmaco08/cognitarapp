@@ -41,6 +41,8 @@
       display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 4px;
     }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app ad-studio">
 {{ admin_shell_start(active='approvals', crumb='Pending Approvals') }}

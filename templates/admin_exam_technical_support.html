@@ -157,6 +157,8 @@
     .ls-pulse-dot--warn { background: var(--ct-warn); box-shadow: 0 0 0 3px var(--ct-warn-soft); }
     .ls-pulse-dot--bad { background: var(--ct-bad); box-shadow: 0 0 0 3px var(--ct-bad-soft); }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app ad-studio">
 {{ admin_shell_start(active='support', crumb='Live Support & Pause') }}

@@ -351,6 +351,9 @@ function sha256FileSync(p) {
         getCloudUrl: () => "http://127.0.0.1:9",
         getDataDir: () => dDir,
       });
+      const files = require("fs");
+      u.stagedDigest = require("crypto").createHash("sha256").update(files.readFileSync(zPath)).digest("hex");
+      u.stagedManifest = JSON.stringify(JSON.parse(files.readFileSync(mPath, "utf8")));
       u.stagedDeltaZipPath = zPath;
       u.stagedDeltaManifestPath = mPath;
       u.stagedDeltaVersion = "2.20.0";

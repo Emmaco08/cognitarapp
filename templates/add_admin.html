@@ -129,6 +129,8 @@
     .adm-table td { padding: 13px 18px; vertical-align: middle; }
     .adm-table th:last-child, .adm-table td:last-child { text-align: right; }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app ad-studio">
 {{ admin_shell_start(active='add_admin', crumb='Administrators') }}

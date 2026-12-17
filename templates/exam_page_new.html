@@ -811,6 +811,8 @@
         document.documentElement.setAttribute("data-theme", (q === "light" || q === "dark") ? q : (saved === "dark" ? "dark" : "light"));
       })();
     </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app ct-exam-studio">
     <!-- Fixed Header -->

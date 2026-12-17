@@ -52,7 +52,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.23.0",
+    version: "2.24.0",
     activeView: "home",
     cloudAccount: null,
     onlinePortal: null,
@@ -223,7 +223,7 @@
       else goStep(1);
     } else {
       showView("settings");
-      var sec = $("#settingsSchoolSection");
+      settingsPage("School"); var sec = $("#settingsSchoolSection");
       if (sec) sec.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "start" });
       var nameInp = $("#setSchoolName");
       if (nameInp) setTimeout(function () { nameInp.focus(); }, 220);
@@ -297,31 +297,21 @@
     $(".boot__symbol").style.setProperty("--shift", shift + "px");
     boot.classList.remove("is-playing"); void boot.offsetWidth; boot.classList.add("is-playing");
 
-    var steps = [
-      [180, 12, "Starting CogniTara"],
-      [600, 34, "Checking your licence vault"],
-      [1050, 58, "Opening exam records"],
-      [1500, 80, "Finding your school network"],
-      [1950, 94, "Preparing the control panel"],
-      [2300, 100, "Ready"]
-    ];
-    steps.forEach(function (s) {
-      bootTimers.push(setTimeout(function () {
-        $("#bootBar").style.setProperty("--p", String(s[1] / 100));
-        $("#bootPct").textContent = s[1] + "%";
-        $("#bootText").textContent = s[2];
-      }, REDUCED ? 0 : s[0]));
-    });
+    $("#bootText").textContent = "Opening Studio…";
+    bootTimers.push(setTimeout(function () {
+      $("#bootText").textContent = "Loading your school workspace…";
+    }, 2200));
 
     var bootstrapPromise = bridge
       ? bridge.getBootstrapState().catch(function () { return null; })
       : Promise.resolve(null);
 
     var minDelay = new Promise(function (resolve) {
-      bootTimers.push(setTimeout(resolve, REDUCED ? 150 : 2700));
+      bootTimers.push(setTimeout(resolve, REDUCED ? 0 : 1450));
     });
 
     Promise.all([bootstrapPromise, minDelay]).then(function (results) {
+      bootTimers.forEach(clearTimeout);
       var data = results[0];
       if (data) applyBootstrapPayload(data);
       if (typeof next === "function") {
@@ -730,12 +720,17 @@
   }
   function goStep(n) {
     var onb = $("#onb");
+    onb.dataset.direction = n < step ? "back" : "forward";
     onb.dataset.step = String(n);
     $$(".pane").forEach(function (p, i) {
+      p.inert = i !== n;
+      if (i === n) p.scrollTop = 0;
       p.classList.toggle("is-active", i === n);
       p.classList.toggle("is-left", i < n);
     });
     $$("#onbSteps li").forEach(function (li, i) {
+      if (i === n) li.setAttribute("aria-current","step");
+      else li.removeAttribute("aria-current");
       li.classList.toggle("is-current", i === n);
       li.classList.toggle("is-done", i < n);
     });
@@ -759,7 +754,7 @@
     num.textContent = String(Math.min(n + 1, TOTAL_ONB_STEPS));
     num.classList.remove("is-roll"); void num.offsetWidth; num.classList.add("is-roll");
     if (n < TOTAL_ONB_STEPS) $("#onbNextLabel").textContent = nextLabels[n];
-    if (n === 0) runHallCount();
+
     if (n === 1) syncOnboardingCloudUi();
     if (n === 2) syncOnboardingSchoolNameRow(false);
     if (n === 3) {
@@ -768,7 +763,7 @@
       if (activated) paintActivatedVerify();
     }
     if (n === 4) scanNetwork();
-    if (n === 5) scrambleCodes();
+
     if (n === 6) runFinish();
     updateNext();
   }
@@ -1721,7 +1716,7 @@
       return "<li><svg><use href='#" + r[0] + "'/></svg><span><strong>" + esc(r[1]) + "</strong><em>" + esc(r[2]) + "</em></span></li>";
     }).join("");
     $$("li", list).forEach(function (li, i) {
-      setTimeout(function () { li.classList.add("is-in"); }, REDUCED ? 0 : 700 + i * 150);
+      setTimeout(function () { li.classList.add("is-in"); }, REDUCED ? 0 : 120 + i * 65);
     });
   }
   $("#finishBtn").addEventListener("click", async function () {
@@ -1803,6 +1798,28 @@
   }
   if ($("#cloudReturnBtn")) $("#cloudReturnBtn").addEventListener("click", function () { exitSubflow("home"); });
 
+  const settingsSections = $$(".settings > section");
+  const settingsNav = document.createElement("nav");
+  settingsNav.className = "settings-choices";
+  settingsNav.setAttribute("aria-label","Settings");
+  $(".settings").before(settingsNav);
+  function settingsPage(page) {
+    settingsSections.forEach((el) => el.classList.toggle("is-away", el.dataset.page !== page));
+    Array.from(settingsNav.children).forEach(btn => btn.setAttribute("aria-pressed", String(btn.textContent === page)));
+  }
+  const groups = ["School","Preferences","Preferences","Network","Data import","School","Updates","Support"];
+  settingsSections.forEach((el,i) => {
+    el.dataset.page = groups[i] || "Preferences";
+    el.addEventListener("invalid", () => settingsPage(el.dataset.page), true);
+  });
+  Array.from(new Set(groups)).forEach(page => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = page;
+    btn.addEventListener("click", () => settingsPage(page));
+    settingsNav.appendChild(btn);
+  });
+  settingsPage("School");
   function showView(name) {
     state.activeView = name;
     $$(".view").forEach(function (v) { v.classList.toggle("is-active", v.dataset.view === name); });
@@ -1844,8 +1861,8 @@
     { label: "Import cloud changes into this PC", icon: "i-download", hint: "Cloud", run: function () { if (state.mode !== "app") return; showView("cloud"); setTimeout(function () { if ($("#opPullBtn") && !$("#opPullBtn").disabled) $("#opPullBtn").click(); }, 350); } },
     { label: "Go to Activity", icon: "i-activity", hint: "Page", run: function () { enterAppIfNeeded(); showView("activity"); } },
     { label: "Go to Settings", icon: "i-settings", hint: "Page", run: function () { enterAppIfNeeded(); showView("settings"); } },
-    { label: "Import former school database (exam.db)", icon: "i-backup", hint: "Migration", run: function () { enterAppIfNeeded(); showView("settings"); var s = $("#legacyMigrationSection"); if (s) s.scrollIntoView({ behavior: "smooth", block: "center" }); } },
-    { label: "Check for CogniTara Studio updates", icon: "i-restore", hint: "Update", run: function () { enterAppIfNeeded(); showView("settings"); $("#setCheckUpdateBtn").click(); } },
+    { label: "Import former school database (exam.db)", icon: "i-backup", hint: "Migration", run: function () { enterAppIfNeeded(); showView("settings"); settingsPage("Data import"); var s = $("#legacyMigrationSection"); if (s) s.scrollIntoView({ behavior: "smooth", block: "center" }); } },
+    { label: "Check for CogniTara Studio updates", icon: "i-restore", hint: "Update", run: function () { enterAppIfNeeded(); showView("settings"); settingsPage("Updates"); $("#setCheckUpdateBtn").click(); } },
     { label: "Copy student address", icon: "i-copy", hint: "Network", run: function () { if (navigator.clipboard) navigator.clipboard.writeText(addr()).catch(function () {}); toast("Copied " + addr()); } },
     { label: "Open admin portal in browser", icon: "i-external", hint: "Portal", run: function () { openPortal("/login"); } },
     { label: "Switch light or dark theme", icon: "i-sun", hint: "Appearance", run: function () { applyTheme(state.theme === "dark" ? "light" : "dark", true, true); } },
@@ -3726,7 +3743,7 @@
       if (upd.status === "downloading") {
         $("#updRemHeading").textContent = "Downloading CogniTara Studio v" + ver;
       } else if (upd.status === "downloaded") {
-        $("#updRemHeading").textContent = "Ready to install v" + ver;
+        $("#updRemHeading").textContent = "Download verified · Install v" + ver;
       } else {
         $("#updRemHeading").textContent = upd.releaseTitle || ("CogniTara Studio v" + ver);
       }
@@ -4006,6 +4023,8 @@
     var sub = $("#updSubtitle");
     var box = $("#updBox");
     var title = $("#updStateTitle");
+    if ($("#updBox")) $("#updBox").dataset.phase = upd.status;
+    if (title) title.setAttribute("role","status");
     var verPill = $("#updVersionPill");
     var modeDesc = $("#updModeDesc");
     var meta = $("#updProgressMeta");
@@ -4095,7 +4114,7 @@
       if (tbLbl) tbLbl.textContent = upd.forced ? ("Required v" + availVer) : ("Update v" + availVer);
     } else if (upd.status === "downloading") {
       var pct = Math.max(0, Math.min(100, Number(upd.percent || 0)));
-      if (sub) sub.textContent = (isDelta ? "Downloading small delta patch for v" : "Downloading update for v") + availVer + "...";
+      if (sub) sub.textContent = (isDelta ? "Downloading changes for v" : "Downloading update for v") + availVer + "...";
       if (box) box.hidden = false;
       if (title) title.textContent = "Downloading CogniTara Studio v" + availVer;
       if (modeDesc) {
@@ -4129,7 +4148,7 @@
       var finSize = finBytes ? (" (" + fmtBytes(finBytes) + ")") : "";
       if (sub) sub.textContent = "Version " + availVer + finSize + " verified and ready to install.";
       if (box) box.hidden = false;
-      if (title) title.textContent = "Ready to install v" + availVer;
+      if (title) title.textContent = "Download verified · Install v" + availVer;
       if (modeDesc) {
         modeDesc.textContent = isDelta
           ? "SHA-256 verified delta patch. Installs cleanly without re-downloading the app."
@@ -4167,7 +4186,7 @@
       }
       if (tbLbl) tbLbl.textContent = "Installing " + Math.round(Number(upd.installPercent || 0)) + "%";
     } else if (upd.status === "not-available") {
-      if (sub) sub.textContent = "You're up to date (v" + curVer + "). 5-layer licence vault active.";
+      if (sub) sub.textContent = "You're up to date (v" + curVer + ").";
       if (box) box.hidden = true;
       if (tbBtn) tbBtn.hidden = true;
     } else if (upd.status === "offline") {
@@ -4175,7 +4194,7 @@
       if (box) box.hidden = true;
       if (tbBtn) tbBtn.hidden = true;
     } else if (upd.status === "error") {
-      if (sub) sub.textContent = "Update check note: " + (upd.error || "Unable to reach release feed.");
+      if (sub) sub.textContent = "Update unavailable. " + (upd.error || "Unable to reach release feed.");
       if (availVer && box) {
         box.hidden = false;
         if (title) title.textContent = "Could not download v" + availVer;
@@ -4225,8 +4244,8 @@
     if (!bridge) {
       var base = state.updateState || {
         currentVersion: "2.10.3",
-        availableVersion: "2.23.0",
-        releaseTitle: "CogniTara Studio 2.23.0",
+        availableVersion: "2.24.0",
+        releaseTitle: "CogniTara Studio 2.24.0",
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024
       };
@@ -4274,7 +4293,7 @@
     uinstDemoTimers = [];
     var base = Object.assign({
       currentVersion: "2.10.3",
-      availableVersion: "2.23.0",
+      availableVersion: "2.24.0",
       updateMode: "delta",
       patchSizeBytes: 5.1 * 1024 * 1024
     }, state.updateState || {});
@@ -4299,7 +4318,7 @@
     uinstDemoTimers.push(setTimeout(function () {
       showRecentUpdateFinishCard({
         fromVersion: base.currentVersion || "2.10.3",
-        toVersion: base.availableVersion || "2.23.0",
+        toVersion: base.availableVersion || "2.24.0",
         installDir: "C:\\Program Files\\CogniTara Studio",
         dataDir: "C:\\ProgramData\\CogniTara",
         updateMode: base.updateMode || "delta",
@@ -5784,8 +5803,8 @@
       var customPct = parseFloat(params.get("pct") || "");
       var baseDelta = {
         currentVersion: "2.10.3",
-        availableVersion: "2.23.0",
-        releaseTitle: "CogniTara Studio 2.23.0",
+        availableVersion: "2.24.0",
+        releaseTitle: "CogniTara Studio 2.24.0",
         releaseHighlights: sampleHighlights,
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024,
@@ -5844,10 +5863,10 @@
         var isForcedDl = updParam === "forced-downloading";
         renderUpdateState(Object.assign({}, baseDelta, {
           status: isForcedDl ? "downloading" : "available",
-          minRequiredVersion: "2.23.0",
-          releaseTitle: "CogniTara Studio 2.23.0 Delta Update",
+          minRequiredVersion: "2.24.0",
+          releaseTitle: "CogniTara Studio 2.24.0 Delta Update",
           forced: true,
-          forceReason: "Mandatory v2.23.0 update required by CogniTara HQ before hosting exams.",
+          forceReason: "Mandatory v2.24.0 update required by CogniTara HQ before hosting exams.",
           percent: isForcedDl ? (isNaN(customPct) ? 52.5 : customPct) : 0,
           bytesPerSecond: isForcedDl ? 2.1 * 1024 * 1024 : 0,
           transferred: isForcedDl ? 2.7 * 1024 * 1024 : 0,
@@ -5884,7 +5903,7 @@
       } else if (updParam === "install-finish") {
         showRecentUpdateFinishCard({
           fromVersion: "2.10.3",
-          toVersion: "2.23.0",
+          toVersion: "2.24.0",
           installDir: "C:\\Program Files\\CogniTara Studio",
           dataDir: "C:\\ProgramData\\CogniTara",
           updateMode: "delta",

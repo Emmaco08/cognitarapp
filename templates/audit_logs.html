@@ -35,6 +35,8 @@
     .al-table th:first-child, .al-table td:first-child { padding-left: 20px; width: 78px; }
     .al-table th:last-child, .al-table td:last-child { padding-right: 20px; text-align: right; white-space: nowrap; }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app ad-studio">
 {{ admin_shell_start(active='logs', crumb='Audit Logs') }}

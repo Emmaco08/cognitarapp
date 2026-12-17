@@ -2594,6 +2594,16 @@
         "</div>";
     }
 
+    var actionBar = (
+      '<div class="ct-cop-qrev__foot"><span class="ct-cop-card__sel">' + selCount + " of " + ops.length + ' selected</span>' +
+      '<div class="ct-cop-card__btns">' +
+      '<button type="button" class="ct-cop-btn ct-cop-btn--ghost" data-cop-act="discard-patch" data-turn="' + turn.id + '">Discard</button>' +
+      '<button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="apply-patch" data-turn="' + turn.id + '"' +
+      (selCount === 0 || turn.editingIdx >= 0 || turn.patchState === "applying" ? " disabled" : "") + ">" +
+      icoSvg("check", "ct-cop-ico--sm") +
+      (turn.patchState === "applying" ? "Saving..." : (isAddCard ? "Approve &amp; add " + selCount + (selCount === 1 ? " question" : " questions") : "Apply " + selCount + (selCount === 1 ? " change" : " changes"))) +
+      "</button></div></div>"
+    );
     parts.push(
       '<div class="ct-cop-card" role="group" aria-label="Proposed question changes">' +
       '<div class="ct-cop-card__head"><div><div class="ct-cop-card__title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
@@ -2603,6 +2613,7 @@
       (selCount === ops.length ? "Clear all" : "Select all") +
       "</button></div>" +
       renderTargetPickerHtml(turn) +
+      (isAddCard ? actionBar : "") +
       passageHtml +
       '<div class="ct-cop-card__list">'
     );
@@ -2709,16 +2720,7 @@
         deltaHtml + "</span></label>"
       );
     });
-    parts.push(
-      '</div><div class="ct-cop-qrev__foot"><span class="ct-cop-card__sel">' + selCount + " of " + ops.length + ' selected</span>' +
-      '<div class="ct-cop-card__btns">' +
-      '<button type="button" class="ct-cop-btn ct-cop-btn--ghost" data-cop-act="discard-patch" data-turn="' + turn.id + '">Discard</button>' +
-      '<button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="apply-patch" data-turn="' + turn.id + '"' +
-      (selCount === 0 || turn.patchState === "applying" ? " disabled" : "") + ">" +
-      icoSvg("check", "ct-cop-ico--sm") +
-      (turn.patchState === "applying" ? "Saving..." : (isAddCard ? "Add " + selCount + (selCount === 1 ? " question" : " questions") : "Apply " + selCount + (selCount === 1 ? " change" : " changes"))) +
-      "</button></div></div></div>"
-    );
+    parts.push("</div>" + (isAddCard ? "" : actionBar) + "</div>");
     return parts.join("");
   }
 
@@ -4417,7 +4419,7 @@
 
   async function applyQuestionPatch(turn, isUndo) {
     var qp = turn && turn.question_patch;
-    if (!qp || turn.historical) return;
+    if (!qp || turn.historical || turn.patchState === "applying" || (!isUndo && turn.editingIdx >= 0)) return;
     var b = getActiveBinding();
     var isCe = isCeExamPatch(qp);
 

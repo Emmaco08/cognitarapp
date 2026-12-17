@@ -8,6 +8,7 @@
   <link rel="icon" href="./favicon.ico">
   <link rel="stylesheet" href="./studio.css">
   <link rel="stylesheet" href="./desktop-shell.css">
+  <link rel="stylesheet" href="./workspace.css">
 </head>
 <body>
 <!-- ================= ICON SPRITE (single-weight 1.6 stroke) ================= -->
@@ -155,7 +156,7 @@
         <div class="onb__track">
           <span class="onb__rail"><i id="onbRailFill"></i></span>
           <span class="onb__hl" id="onbHl" aria-hidden="true"></span>
-          <ol class="onb__steps" id="onbSteps">
+          <ol aria-label="Setup progress" class="onb__steps" id="onbSteps">
             <li data-step="0"><b><span>1</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Welcome</strong><em>What CogniTara does</em></span></li>
             <li data-step="1"><b><span>2</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>School account</strong><em>Register &amp; verify email</em></span></li>
             <li data-step="2"><b><span>3</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Branding &amp; term</strong><em>Logo, session &amp; exam.db</em></span></li>
@@ -165,7 +166,7 @@
           </ol>
         </div>
         <div class="onb__eta"><span class="onb__eta-ring"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15"/><circle class="onb__eta-val" id="onbEta" cx="18" cy="18" r="15" pathLength="100"/></svg></span><span><strong id="onbEtaText">About 3 minutes left</strong><em>Your progress is saved as you go</em></span></div>
-        <a class="onb__help" id="supportLink" href="mailto:support@cognitara.net"><svg><use href="#i-help"/></svg>Need help? support@cognitara.net</a>
+        <a aria-label="Email support" title="support@cognitara.net" class="onb__help" id="supportLink" href="mailto:support@cognitara.net"><svg><use href="#i-help"/></svg>Need help? support@cognitara.net</a>
       </aside>
 
       <div class="onb__main">
@@ -176,16 +177,15 @@
           <article class="pane" data-pane="0">
             <div class="welcome">
               <div class="welcome__copy">
-                <p class="onb-version-note rv">CogniTara Studio 2.23.0</p>
-                <h1 class="kinetic">Your exam hall, running from one computer</h1>
-                <p class="lede rv">This PC becomes your school's exam server. Students write on any laptop, desktop or tablet on the school Wi-Fi or network cable. No internet needed during exams.</p>
+                <p class="onb-version-note rv">CogniTara Studio 2.24.0</p>
+                <h1 class="kinetic">Run exams from this computer</h1>
+                <p class="lede rv">Students join on the school network. Exams keep running even if the internet drops.</p>
                 <ul class="welcome__facts">
-                  <li class="rv"><svg><use href="#i-wifi"/></svg><span><strong>Works offline.</strong> If the internet drops mid-exam, nothing stops.</span></li>
-                  <li class="rv"><svg><use href="#i-shield"/></svg><span><strong>Saved on every click.</strong> A power cut doesn't wipe a student's work.</span></li>
-                  <li class="rv"><svg><use href="#i-power"/></svg><span><strong>One button to start.</strong> No more black terminal windows.</span></li>
+                  <li class="rv"><svg><use href="#i-cloud"/></svg>Connect your school account</li>
+                  <li class="rv"><svg><use href="#i-shield"/></svg>Activate Studio and secure admin access</li>
                 </ul>
               </div>
-              <div class="stage stage--hall rv" aria-hidden="true">
+              <div class="stage stage--hall rv" aria-hidden="true"><span class="server-caption">One server · School network</span>
                 <div class="orbit orbit--1"></div><div class="orbit orbit--2"></div>
                 <div class="hub">
                   <svg viewBox="0 0 200 200"><g clip-path="url(#ct-c-clip)"><path class="hub__arc" d="M 141.01 58.99 A 58 58 0 1 0 141.01 141.01" pathLength="100"/></g><use class="hub__star" href="#ct-star"/></svg>
@@ -197,15 +197,15 @@
                 <div class="dev" style="--a:40deg;--d:4"><svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M11 18h2"/></svg></div>
                 <div class="dev" style="--a:90deg;--d:5"><svg><use href="#i-live"/></svg></div>
                 <div class="dev" style="--a:140deg;--d:6"><svg><use href="#i-live"/></svg></div>
-                <div class="stage__count"><strong id="hallCount">0</strong><span>devices can connect at once, up to 300</span></div>
+                <div class="stage__count" hidden><strong id="hallCount">0</strong><span>devices can connect at once, up to 300</span></div>
               </div>
             </div>
           </article>
 
           <!-- Step 2: Real Cloud Account Sign-Up / Sign-In + Brevo 6-Digit Email OTP -->
           <article class="pane" data-pane="1">
-            <h1 class="kinetic">Verify your school Cloud account</h1>
-            <p class="lede rv">Register your school once or sign in. We send a 6-digit verification code to your school email and auto-fill your school name across setup.</p>
+            <h1 class="kinetic">Connect your school</h1>
+            <p class="lede rv">Sign in or register with your school email. Check your inbox for the verification code.</p>
             <div class="split2">
               <div class="onb-auth-card rv">
                 <div class="cloud-modal__err" id="onbCloudErr" hidden></div>
@@ -288,8 +288,8 @@
 
           <!-- Step 3: School branding + Optional Merge Existing exam.db -->
           <article class="pane" data-pane="2">
-            <h1 class="kinetic">Customize your school branding</h1>
-            <p class="lede rv">Your school name carries over automatically from Step 2. Set your academic session, optional motto or crest, or merge an existing exam.db file.</p>
+            <h1 class="kinetic">School details</h1>
+            <p class="lede rv">Check the school name, academic session and term.</p>
             <div class="split2">
               <div class="onb-school-col rv">
                 <form class="form" id="schoolForm">
@@ -307,11 +307,11 @@
                       <select id="fTerm"><option>First Term</option><option>Second Term</option><option>Third Term</option></select>
                     </label>
                   </div>
-                  <label class="field"><span>Motto <i>optional</i></span><input id="fMotto" value="Knowledge, Discipline, Excellence" autocomplete="off"></label>
+                  <details class="extra-school"><summary>Motto and logo</summary><label class="field"><span>Motto <i>optional</i></span><input id="fMotto" value="Knowledge, Discipline, Excellence" autocomplete="off"></label>
                   <label class="drop" id="logoDrop"><svg><use href="#i-upload"/></svg><span><strong>Upload school logo</strong><em>PNG or SVG, square works best</em></span><input type="file" accept="image/*" id="fLogo" hidden></label>
-                </form>
+                </details></form>
 
-                <div class="onb-merge-card" id="onbLegacyCard">
+                <details class="extra-school"><summary>Import an existing school database</summary><div class="onb-merge-card" id="onbLegacyCard">
                   <div class="onb-merge-card__head">
                     <div>
                       <strong>Returning school? Merge existing exam.db</strong>
@@ -344,7 +344,7 @@
                     <span id="onbLegacyDoneText">Existing database merged cleanly into this computer.</span>
                   </div>
                 </div>
-              </div>
+              </details></div>
               <div class="stage stage--login rv" id="tiltStage">
                 <span class="stage__tag"><i></i>Live preview of the student login</span>
                 <div class="mock-login__card" id="tiltCard">
@@ -362,8 +362,8 @@
 
           <!-- Step 4: Licence (Licence Key, Redeem Code, .cgnlic File, Admin-Controlled Single-Use Trial) -->
           <article class="pane" data-pane="3">
-            <h1 class="kinetic">Activate your licence</h1>
-            <p class="lede rv">Activate this computer with a school licence key, an admin-issued redeem code, or a signed .cgnlic file.</p>
+            <h1 class="kinetic">Activate Studio</h1>
+            <p class="lede rv">Choose an activation method for this computer.</p>
             <div class="lic-act">
               <div class="keybox rv" id="keybox">
                 <div class="seg seg--sm onb-lic-tabs" id="onbLicTabs">
@@ -443,8 +443,8 @@
 
           <!-- Step 5: Network -->
           <article class="pane" data-pane="4">
-            <h1 class="kinetic">Connect students to this server</h1>
-            <p class="lede rv">Choose the network your exam hall uses. Students open this address in a browser, or scan the code.</p>
+            <h1 class="kinetic">Choose your network</h1>
+            <p class="lede rv">Connect student devices to this network. They can scan the code or open the address below.</p>
             <div class="net">
               <div class="net__list rv" id="netList" role="radiogroup" aria-label="Network adapters"></div>
               <div class="net__connect stage rv">
@@ -464,8 +464,8 @@
 
           <!-- Step 6: Super admin -->
           <article class="pane" data-pane="5">
-            <h1 class="kinetic">Set up school super admin</h1>
-            <p class="lede rv">Create the school administrator login for your Admin Portal. Keep the recovery codes safe; they are the only way back in if the password is lost.</p>
+            <h1 class="kinetic">Create your admin login</h1>
+            <p class="lede rv">Choose a password and save your recovery codes somewhere safe.</p>
             <div class="split2">
               <form class="form rv" id="adminForm">
                 <label class="field"><span>Admin username</span><input id="fUser" value="superadmin" autocomplete="off"><em class="field-sub">Used to sign in to the school Admin Portal</em></label>
@@ -491,8 +491,8 @@
                 <span class="ripple"></span><span class="ripple"></span><span class="ripple"></span>
                 <svg viewBox="0 0 200 200" aria-hidden="true"><g clip-path="url(#ct-c-clip)"><path class="finish__arc" d="M 141.01 58.99 A 58 58 0 1 0 141.01 141.01" pathLength="100"/></g><use class="finish__star" href="#ct-star"/></svg>
               </div>
-              <h1 class="kinetic">You're all set</h1>
-              <p class="lede rv">CogniTara is ready on this computer. Start the server whenever you're ready for exams.</p>
+              <h1 class="kinetic">Your school is ready</h1>
+              <p class="lede rv">Start the server to let students and staff connect.</p>
               <ul class="finish__list" id="finishList"></ul>
               <button class="btn btn--primary btn--lg rv" id="finishBtn"><svg><use href="#i-power"/></svg>Open CogniTara Studio</button>
             </div>
@@ -946,8 +946,8 @@
               <h2>Software Updates &amp; About</h2>
               <div class="set-row">
                 <span>
-                  <strong id="aboutVersion">CogniTara Studio 2.23.0</strong>
-                  <em id="updSubtitle">5-layer licence vault active · Direct GitHub Releases updater ready.</em>
+                  <strong id="aboutVersion">CogniTara Studio 2.24.0</strong>
+                  <em id="updSubtitle">Check for a new version of Studio on this computer.</em>
                 </span>
                 <button type="button" class="btn btn--ghost btn--sm" id="setCheckUpdateBtn">Check for updates</button>
               </div>
@@ -967,7 +967,7 @@
                     <div class="upd-card__titles">
                       <div class="upd-card__title-row">
                         <strong id="updStateTitle">Update available</strong>
-                        <span class="upd-pill mono" id="updVersionPill">v2.23.0 → v2.23.0</span>
+                        <span class="upd-pill mono" id="updVersionPill">v2.24.0 → v2.24.0</span>
                       </div>
                       <span class="upd-card__sub" id="updModeDesc">Fast delta patch. Only changed app files are downloaded.</span>
                     </div>
@@ -1401,7 +1401,7 @@
         <div class="upd-dock__copy">
           <div class="upd-dock__head">
             <strong id="autoUpdTitle">Downloading update</strong>
-            <span class="upd-pill mono" id="autoUpdVerPill">v2.23.0</span>
+            <span class="upd-pill mono" id="autoUpdVerPill">v2.24.0</span>
             <span class="mono upd-dock__pct" id="autoUpdPct">0%</span>
           </div>
           <span class="upd-dock__sub" id="autoUpdSub">Small delta patch downloading in the background.</span>
@@ -1433,7 +1433,7 @@
           </span>
           <div class="upd-sheet__titles">
             <div class="upd-sheet__badges">
-              <span class="upd-pill mono" id="updRemKicker">v2.23.0 → v2.23.0</span>
+              <span class="upd-pill mono" id="updRemKicker">v2.24.0 → v2.24.0</span>
               <span class="upd-pill upd-pill--soft mono" id="updRemSizeBadge">4.3 MB fast patch</span>
             </div>
             <h2 id="updRemHeading">CogniTara Studio update</h2>
@@ -1490,7 +1490,7 @@
         <p class="upd-gate__reason" id="updGateReason">CogniTara HQ requires updating to the latest version of CogniTara Studio before running exams.</p>
         <div class="upd-gate__versions">
           <div><span>Installed version</span><strong class="mono" id="updGateCurVer">2.10.3</strong></div>
-          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.23.0</strong></div>
+          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.24.0</strong></div>
         </div>
         <div class="upd-notes-wrap" id="updGateHighlightsWrap" hidden>
           <span class="upd-notes-title">What's new in this release</span>
@@ -1531,7 +1531,7 @@
             <svg class="uinst-head__mark" viewBox="0 0 200 200" aria-hidden="true"><use class="appicon__c" href="#ct-c"/><use class="appicon__star" href="#ct-star"/></svg>
             <span id="uinstTitleLabel">CogniTara Studio Update</span>
           </div>
-          <span class="uinst-head__ver mono" id="uinstVerPill">v2.23.0 → v2.23.0</span>
+          <span class="uinst-head__ver mono" id="uinstVerPill">v2.24.0 → v2.24.0</span>
         </div>
 
         <div class="uinst-body">
@@ -1579,12 +1579,12 @@
             </div>
 
             <h2 class="uinst-finish-title">CogniTara Studio is ready</h2>
-            <p class="uinst-finish-sub" id="uinstFinishSub">Updated to version 2.23.0 successfully.</p>
+            <p class="uinst-finish-sub" id="uinstFinishSub">Updated to version 2.24.0 successfully.</p>
 
             <ul class="uinst-summary">
               <li>
                 <span class="uinst-summary__ok"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
-                <div><b>Version installed</b><span id="uinstSumVer">v2.23.0 (Delta patch)</span></div>
+                <div><b>Version installed</b><span id="uinstSumVer">v2.24.0 (Delta patch)</span></div>
               </li>
               <li>
                 <span class="uinst-summary__ok"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>

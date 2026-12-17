@@ -188,6 +188,7 @@ jobs:
         run: |
           npm run typecheck
           npm run build
+          node scripts/test-release-integrity.cjs
 
       - name: Verify cross-runtime Python <-> Electron Ed25519 signature verification
         shell: pwsh
@@ -586,24 +587,18 @@ jobs:
           $sums = (Resolve-Path "desktop/release/SHA256SUMS.txt").Path
           $patchMb = [Math]::Round((Get-Item $patchZip).Length / 1MB, 2)
           $notes = @'
-          CogniTara Studio __VER__ - Fixed Small Delta Patch Updates, High-Speed Parallel Downloads, Polished Update UI & Connected Offline Copilot
+          CogniTara Studio __VER__
 
-          ### Downloads
-          - **Recommended Direct Installer (New Installations & One-Time Upgrade from <=2.22.0 to activate the fixed delta engine):** `CogniTara-Studio-Setup-__VER__-x64.exe` - Monochrome portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes. Installing over an existing copy preserves all exam data and backups in `C:\ProgramData\CogniTara`.
-          - **Small Differential Update Channel (`v2.23.0+`):** `CogniTara-Studio-Patch-__VER__-x64.zip` (~__PATCH_MB__ MB) + `patch-manifest.json` - Downloaded over parallel HTTP Range connections, extracted via `original-fs` + Node `zlib` without ASAR interception, and applied atomically via native Win32 `cognitara-updater.exe`.
-          - **Runtime Differential Fallback:** `CogniTara-Studio-Update-__VER__-x64.exe` + `.blockmap` + `latest.yml` (used automatically when upgrading across native runtime ABI versions).
+          Download **CogniTara-Studio-Setup-__VER__-x64.exe** for Windows. Back up your school data before upgrading. The other files are for Studio's built-in updater.
 
-          ### What's Fixed & Improved in __VER__
-          - **Permanent Fix for Small Delta Patch Updates (`original-fs`):** Eliminated the Electron ASAR path interception error (`Invalid package ...\resources\app.asar`) during delta staging, extraction, and SHA-256 verification. Verified end-to-end on Windows CI with a poisoned ASAR filesystem test and real `cognitara-updater.exe` swap.
-          - **4x to 8x Faster Parallel Update Downloads:** Added a multi-connection HTTP Range downloader (`fast-downloader.ts`) with work-stealing segments, stalled-chunk retries, signed URL refresh, and automatic single-stream fallback across all three update tiers.
-          - **Polished Update UI (Light & Dark):** Fixed the overlapping circular ring and icon badge in the floating home update dock, eliminated progress metadata text clipping, and tightened spacing on portrait install, error, and completion screens.
-          - **Fresh, Accurate Copilot Web Search:** Added date-aware freshness filtering (`day`, `week`, `month`, `year`, `any`), live UTC date grounding, strict topic-relevance recency gating, query exclusion enforcement, and stripped raw minified JavaScript from scraped web pages across both Offline Studio and Online Cloud Portal.
-          - **Connected Offline Server Copilot:** Offline Desktop Studio Copilot now connects reliably to CogniTara Cloud managed AI using active paid leases, 14-day trial leases, or a signed-in Desktop Cloud account session with multi-host failover and live token synchronization.
+          - Simpler school setup, clearer update status and a refreshed monochrome workspace.
+          - Updated local dashboards for teachers, administrators and students.
+          - Review generated questions together and approve the selection once.
+          - Stricter checks for Windows downloads and staged updates. Compatible installations can use the __PATCH_MB__ MB patch.
           '@.Replace("__VER__", $pkgVer).Replace("__PATCH_MB__", "$patchMb")
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $setupExe $updateExe $patchZip $patchManifest $blockmap $latestYml $sums --clobber
-            gh release edit $tag --title "CogniTara Studio $pkgVer" --notes $notes --latest
+            Write-Host "Release $tag already exists. Keeping the published binaries and checksums intact."
           } else {
-            gh release create $tag $setupExe $updateExe $patchZip $patchManifest $blockmap $latestYml $sums --title "CogniTara Studio $pkgVer" --notes $notes --latest
+            gh release create $tag --target "$env:GITHUB_SHA" $setupExe $updateExe $patchZip $patchManifest $blockmap $latestYml $sums --title "CogniTara Studio $pkgVer" --notes $notes --latest
           }

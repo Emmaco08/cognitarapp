@@ -97,6 +97,8 @@
       background: var(--tc-surface-2);
     }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app ad-studio">
 {{ admin_shell_start(active='ce_settings', crumb='CE Settings', parent_href='/admin/common-entrance', parent_label='Common Entrance') }}

@@ -21,6 +21,8 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-student-studio.css') }}">
   {{ ct_boot_script() }}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="st-body">
   <div class="st-grain" aria-hidden="true"></div>
@@ -72,7 +74,13 @@
       <section class="sc-min-card" aria-label="Exam score">
         <p class="sc-min-card__label">{{ exam_name }}</p>
 
+        <div class="studio-score">
+          <svg aria-hidden="true" viewBox="0 0 120 120">
+            <circle cx="60" cy="60" r="55" pathLength="100"/>
+            <circle cx="60" cy="60" r="55" pathLength="100" stroke-dasharray="{{ pct }} 100"/>
+          </svg>
         <strong class="sc-min-card__pct" data-ct-count data-ct-suffix="%">{{ pct }}%</strong>
+        </div>
 
         <div class="sc-min-card__bar" aria-hidden="true">
           <div class="sc-min-card__fill" id="benchFill" data-pct="{{ pct }}"></div>

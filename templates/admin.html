@@ -115,6 +115,8 @@
     }
     .ad-reset-select:focus { outline: none; border-color: var(--ct-accent-line); }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app ad-studio">
 {{ admin_shell_start(active='overview', crumb='Dashboard') }}
@@ -136,7 +138,16 @@
       </header>
 
       <!-- 4-Column Typographic KPI Strip -->
-      <section class="tc-kpi-strip" data-ct-stagger aria-label="School overview numbers">
+      <div class="studio-row">
+        <div class="studio-focus admin">
+          <canvas aria-hidden="true"></canvas>
+          <div class="focus-copy">
+            <span>Exam control</span>
+            <h2>{{ ns.active if ns.active else 'No' }} active exam{{ 's' if ns.active != 1 }}</h2>
+            <p>{{ school_branding.school_name }}</p>
+            <a href="/admin/exam_technical_support">Live monitor {{ ico('i-arrow-right','ct-ico--sm') }}</a>
+          </div>
+<section class="tc-kpi-strip" data-ct-stagger aria-label="School overview numbers">
         <div class="tc-kpi">
           <span class="tc-kpi__label">Total Exams</span>
           <strong class="tc-kpi__val" id="totalExams" data-ct-count>{{ exams|length }}</strong>
@@ -170,6 +181,15 @@
           </span>
         </div>
       </section>
+        </div>
+        <nav class="focus-side tc-card" aria-label="School shortcuts">
+          <h2>School management</h2>
+          <a href="{{ url_for('pending_students') }}">Student approvals <b>{{ pending_count }}</b></a>
+          <a href="#sec-exams">Exam directory {{ ico('i-arrow-right','ct-ico--sm') }}</a>
+          <a href="#sec-teachers">Teachers {{ ico('i-arrow-right','ct-ico--sm') }}</a>
+          <a href="#sec-students">Students {{ ico('i-arrow-right','ct-ico--sm') }}</a>
+        </nav>
+      </div>
 
       <!-- ================= EXAMS OVERSIGHT (#sec-exams) ================= -->
       <section class="tc-card" id="sec-exams" data-ct-reveal>

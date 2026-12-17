@@ -64,6 +64,8 @@
       padding: 16px 22px; border-top: 1px solid var(--tc-line); background: var(--tc-surface-2);
     }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app ad-studio">
 {{ admin_shell_start(active='teachers', crumb='Edit Teacher') }}

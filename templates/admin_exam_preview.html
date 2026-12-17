@@ -273,6 +273,8 @@
       .ep-section, .ep-q { break-inside: avoid; }
     }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app ad-studio show-answer-key">
 {{ admin_shell_start(active='exams', crumb='Exam Preview', parent_href='/admin/exams-management', parent_label='Exams') }}

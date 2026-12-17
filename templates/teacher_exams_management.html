@@ -125,6 +125,8 @@
     .tcc-table td:last-child .tc-actions { justify-content: flex-end; flex-wrap: nowrap; gap: 5px; }
     .tcc-table .tc-btn--sm { padding: 0 9px; font-size: 11.5px; height: 29px; }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app tc-studio">
 {{ teacher_shell_start(active='control', crumb='Exam Control Center') }}

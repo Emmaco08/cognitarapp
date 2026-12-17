@@ -33,6 +33,8 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-student-studio.css') }}">
   {{ ct_boot_script() }}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="st-body">
   <div class="st-grain" aria-hidden="true"></div>
@@ -102,6 +104,29 @@
           </div>
         </div>
 
+      </section>
+
+      {% set current = in_progress[0] if in_progress else (exams[0] if exams else none) %}
+      <div class="studio-row">
+        <div class="studio-focus student">
+          <canvas aria-hidden="true"></canvas>
+          <div class="focus-copy">
+            <span>{{ 'In progress' if in_progress else ('Available now' if current else 'Up to date') }}</span>
+            <h2>{{ current.name if current else 'All caught up' }}</h2>
+            {% if in_progress %}
+            <p>Your answers are saved.</p>
+            <a href="/exam/{{ current.id }}">Resume exam {{ ico('i-arrow-right','ct-ico--sm') }}</a>
+            {% elif current %}
+            <p>{{ current.duration }} minutes</p>
+            <button type="button" onclick="showStartPopup({{ current.id }}, {{ current.name|tojson|forceescape }}, {{ current.duration }})">View instructions {{ ico('i-arrow-right','ct-ico--sm') }}</button>
+            {% else %}
+            <p>No exams are waiting for you.</p>
+            <a href="#transcript">View results {{ ico('i-arrow-right','ct-ico--sm') }}</a>
+            {% endif %}
+          </div>
+        </div>
+        <section class="focus-side st-card">
+          <h2>My performance</h2>
         <div class="st-kpi-rail" aria-label="Performance summary">
           <div class="st-kpi">
             <span class="st-kpi__label">Available</span>
@@ -120,8 +145,9 @@
             <strong class="st-kpi__val" data-ct-count data-ct-suffix="%">{{ highest.value if has_released.value else 0 }}%</strong>
           </div>
         </div>
-      </section>
-
+          <a href="#transcript">View transcript {{ ico('i-arrow-right','ct-ico--sm') }}</a>
+        </section>
+      </div>
       <!-- Asymmetric Two-Column Editorial Workspace -->
       <div class="st-workspace">
         <!-- Left Primary Column: Active & Scheduled Exams + Transcript -->
@@ -209,7 +235,7 @@
           </section>
 
           <!-- Completed Examination Transcript -->
-          <section class="st-card" aria-label="Completed examinations">
+          <section id="transcript" class="st-card" aria-label="Completed examinations">
             <div class="st-card__head">
               <div>
                 <h2>Academic Transcript</h2>

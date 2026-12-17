@@ -15,6 +15,15 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.24.0",
+    date: "December 17, 2026",
+    title: "Simpler setup and local exam dashboards",
+    summary: "Set up Studio one step at a time and see active exams at a glance.",
+    newItems: ["Role-specific dashboards for students, teachers and administrators on the school network."],
+    improvedItems: ["Approve generated questions together from the destination paper preview.", "Find school preferences, network options, updates and support in separate settings tabs."],
+    fixedItems: ["Studio checks staged update files again before installation and rejects Windows downloads with missing checksums."],
+  },
+  {
     version: "v2.23.0",
     date: "December 6, 2026",
     title: "Fixed Small Delta Patch Updates, High-Speed Parallel Downloads, Polished Update UI & Connected Offline Copilot",

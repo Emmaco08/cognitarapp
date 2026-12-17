@@ -24,6 +24,8 @@
   <script src="{{ url_for('static', filename='vendor/katex/contrib/auto-render.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.min.js') }}"></script>
   {{ ct_boot_script() }}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
 </head>
 <body class="ct-app tc-studio">
 {% if is_teacher %}
