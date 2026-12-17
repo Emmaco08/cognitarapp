@@ -1,7 +1,5 @@
 """Anonymous smoke of a non-distribution native x86_64 Android build on a disposable Android emulator, not a physical device."""
 import argparse
-import base64
-import binascii
 import csv
 import hashlib
 import json
@@ -9,14 +7,12 @@ import math
 import os
 from pathlib import Path
 import re
-import secrets
 import statistics
 import subprocess
 import time
 import xml.etree.ElementTree as ET
 
 PKG = 'net.cognitara.mobile.preview'
-PROBE = 'net.cognitara.mobile.qaprobe/.Snapshot'
 
 
 def run(*args, timeout=35):
@@ -41,53 +37,84 @@ def target_in(xml, label):
     return None
 
 
-def parse_snapshot(raw, nonce):
-    def result_value(key):
-        found = re.findall(r'^INSTRUMENTATION_RESULT: ' + key + r'=(.*)$', raw, re.MULTILINE)
-        return found[0].strip() if len(found) == 1 else None
-
-    if result_value('snapshot_nonce') != nonce:
-        raise ValueError('Probe did not return the requested snapshot nonce')
-    if not re.search(r'^INSTRUMENTATION_CODE: -1\s*$', raw, re.MULTILINE):
-        raise ValueError(result_value('snapshot_error') or 'Probe did not complete')
-    data = result_value('snapshot_b64')
-    if not data or len(data) > 176000:
-        raise ValueError('Missing or oversized Android snapshot')
-    try:
-        xml = base64.b64decode(data, validate=True).decode('utf-8')
-    except (UnicodeError, binascii.Error) as error:
-        raise ValueError('Invalid Android snapshot encoding') from error
-    root = ET.fromstring(xml)
-    if root.tag != 'hierarchy' or root.get('package') != PKG:
-        raise ValueError('Active Android window is not the preview')
-    return xml
-
-
 def target(label, timeout=35, without=None):
     deadline = time.monotonic() + timeout
+    dump = '/data/local/tmp/cognitara-smoke-window.xml'
     last = 'no UI hierarchy returned'
     while time.monotonic() < deadline:
         try:
-            nonce = secrets.token_hex(8)
-            raw = run('adb', 'shell', 'am', 'instrument', '-w', '-r',
-                      '-e', 'snapshot_nonce', nonce, PROBE,
-                      timeout=max(.1, min(12, deadline - time.monotonic())))
-            xml = parse_snapshot(raw, nonce)
-            pos = target_in(xml, label)
-            if pos and (without is None or not target_in(xml, without)):
-                return pos
-            last = 'expected label(s) absent from active preview hierarchy'
+            # Previously verified on intro and school. Never read a stale dump.
+            status = run('adb', 'shell', f'rm -f {dump} && uiautomator dump {dump}',
+                         timeout=max(.1, min(13, deadline - time.monotonic())))
+            if 'dumped to:' in status:
+                xml = run('adb', 'exec-out', 'cat', dump, timeout=3)
+                pos = target_in(xml, label)
+                if pos and (without is None or not target_in(xml, without)):
+                    return pos
+                last = 'label absent from fresh UI hierarchy'
+            else:
+                last = status[-200:]
         except (ValueError, ET.ParseError, subprocess.SubprocessError) as error:
             last = str(error)[-250:]
         time.sleep(.25)
     raise RuntimeError(f'Did not observe {label!r} in {PKG} within {timeout}s: {last}')
 
 
-def screenshot(path):
-    png = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=12)
+def screenshot_png():
+    png = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=10)
     if not png.startswith(b'\x89PNG\r\n\x1a\n'):
         raise ValueError('Android screenshot did not return a PNG')
-    path.write_bytes(png)
+    return png
+
+
+def screenshot(path):
+    path.write_bytes(screenshot_png())
+
+
+def foreground_preview():
+    # Test-only, no Credentials. Check Android's top-resumed activity and input
+    # focus. A notification shade or another app cannot supply modal evidence.
+    activities = run('adb', 'shell', 'dumpsys', 'activity', 'activities', timeout=6)
+    focus = run('adb', 'shell', 'dumpsys', 'window', 'displays', timeout=6)
+    identity = r'\bu0\s+' + re.escape(PKG)
+    return (any(re.search(identity + r'/', line) for line in activities.splitlines()
+                if re.search(r'\btopResumedActivity[=:]', line))
+            and any(re.search(identity + r'(?:/|[\s}])', line) for line in focus.splitlines()
+                    if 'mCurrentFocus=Window{' in line))
+
+
+def modal_capture_matches(text, opened):
+    # Sparse text OCR can close kerning (e.g. "Gotit"). Require the unique
+    # heading + recovery CTA + close action when open, and visible School
+    # chrome without either sheet-specific marker after Android Back.
+    words = ' '.join(re.findall(r'[a-z]+', text.casefold()))
+    title = 'your school id' in words
+    # The underlying page also says "your school ID" in its help prompt.
+    # Match the heading as a complete OCR line, not text hidden underneath.
+    title = title and any(re.fullmatch(r'[^a-z]*your\s+school\s+id[^a-z]*', line.casefold())
+                          for line in text.splitlines())
+    recover = 'recover school id by email' in words
+    if opened:
+        return title and recover and 'gotit' in words.replace(' ', '')
+    return 'help' in words.split() and not title and not recover
+
+
+def verify_modal(output, opened, timeout=22):
+    deadline = time.monotonic() + timeout
+    last = ''
+    while time.monotonic() < deadline:
+        if foreground_preview():
+            png = screenshot_png()
+            if foreground_preview():
+                last = subprocess.check_output(
+                    ['tesseract', 'stdin', 'stdout', '-l', 'eng', '--psm', '11'],
+                    input=png, stderr=subprocess.DEVNULL, timeout=8).decode('utf-8')
+                if modal_capture_matches(last, opened):
+                    output.write_bytes(png)
+                    output.with_suffix('.ocr.txt').write_text(last)
+                    return
+        time.sleep(.3)
+    raise RuntimeError(f'Did not verify visible school help sheet (opened={opened}): {last[:240]!r}')
 
 
 def frames(raw):
@@ -200,10 +227,10 @@ def observe(apk, output):
             result[phase] = frames(raw)
         # Open a real native sheet without typing a school ID, email or password.
         shell('input', 'tap', *target('Help'))
-        target('Your School ID')
-        screenshot(output / 'school-id-sheet.png')
+        verify_modal(output / 'school-id-sheet.png', opened=True)
         shell('input', 'keyevent', 'KEYCODE_BACK')
         target('Help', without='Your School ID')
+        verify_modal(output / 'school-id-dismissed.png', opened=False)
         result['returning_launch'], _ = cold_start('Help', output / 'returning_launch.txt')
         screenshot(output / 'school-screen-restarted.png')
         result['visible_after_restart'] = True

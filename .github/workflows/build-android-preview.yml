@@ -203,11 +203,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: mobile/scripts/android-preview
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
       - uses: actions/download-artifact@v4
         with:
           name: CogniTara-Android-Preview-${{ github.sha }}
@@ -232,7 +227,13 @@ jobs:
       # ADB may reconnect during the emulator’s root transition. The smoke harness verifies readiness.
       - name: Check real app launch, navigation, scrolling, and restart on native x86_64
         shell: bash
-        run: bash mobile/scripts/android-preview/verify.sh smoke-dist/CogniTara-QA-x86_64.apk
+        run: |
+          if ! command -v tesseract >/dev/null || ! tesseract --list-langs 2>/dev/null | grep -xq eng; then
+            sudo apt-get update -qq -o Acquire::Retries=2
+            sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          fi
+          tesseract --list-langs | grep -x eng
+          bash mobile/scripts/android-preview/verify.sh smoke-dist/CogniTara-QA-x86_64.apk
 
       - uses: actions/upload-artifact@v4
         if: always()
