@@ -62,33 +62,57 @@ jobs:
           (set +o pipefail; yes | "$sdkmanager" --licenses >/dev/null)
           "$sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;26.1.10909125"
 
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
       - name: Assemble Android preview
         run: |
-          # Keep the existing Android workflow's Maven Central mirror for GitHub-hosted runners.
-          mkdir -p "$HOME/.gradle/init.d"
-          cat > "$HOME/.gradle/init.d/central.gradle" <<'GRADLE'
-          def mirror = { repos ->
+          # Settings plugins can resolve their classpath through the Plugin Portal,
+          # which redirects normal Maven Central modules to the rate-limited origin.
+          # Prepend Google's Central mirror before project settings run; preserve
+          # the Plugin Portal for markers and plugins not published to Central.
+          cat > "$RUNNER_TEMP/preview-repositories.gradle" <<'GRADLE'
+          def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def redirectCentral = { repos ->
             repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).all { repo ->
               if (repo.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
-                repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+                repo.setUrl(centralMirror)
               }
             }
           }
-          beforeSettings { settings ->
-            mirror(settings.pluginManagement.repositories)
-            mirror(settings.dependencyResolutionManagement.repositories)
+          gradle.beforeSettings { settings ->
+            def pluginRepos = settings.pluginManagement.repositories
+            pluginRepos.maven { name = 'PreviewCentralMirror'; url = centralMirror }
+            pluginRepos.gradlePluginPortal()
+            redirectCentral(pluginRepos)
+            settings.buildscript.repositories.maven {
+              name = 'PreviewSettingsCentralMirror'
+              url = centralMirror
+            }
+            redirectCentral(settings.buildscript.repositories)
+            redirectCentral(settings.dependencyResolutionManagement.repositories)
           }
-          beforeProject { p ->
-            mirror(p.buildscript.repositories)
-            mirror(p.repositories)
+          gradle.beforeProject { p ->
+            redirectCentral(p.buildscript.repositories)
+            redirectCentral(p.repositories)
           }
           GRADLE
-          # Expo's generated release build bundles JavaScript and uses its test signing key.
           chmod +x android/gradlew
-          ./android/gradlew -p android assembleRelease \
-            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
-            --no-daemon --max-workers=2 \
-            -x lintVitalRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease
+          log="$RUNNER_TEMP/preview-gradle.log"
+          for attempt in 1 2; do
+            if ./android/gradlew -p android --init-script "$RUNNER_TEMP/preview-repositories.gradle" \
+              assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
+              --no-daemon --max-workers=2 \
+              -x lintVitalRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 2 ]] || ! grep -Ei 'status code (429|502|503|504)|too many requests' "$log" >/dev/null; then
+              exit 1
+            fi
+            echo "::warning::Repository temporarily unavailable. Retrying once in 30 seconds."
+            sleep 30
+          done
 
       - name: Verify installable APK and write checksum
         run: |
