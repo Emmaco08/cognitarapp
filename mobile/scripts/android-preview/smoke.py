@@ -1,4 +1,4 @@
-"""Anonymous smoke of one ARM preview on a disposable Android emulator, not a physical device."""
+"""Anonymous smoke of a non-distribution native x86_64 Android build on a disposable Android emulator, not a physical device."""
 import argparse
 import csv
 import hashlib
@@ -38,19 +38,26 @@ def target_in(xml, label):
 
 def target(label, timeout=35):
     deadline = time.monotonic() + timeout
+    dump = '/data/local/tmp/cognitara-smoke-window.xml'
+    last = 'no UI hierarchy returned'
     while time.monotonic() < deadline:
         try:
-            xml = run('adb', 'exec-out', 'uiautomator', 'dump', '/dev/tty', timeout=16)
-            start = xml.index('<hierarchy')
-            end = xml.index('</hierarchy>') + len('</hierarchy>')
-            pos = target_in(xml[start:end], label)
-            if pos:
-                return pos
-        except (ValueError, ET.ParseError, subprocess.SubprocessError):
-            # A transition or a busy Accessibility service can briefly return no root.
-            pass
-        time.sleep(.4)
-    raise RuntimeError(f'Did not observe {label!r} in {PKG} within {timeout}s')
+            # exec-out has no controlling terminal. Use a new file every time and
+            # never read a previous successful dump when UIAutomator fails.
+            status = run('adb', 'shell', f'rm -f {dump} && uiautomator dump {dump}',
+                         timeout=max(.1, min(13, deadline - time.monotonic())))
+            if 'dumped to:' in status:
+                xml = run('adb', 'exec-out', 'cat', dump, timeout=3)
+                pos = target_in(xml, label)
+                if pos:
+                    return pos
+                last = 'label absent from valid UI hierarchy'
+            else:
+                last = status[-200:]
+        except (ValueError, ET.ParseError, subprocess.SubprocessError) as error:
+            last = str(error)[-250:]
+        time.sleep(.25)
+    raise RuntimeError(f'Did not observe {label!r} in {PKG} within {timeout}s: {last}')
 
 
 def frames(raw):
@@ -117,18 +124,28 @@ def observe(apk, output):
         raise RuntimeError('Not a disposable cognitara_ci emulator')
     if shell('pm', 'list', 'packages', PKG):
         raise RuntimeError('Preview already installed. Use a fresh disposable emulator.')
-    abi = shell('getprop', 'ro.product.cpu.abilist').split(',')
-    if 'arm64-v8a' not in abi:
-        raise RuntimeError('ARM64 translation unavailable: ' + ', '.join(abi))
+    abi = shell('getprop', 'ro.product.cpu.abi')
+    if abi != 'x86_64' or shell('uname', '-m') != 'x86_64':
+        raise RuntimeError('The QA smoke requires native x86_64 Android: ' + abi)
     result = {'apk_sha256': hashlib.sha256(apk.read_bytes()).hexdigest(), 'abi': abi,
               'android': shell('getprop', 'ro.build.version.release'), 'display': shell('wm', 'size')}
     output.mkdir(exist_ok=True, parents=True)
-    # Previous builds accidentally contained incomplete x86 libraries.
-    installed = run('adb', 'install', '--abi', 'arm64-v8a', apk, timeout=120)
+    installed = run('adb', 'install', '--abi', 'x86_64', apk, timeout=120)
     if 'Success' not in installed:
         raise RuntimeError('Install did not succeed: ' + installed)
+    blocked = []
+    uid = None
     try:
-        # Fresh CI emulator only. Keep baseline and candidate crash logs independent.
+        # Deny network access for the synthetic app UID only. The empty disposable
+        # emulator can still render its connected-network anonymous screen.
+        uid_match = re.fullmatch(r'package:' + re.escape(PKG) + r' uid:(\d+)',
+                                 shell('pm', 'list', 'packages', '-U', PKG))
+        if not uid_match:
+            raise RuntimeError('Unable to isolate the QA app network')
+        uid = uid_match.group(1)
+        for firewall in ('iptables', 'ip6tables'):
+            shell(firewall, '-I', 'OUTPUT', '1', '-m', 'owner', '--uid-owner', uid, '-j', 'REJECT')
+            blocked.append(firewall)
         shell('logcat', '-b', 'crash', '-c')
         result['first_launch'], _ = cold_start('Skip', output / 'first_launch.txt')
         # Skip is mounted before its reveal animation enables touches.
@@ -170,6 +187,11 @@ def observe(apk, output):
             pass
         raise
     finally:
+        for firewall in reversed(blocked):
+            try:
+                shell(firewall, '-D', 'OUTPUT', '-m', 'owner', '--uid-owner', uid, '-j', 'REJECT')
+            except subprocess.SubprocessError as error:
+                print(f'::warning::Disposable emulator firewall cleanup failed: {error}')
         try:
             run('adb', 'uninstall', PKG, timeout=20)
         except subprocess.SubprocessError as error:

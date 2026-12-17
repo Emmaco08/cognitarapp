@@ -3,7 +3,6 @@
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true ]] || { echo 'Use a disposable CI runner.' >&2; exit 1; }
 candidate="${1:?candidate APK}"
-baseline="${2:-}"
 mkdir -p native-check
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK not set}}"
 export PATH="$sdk/platform-tools:$sdk/cmdline-tools/latest/bin:$sdk/emulator:$PATH"
@@ -13,7 +12,7 @@ mkdir -p "$ANDROID_AVD_HOME"
 if [[ ! -w /dev/kvm ]]; then
   sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 fi
-image='system-images;android-30;google_apis;x86_64'
+image='system-images;android-35;google_apis;x86_64'
 (set +o pipefail; yes | sdkmanager --licenses >/dev/null)
 sdkmanager 'platform-tools' 'emulator' 'build-tools;35.0.0' "$image" > native-check/sdk.log
 printf 'no\n' | avdmanager create avd -n cognitara_ci -k "$image" -d pixel_2
@@ -30,22 +29,17 @@ for _ in {1..120}; do
   sleep 2
 done
 [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] || { echo '::error::AVD failed to boot.'; exit 1; }
+# This named emulator is disposable and has no sign-ins. Root is required
+# solely to block network traffic from the synthetic test app UID.
+adb root
+timeout 40 adb wait-for-device
+[[ "$(adb shell id -u | tr -d '\r')" == 0 ]] || { echo '::error::Cannot isolate the app network on this AVD.'; exit 1; }
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell wm size 720x1200
 adb shell wm density 360
 sleep 4
 
-check_apk() {
-  local target="$1"
-  "$sdk/build-tools/35.0.0/apksigner" verify "$target"
-  "$sdk/build-tools/35.0.0/aapt2" dump badging "$target" | grep "^package: name='net.cognitara.mobile.preview' "
-}
-check_apk "$candidate"
-python3 mobile/scripts/android-preview/smoke.py "$candidate" native-check/candidate
-if [[ -n "$baseline" && -s "$baseline" ]]; then
-  check_apk "$baseline"
-  if ! python3 mobile/scripts/android-preview/smoke.py "$baseline" native-check/baseline; then
-    echo '::warning::Old preview smoke unavailable. No baseline comparison.'
-  fi
-fi
+"$sdk/build-tools/35.0.0/apksigner" verify "$candidate"
+"$sdk/build-tools/35.0.0/aapt2" dump badging "$candidate" | grep "^package: name='net.cognitara.mobile.preview' "
+python3 mobile/scripts/android-preview/smoke.py "$candidate" native-check/x86_64-qa

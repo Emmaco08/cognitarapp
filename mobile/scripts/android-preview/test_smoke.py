@@ -5,6 +5,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+import apk_equivalence
 import check_alignment
 import smoke
 
@@ -102,6 +103,39 @@ class PreviewTest(unittest.TestCase):
             check_alignment.require_extraction(apk, 'E: application')
             with self.assertRaisesRegex(ValueError, 'does not permit'):
                 check_alignment.require_extraction(apk, denied)
+
+
+    @patch.object(smoke, 'run')
+    def test_ui_dump_never_reads_stale_file_after_failed_dump(self, run):
+        run.side_effect = ['ERROR: could not get idle state.', 'UI hierchary dumped to: /data/local/tmp/cognitara-smoke-window.xml',
+                           '<hierarchy><node package="net.cognitara.mobile.preview" text="Skip" bounds="[10,4][24,22]"/></hierarchy>']
+        self.assertEqual(smoke.target('Skip'), (17, 13))
+        self.assertIn('rm -f /data/local/tmp/cognitara-smoke-window.xml && uiautomator dump', run.call_args_list[0].args[2])
+        self.assertEqual(run.call_args_list[2].args, ('adb', 'exec-out', 'cat', '/data/local/tmp/cognitara-smoke-window.xml'))
+
+    def test_release_equivalence_rejects_changed_js_and_incomplete_or_mixed_abis(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            arm = Path(tmp, 'arm.apk')
+            qa = Path(tmp, 'qa.apk')
+            def make(file, abis, bundle=b'bytecode', omit=None):
+                with zipfile.ZipFile(file, 'w') as z:
+                    z.writestr('AndroidManifest.xml', b'same manifest')
+                    z.writestr(apk_equivalence.JS, bundle)
+                    for abi in abis:
+                        for lib in apk_equivalence.LIBS - {omit}:
+                            z.writestr(f'lib/{abi}/{lib}', b'fixture native library')
+            make(arm, {'arm64-v8a', 'armeabi-v7a'})
+            make(qa, {'x86_64'})
+            self.assertEqual(apk_equivalence.equivalent(arm, qa)['native_qa_abi'], 'x86_64')
+            make(qa, {'x86_64'}, bundle=b'changed bytecode')
+            with self.assertRaisesRegex(ValueError, 'different Hermes bundles'):
+                apk_equivalence.equivalent(arm, qa)
+            make(qa, {'x86_64'}, omit='libhermes.so')
+            with self.assertRaisesRegex(ValueError, 'lacks.+libhermes.so'):
+                apk_equivalence.equivalent(arm, qa)
+            make(qa, {'x86_64', 'arm64-v8a'})
+            with self.assertRaisesRegex(ValueError, 'expected exact ABIs'):
+                apk_equivalence.equivalent(arm, qa)
 
 
 if __name__ == '__main__':

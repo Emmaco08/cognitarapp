@@ -1,37 +1,39 @@
 # Android preview verification
 
-The preview workflow checks the exact ARM APK, not a debug or Expo Go build. Only
-the isolated `publish-preview` job can create a prerelease, after both the build
-and candidate device smoke pass. Failure to start an emulator is not a passing test.
+The preview workflow builds two **release** APKs from the same checkout. The
+signed ARM APK is the only download. The second x86_64 APK exists only to
+exercise actual Android UI in CI. The run requires both validations; tests of
+one binary are not represented as launching the other.
 
 1. TypeScript and the complete Jest suite run before the Android build. To rerun
    the core synthetic reconnect and role checks locally, from `mobile/`:
    `npm test -- --runInBand exam_recovery sitting_and_auth rbac backendContracts`.
    These simulate requests and check pending edits, account isolation, role
    restrictions, hidden grades, late responses and duplicate submissions.
-2. The APK must include the bundled JS and native libraries for **both** ARM ABIs,
-   no partial x86 variants, the preview package ID and a valid signature. Only the
-   preview build enables [compressed JNI packaging](https://developer.android.com/guide/topics/manifest/application-element#extractNativeLibs).
-   The Android package manager extracts the selected ARM libraries for SoLoader.
-   Without extraction, the translated x86 emulator's SoLoader looks under the
-   host ABI inside the APK instead and cannot start Hermes.
-3. A disposable Android 11 Google APIs x86_64 emulator with
-   [ARM translation](https://android-developers.googleblog.com/2020/03/run-arm-apps-on-android-emulator.html)
+2. The download must include the bundled JS and native libraries for **both**
+   ARM ABIs, no partial x86 variants, the preview package ID and a valid
+   signature. The separate QA artifact must contain complete x86_64 libraries
+   only and a valid signature. Checksums are verified after download. The APKs
+   must have byte-identical Hermes bundles and merged Android manifests.
+3. A disposable x86_64 Android emulator loads the QA build **natively** and
    exercises Skip → School ID → scroll → Help → Back → process restart.
-   School credentials are never entered. The script refuses a physical device or
-   an existing preview installation. No real student, school or Copilot data is used.
-4. The `Android-smoke-<commit>` run artifact includes `candidate/metrics.json`,
-   raw frame stats and, when available, the equivalent `baseline/` measurements
-   from the SHA-256-pinned prior preview. The prior preview can fail in ARM
-   translation because it did not extract its JNI libraries; no comparative
-   performance claim is made without an observed baseline.
+   Only the anonymous app is opened; both IP families are blocked for its
+   synthetic app UID. The script refuses a physical device or an existing
+   preview installation. No school, account, or Copilot data is used.
+4. The `Android-smoke-<commit>` artifact includes the comparison of the bundled
+   files, `x86_64-qa/metrics.json` and raw Android frame stats.
    `activity_total_ms` is Android's `am start -W` launch measurement, null when
-   the preview activity was not timed by the OS even though its UI appeared. The
-   observed-label timings are **upper bounds** including ADB and UIAutomator
-   overhead. `navigation` and `scroll` report median and p95 frame durations
-   and frames over 50 ms from [HWUI](https://developer.android.com/tools/dumpsys).
-   These include other animations on the screen and are not touch latency or a
-   physical phone benchmark. Reproduce on real ARM devices before a stable rollout.
+   the OS did not time the preview activity even though its UI appeared.
+   Observed-label timings include ADB and UIAutomator overhead.
+   Navigation and scroll report median and p95 durations from
+   [HWUI](https://developer.android.com/tools/dumpsys). These are emulator
+   observations, not touch latency or a comparison to the previous ARM release.
+
+Direct execution of the ARM APK is still unverified. The ARM-translation
+environment found a real test-infrastructure limit: after JNI extraction
+restored loading, the Android 11 x86_64 image halted in the system
+`libndk_translation.so` ARM SIMD instruction decoder. A newer or native ARM
+environment and real ARM-phone smoke remain useful before a stable rollout.
 
 ## Play release blocker: 16 KB page sizes
 

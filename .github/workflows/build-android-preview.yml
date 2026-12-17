@@ -57,6 +57,7 @@ jobs:
           # prebuilt AARs leak incomplete x86 libraries into an ARM-only app.
           cat >> android/app/build.gradle <<'GRADLE'
 
+          def previewAbis = project.providers.gradleProperty('cognitaraPreviewAbi').get().split(',').toList()
           android {
             packagingOptions {
               jniLibs {
@@ -68,7 +69,7 @@ jobs:
             defaultConfig {
               ndk {
                 abiFilters.clear()
-                abiFilters.addAll(['arm64-v8a', 'armeabi-v7a'])
+                abiFilters.addAll(previewAbis)
               }
             }
           }
@@ -87,7 +88,7 @@ jobs:
         with:
           cache-read-only: false
 
-      - name: Assemble Android preview
+      - name: Assemble ARM preview and separate x86_64 smoke APK
         run: |
           # Settings plugins can resolve their classpath through the Plugin Portal,
           # which redirects normal Maven Central modules to the rate-limited origin.
@@ -120,28 +121,34 @@ jobs:
           }
           GRADLE
           chmod +x android/gradlew
-          log="$RUNNER_TEMP/preview-gradle.log"
-          for attempt in 1 2; do
-            if ./android/gradlew -p android --init-script "$RUNNER_TEMP/preview-repositories.gradle" \
-              assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
-              --no-daemon --max-workers=2 \
-              -x lintVitalRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease 2>&1 | tee "$log"; then
-              exit 0
-            fi
-            if [[ "$attempt" == 2 ]] || ! grep -Ei 'status code (429|502|503|504)|too many requests' "$log" >/dev/null; then
-              exit 1
-            fi
-            echo "::warning::Repository temporarily unavailable. Retrying once in 30 seconds."
-            sleep 30
-          done
+          build_for_abis() {
+            local abis="$1"
+            local log="$RUNNER_TEMP/preview-gradle-${abis%%,*}.log"
+            for attempt in 1 2; do
+              if ./android/gradlew -p android --init-script "$RUNNER_TEMP/preview-repositories.gradle" \
+                assembleRelease "-PreactNativeArchitectures=$abis" "-PcognitaraPreviewAbi=$abis" \
+                --no-daemon --max-workers=2 \
+                -x lintVitalRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease 2>&1 | tee "$log"; then
+                return 0
+              fi
+              if [[ "$attempt" == 2 ]] || ! grep -Ei 'status code (429|502|503|504)|too many requests' "$log" >/dev/null; then
+                return 1
+              fi
+              echo "::warning::Repository temporarily unavailable. Retrying once in 30 seconds."
+              sleep 30
+            done
+          }
+          mkdir -p preview-dist smoke-dist
+          build_for_abis 'arm64-v8a,armeabi-v7a'
+          cp android/app/build/outputs/apk/release/app-release.apk "preview-dist/CogniTara-Preview-${GITHUB_SHA:0:12}-android.apk"
+          build_for_abis 'x86_64'
+          cp android/app/build/outputs/apk/release/app-release.apk smoke-dist/CogniTara-QA-x86_64.apk
 
       - name: Verify installable APK and write checksum
         run: |
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK not configured}}"
           tools="$sdk/build-tools/35.0.0"
-          mkdir -p preview-dist
           apk="CogniTara-Preview-${GITHUB_SHA:0:12}-android.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "preview-dist/$apk"
           "$tools/apksigner" verify "preview-dist/$apk"
           badging="$("$tools/aapt2" dump badging "preview-dist/$apk")"
           grep -q "^package: name='net.cognitara.mobile.preview' " <<<"$badging"
@@ -163,6 +170,10 @@ jobs:
             --extraction-manifest "$RUNNER_TEMP/preview-manifest.txt" "preview-dist/$apk" > "$RUNNER_TEMP/alignment.json"
           cat "$RUNNER_TEMP/alignment.json"
           (cd preview-dist && sha256sum "$apk" > SHA256SUMS.txt)
+          qa='smoke-dist/CogniTara-QA-x86_64.apk'
+          "$tools/apksigner" verify "$qa"
+          python3 scripts/android-preview/apk_equivalence.py "preview-dist/$apk" "$qa"
+          (cd smoke-dist && sha256sum CogniTara-QA-x86_64.apk > SHA256SUMS.txt)
 
       - name: Upload signed preview and checksum
         uses: actions/upload-artifact@v4
@@ -173,8 +184,16 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CogniTara-Android-Smoke-x86_64-${{ github.sha }}
+          path: mobile/smoke-dist/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
   verify-native-preview:
-    name: Verify the installable preview on a fresh Android emulator
+    name: Verify same-bundle Android UI, native x86_64 (non-distribution build)
     needs: build-preview
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -189,26 +208,25 @@ jobs:
           name: CogniTara-Android-Preview-${{ github.sha }}
           path: preview-dist
 
-      - name: Verify artifact and fetch the reference preview
+      - uses: actions/download-artifact@v4
+        with:
+          name: CogniTara-Android-Smoke-x86_64-${{ github.sha }}
+          path: smoke-dist
+
+      - name: Check both artifacts, ABIs, and byte-identical release bundles
         shell: bash
         run: |
           mkdir -p native-check
           (cd preview-dist && sha256sum --check SHA256SUMS.txt)
+          (cd smoke-dist && sha256sum --check SHA256SUMS.txt)
           python3 -m unittest discover -s mobile/scripts/android-preview
-          ref=abb538f4150248e86fbc89286a482fd7862cfd08
-          archive="https://github.com/${GITHUB_REPOSITORY}/releases/download/mobile-preview-$ref/CogniTara-Preview-${ref:0:12}-android.apk"
-          if curl -fSsL --proto '=https' --retry 1 --max-time 80 "$archive" -o reference.download; then
-            echo 'd3b874b785267f034b3bcc91f012cb300798fc8a4714d857c8114fa18906260d  reference.download' | sha256sum --check -
-            mv reference.download baseline.apk
-          else
-            echo '::warning::Previous preview unavailable; only measuring candidate.'
-          fi
+          python3 mobile/scripts/android-preview/apk_equivalence.py \
+            "preview-dist/CogniTara-Preview-${GITHUB_SHA:0:12}-android.apk" \
+            smoke-dist/CogniTara-QA-x86_64.apk | tee native-check/apk-equivalence.json
 
-      - name: Run anonymous Android launch, navigation, scroll and restart checks
+      - name: Check real app launch, navigation, scrolling, and restart on native x86_64
         shell: bash
-        run: |
-          bash mobile/scripts/android-preview/verify.sh \
-            "preview-dist/CogniTara-Preview-${GITHUB_SHA:0:12}-android.apk" baseline.apk
+        run: bash mobile/scripts/android-preview/verify.sh smoke-dist/CogniTara-QA-x86_64.apk
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -263,7 +281,7 @@ jobs:
           cat > "$RUNNER_TEMP/cognitara-preview-notes.md" <<EOF
           Android preview for source commit \`$GITHUB_SHA\`.
 
-          Download **$apk** to install alongside the existing app as **CogniTara Preview** (Android 7.0+; ARM64 and ARMv7, 4 KB page-size test devices). This uses a test signing key, not a Play Store release. Verify the APK against **SHA256SUMS.txt**.
+          Download **$apk** to install alongside the existing app as **CogniTara Preview** (Android 7.0+; ARM64 and ARMv7, 4 KB page-size test devices). This uses a test signing key, not a Play Store release. Verify the APK against **SHA256SUMS.txt**. CI launched the identical JavaScript bundle on a separate native x86_64 Android test build; this ARM download has not been run on a physical phone.
 
           The APK uses the standard school portal. Use a test school to try changes without modifying real school records. Direct school LAN support is not included.
           EOF
