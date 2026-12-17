@@ -224,6 +224,7 @@ jobs:
             "preview-dist/CogniTara-Preview-${GITHUB_SHA:0:12}-android.apk" \
             smoke-dist/CogniTara-QA-x86_64.apk | tee native-check/apk-equivalence.json
 
+      # ADB may reconnect during the emulator’s root transition. The smoke harness verifies readiness.
       - name: Check real app launch, navigation, scrolling, and restart on native x86_64
         shell: bash
         run: bash mobile/scripts/android-preview/verify.sh smoke-dist/CogniTara-QA-x86_64.apk

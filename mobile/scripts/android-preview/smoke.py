@@ -143,9 +143,12 @@ def observe(apk, output):
         if not uid_match:
             raise RuntimeError('Unable to isolate the QA app network')
         uid = uid_match.group(1)
+        rules = ('-m', 'owner', '--uid-owner', uid, '-j', 'REJECT')
         for firewall in ('iptables', 'ip6tables'):
-            shell(firewall, '-I', 'OUTPUT', '1', '-m', 'owner', '--uid-owner', uid, '-j', 'REJECT')
+            shell(firewall, '-w', '5', '-I', 'OUTPUT', '1', *rules)
             blocked.append(firewall)
+            shell(firewall, '-w', '5', '-C', 'OUTPUT', *rules)
+        result['app_uid_ipv4_ipv6_rejected_before_launch'] = True
         shell('logcat', '-b', 'crash', '-c')
         result['first_launch'], _ = cold_start('Skip', output / 'first_launch.txt')
         # Skip is mounted before its reveal animation enables touches.
@@ -189,7 +192,7 @@ def observe(apk, output):
     finally:
         for firewall in reversed(blocked):
             try:
-                shell(firewall, '-D', 'OUTPUT', '-m', 'owner', '--uid-owner', uid, '-j', 'REJECT')
+                shell(firewall, '-w', '5', '-D', 'OUTPUT', *rules)
             except subprocess.SubprocessError as error:
                 print(f'::warning::Disposable emulator firewall cleanup failed: {error}')
         try:

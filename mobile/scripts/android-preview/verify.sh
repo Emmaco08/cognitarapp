@@ -29,11 +29,12 @@ for _ in {1..120}; do
   sleep 2
 done
 [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] || { echo '::error::AVD failed to boot.'; exit 1; }
-# This named emulator is disposable and has no sign-ins. Root is required
-# solely to block network traffic from the synthetic test app UID.
-adb root
-timeout 40 adb wait-for-device
-[[ "$(adb shell id -u | tr -d '\r')" == 0 ]] || { echo '::error::Cannot isolate the app network on this AVD.'; exit 1; }
+# Give the booted guest its root namespace before applying the smoke-only firewall.
+source mobile/scripts/android-preview/emulator_root.sh
+if ! ensure_emulator_root; then
+  echo '::error::Cannot confirm UID 0 on the disposable AVD; no app installed or started.'
+  exit 1
+fi
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell wm size 720x1200
