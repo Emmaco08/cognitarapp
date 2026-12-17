@@ -445,7 +445,7 @@ const SortableMonochromeTable: React.FC<{
   onInternalRoute?: (path: string) => void;
   onPressCitation?: (citationNumber: number) => void;
 }> = ({ headers, rows, onInternalRoute, onPressCitation }) => {
-  const { colors, height } = useTheme();
+  const { colors, height, reduceMotion } = useTheme();
   const [sortCol, setSortCol] = useState<number | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [expanded, setExpanded] = useState(false);
@@ -612,7 +612,7 @@ const SortableMonochromeTable: React.FC<{
 
       {renderTableGrid(Math.round(height * 0.44))}
 
-      <Modal visible={expanded} transparent animationType="slide" onRequestClose={() => setExpanded(false)}>
+      <Modal visible={expanded} transparent animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={() => setExpanded(false)}>
         <View style={[styles.tableModalShell, { backgroundColor: colors.paper }]}>
           <View style={[styles.tableModalHead, { borderBottomColor: colors.rule }]}>
             <Text style={[styles.tableModalTitle, { color: colors.ink }]}>

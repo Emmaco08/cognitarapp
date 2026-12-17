@@ -1,3 +1,5 @@
+import { AdminRetry } from '../../src/components/admin/AdminRetry';
+import { setNextNavIntent } from '../../src/motion/navigationIntent';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -10,6 +12,7 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
 import {
   Avatar,
+  GlassDetailSkeleton,
   Gap,
   Icon,
   Note,
@@ -209,6 +212,7 @@ export default function AdminMemberFormScreen() {
         showToast(`${role.charAt(0).toUpperCase() + role.slice(1)} account created`);
       }
       await queryClient.invalidateQueries({ queryKey: ['admin-roster'] });
+      setNextNavIntent('back');
       router.back();
     } catch (err: any) {
       showToast(err?.message || 'Unable to save account.');
@@ -218,6 +222,20 @@ export default function AdminMemberFormScreen() {
   };
 
   const roleLabel = role === 'student' ? 'student' : role === 'teacher' ? 'teacher' : 'admin';
+
+  if (rosterQ.isError || rosterQ.isPaused || !rosterQ.data || (isEdit && !existingMember)) {
+    return (
+      <ScreenFrame header={<TopBar title={isEdit ? `Edit ${roleLabel}` : `Add ${roleLabel}`} />}>
+        {rosterQ.isLoading ? (
+          <GlassDetailSkeleton />
+        ) : isEdit && rosterQ.data && !existingMember ? (
+          <Note title="Account not found" text="Go back to People and select an existing account." />
+        ) : (
+          <AdminRetry title="School directory unavailable" retry={rosterQ.refetch} busy={rosterQ.isFetching} />
+        )}
+      </ScreenFrame>
+    );
+  }
 
   return (
     <ScreenFrame

@@ -1,3 +1,4 @@
+import { AdminRetry } from '../../src/components/admin/AdminRetry';
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -38,7 +39,7 @@ export default function AdminWarningsScreen() {
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isPaused, isFetching, refetch } = useQuery({
     queryKey: ['admin-warnings'],
     queryFn: () => fetchLogs('warnings'),
   });
@@ -98,7 +99,7 @@ export default function AdminWarningsScreen() {
         <TopBar
           title="Exam warnings"
           right={
-            warnings.length > 0 ? (
+            !isError && !isPaused && warnings.length > 0 ? (
               <CircleButton
                 icon="trash"
                 size={38}
@@ -129,6 +130,8 @@ export default function AdminWarningsScreen() {
 
       {isLoading && !data ? (
         <GlassPeopleSkeleton />
+      ) : isError || isPaused || !data ? (
+        <AdminRetry title="Exam warnings unavailable" retry={refetch} busy={isFetching} />
       ) : warnings.length === 0 ? (
         <Note title="Clean record" text="No proctoring warnings recorded." />
       ) : mode === 'student' ? (

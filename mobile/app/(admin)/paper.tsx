@@ -1,3 +1,4 @@
+import { AdminRetry } from '../../src/components/admin/AdminRetry';
 import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -84,7 +85,7 @@ export default function AdminPaperOversightScreen() {
   const [deactivateNote, setDeactivateNote] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isPaused, isFetching, refetch } = useQuery({
     queryKey: ['admin-exam-detail', examId],
     queryFn: () => fetchExamDetail(examId),
     enabled: examId > 0,
@@ -140,6 +141,16 @@ export default function AdminPaperOversightScreen() {
       return;
     }
     if (exam.is_active) {
+      if (!liveQ.data || liveQ.isError || liveQ.isPaused) {
+        setConfirmState({
+          kind: 'live_guard',
+          title: 'Live status unavailable',
+          body: 'Students may still be writing. Check Live support before stopping this exam.',
+          cta: 'Stop exam anyway',
+          icon: 'alert-triangle',
+        });
+        return;
+      }
       if (liveSessions.length > 0) {
         setConfirmState({
           kind: 'live_guard',
@@ -204,6 +215,7 @@ export default function AdminPaperOversightScreen() {
         queryClient.invalidateQueries({ queryKey: ['admin-control'] });
         showToast('Exam deleted');
         setConfirmState(null);
+        setNextNavIntent('back');
         router.back();
         return;
       }
@@ -386,13 +398,13 @@ export default function AdminPaperOversightScreen() {
   return (
     <ScreenFrame
       header={<TopBar title="Exam details" />}
-      refreshing={isFetching}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => {
         refetch();
         liveQ.refetch();
       }}
       footer={
-        exam ? (
+        exam && !isError && !isPaused ? (
           <PrimaryButton
             title={
               exam.deactivated
@@ -410,6 +422,8 @@ export default function AdminPaperOversightScreen() {
     >
       {isLoading && !exam ? (
         <GlassDetailSkeleton />
+      ) : isError || isPaused || !exam ? (
+        <AdminRetry title="Exam details unavailable" retry={refetch} busy={isFetching} />
       ) : (
         <>
           {/* Dark V11 .adBanner hero with AdminRippleOverlay */}
@@ -534,7 +548,11 @@ export default function AdminPaperOversightScreen() {
                 icon="activity"
                 title="Live support"
                 subtitle={
-                  liveSessions.length > 0
+                  liveQ.isError || liveQ.isPaused
+                    ? 'Live status unavailable'
+                    : !liveQ.data
+                    ? 'Checking live sittings...'
+                    : liveSessions.length > 0
                     ? `${liveSessions.length} active sitting${liveSessions.length === 1 ? '' : 's'} right now`
                     : 'Monitor sittings, pause, or add time'
                 }

@@ -1,3 +1,4 @@
+import { AdminRetry } from '../../../src/components/admin/AdminRetry';
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -33,6 +34,8 @@ import { TourInviteCard } from '../../../src/components/tour/AppTourOverlay';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 import { HeroTiltView, StaggerItem } from '../../../src/motion/v11Motion';
 
+import { isGradedAttempt } from '../../../src/components/admin/entrance';
+
 export default function AdminHomeScreen() {
   const router = useRouter();
   const isFocused = useIsFocused();
@@ -64,11 +67,15 @@ export default function AdminHomeScreen() {
   const heroLoading = (controlQ.isLoading && !controlQ.data) || (examsQ.isLoading && !examsQ.data);
   const examsLoading = examsQ.isLoading && !examsQ.data;
   const control = controlQ.data;
-  const serverOnline = control?.portal_enabled !== false;
+  const serverOnline = control?.portal_enabled === true;
+  const unavailable = [controlQ, examsQ, rosterQ, ceQ, logsQ].filter((q) => q.isError || q.isPaused);
+  const noControl = !control || controlQ.isError || controlQ.isPaused;
+  const noExams = !examsQ.data || examsQ.isError || examsQ.isPaused;
+  const noRoster = !rosterQ.data || rosterQ.isError || rosterQ.isPaused;
   const liveExams = (examsQ.data?.exams ?? []).filter((e) => e.is_active && !e.deactivated);
   const liveSittings = control?.live_sittings_count ?? 0;
   const pendingCount = rosterQ.data?.pending?.length ?? control?.pending_students_count ?? 0;
-  const pendingApplicants = (ceQ.data?.applicants ?? []).filter((a) => a.status === 'pending').length;
+  const pendingApplicants = (ceQ.data?.applicants ?? []).filter((a) => isGradedAttempt(a) && a.status === 'pending').length;
   const warningsCount = logsQ.data?.warning_logs?.length ?? 0;
 
   const isSuperAdmin = Boolean(user?.is_super_admin);
@@ -140,20 +147,20 @@ export default function AdminHomeScreen() {
               ]}
             >
               {orbitReady ? (
-                <View style={styles.orbitPos} pointerEvents="none">
-                  <AdminOrbitCanvas size={isCompactWidth ? 176 : 204} paused={!isFocused} />
+                <View style={[styles.orbitPos, isCompactWidth && { right: -24, top: 2 }]} pointerEvents="none">
+                  <AdminOrbitCanvas size={isCompactWidth ? 144 : 204} paused={!isFocused} />
                 </View>
               ) : null}
               <StatusBadge
                 onDark
-                pulse={serverOnline}
-                label={serverOnline ? 'Server online' : 'Server paused'}
+                pulse={!noControl && serverOnline}
+                label={noControl ? 'Server status unknown' : serverOnline ? 'Server online' : 'Server paused'}
               />
-              <Text style={styles.heroDisplay}>
-                {`${liveExams.length} live exam${liveExams.length === 1 ? '' : 's'}`}
+              <Text style={[styles.heroDisplay, isCompactWidth && { fontSize: 26, lineHeight: 30 }]}>
+                {noExams ? 'Exams unavailable' : `${liveExams.length} live exam${liveExams.length === 1 ? '' : 's'}`}
               </Text>
               <Text style={styles.heroSmall}>
-                {`${liveSittings} active sitting${liveSittings === 1 ? '' : 's'}`}
+                {noControl ? 'Sittings unavailable' : `${liveSittings} active sitting${liveSittings === 1 ? '' : 's'}`}
               </Text>
               <View style={styles.accessPill}>
                 <Text style={styles.accessLinkText}>Manage access</Text>
@@ -164,6 +171,14 @@ export default function AdminHomeScreen() {
         )}
       </TourTarget>
 
+      {unavailable.length > 0 ? (
+        <AdminRetry
+          title="Some updates are unavailable"
+          message="Reconnect to check the latest school activity."
+          busy={unavailable.some((q) => q.isFetching)}
+          retry={() => Promise.all(unavailable.map((q) => q.refetch()))}
+        />
+      ) : null}
       <TourInviteCard role="admin" originRoute="/(admin)/(tabs)/home" />
 
       {/* Constant 4-tile navigation grid renders immediately without waiting for network */}
@@ -225,6 +240,8 @@ export default function AdminHomeScreen() {
             subtitle={
               rosterQ.isLoading && !rosterQ.data
                 ? 'Checking registrations...'
+                : noRoster
+                ? 'Registration status unavailable'
                 : pendingCount > 0
                 ? 'Waiting for admission'
                 : 'All registrations reviewed'
@@ -235,7 +252,7 @@ export default function AdminHomeScreen() {
                 <GlassBox width={30} height={24} radius={12} />
               ) : (
                 <View style={[styles.adCount, { backgroundColor: colors.wash }]}>
-                  <Text style={[styles.adCountText, { color: colors.ink }]}>{pendingCount}</Text>
+                  <Text style={[styles.adCountText, { color: colors.ink }]}>{noRoster ? '?' : pendingCount}</Text>
                 </View>
               )
             }
@@ -255,7 +272,7 @@ export default function AdminHomeScreen() {
                 <GlassBox width={30} height={24} radius={12} />
               ) : (
                 <View style={[styles.adCount, { backgroundColor: colors.wash }]}>
-                  <Text style={[styles.adCountText, { color: colors.ink }]}>{pendingApplicants}</Text>
+                  <Text style={[styles.adCountText, { color: colors.ink }]}>{ceQ.isError || ceQ.isPaused ? '?' : pendingApplicants}</Text>
                 </View>
               )
             }
@@ -276,7 +293,7 @@ export default function AdminHomeScreen() {
                 <GlassBox width={30} height={24} radius={12} />
               ) : (
                 <View style={[styles.adCount, { backgroundColor: colors.wash }]}>
-                  <Text style={[styles.adCountText, { color: colors.ink }]}>{warningsCount}</Text>
+                  <Text style={[styles.adCountText, { color: colors.ink }]}>{logsQ.isError || logsQ.isPaused ? '?' : warningsCount}</Text>
                 </View>
               )
             }
@@ -293,6 +310,8 @@ export default function AdminHomeScreen() {
       />
       {examsLoading ? (
         <GlassListSkeleton rows={2} showAvatar={false} />
+      ) : noExams ? (
+        <AdminRetry title="Live exams unavailable" retry={examsQ.refetch} busy={examsQ.isFetching} />
       ) : visibleLiveExams.length === 0 ? (
         <View style={[styles.zeroBlock, { backgroundColor: colors.wash }]}>
           <Icon name="pause" size={25} color={colors.ink} />
@@ -365,7 +384,7 @@ export default function AdminHomeScreen() {
               {rosterQ.isLoading && !rosterQ.data ? (
                 <GlassBox width={40} height={24} radius={7} tone="elevated" style={{ marginBottom: 4 }} />
               ) : (
-                <Text style={[styles.adStatVal, { color: colors.ink }]}>{st.val}</Text>
+                <Text style={[styles.adStatVal, { color: colors.ink }]}>{noRoster ? '?' : st.val}</Text>
               )}
               <Text style={[styles.adStatLbl, { color: colors.muted }]}>{st.label}</Text>
             </Pressable>

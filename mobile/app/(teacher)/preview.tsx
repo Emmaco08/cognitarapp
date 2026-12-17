@@ -1,3 +1,4 @@
+import { PaperLoadState } from '../../src/components/staff/PaperLoadState';
 import React, { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
@@ -6,7 +7,6 @@ import { fetchExamDetail } from '../../src/api';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
 import {
-  GlassDetailSkeleton,
   Icon,
   Note,
   Panel,
@@ -33,6 +33,10 @@ export default function TeacherPreviewScreen() {
 
   const questions = data?.questions ?? [];
 
+  if (!data) {
+    return <PaperLoadState title="Paper preview" loading={isLoading} retry={examId > 0 ? () => void refetch() : undefined} />;
+  }
+
   return (
     <ScreenFrame
       header={<TopBar title="Paper preview" />}
@@ -53,9 +57,7 @@ export default function TeacherPreviewScreen() {
         style={{ marginBottom: 16 }}
       />
 
-      {isLoading && !data ? (
-        <GlassDetailSkeleton />
-      ) : questions.length === 0 ? (
+      {questions.length === 0 ? (
         <Note text="Add questions to preview this paper." />
       ) : (
         questions.map((q, idx) => (

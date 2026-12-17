@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { StudentLoadIssue } from '../../../src/components/exam/StudentLoadIssue';
+import { markDetail } from '../../../src/utils/studentMarks';
 import { ExamItem, fetchStudentDashboard } from '../../../src/api';
 import { useAuthStore } from '../../../src/stores/authStore';
 import { useTheme } from '../../../src/theme/ThemeContext';
@@ -30,7 +32,7 @@ export default function StudentExamsScreen() {
   const school = useAuthStore((s) => s.school);
   const [tab, setTab] = useState(0);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, error, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
   });
@@ -128,7 +130,11 @@ export default function StudentExamsScreen() {
         />
       </TourTarget>
 
-      {isLoading && !data ? (
+      {error ? (
+        <StudentLoadIssue error={error} retry={refetch} busy={isFetching} stale={!!data} testID="exams-retry" />
+      ) : null}
+
+      {!data && error ? null : isLoading && !data ? (
         <GlassPapersSkeleton />
       ) : tab === 0 && available.length === 0 ? (
         active.length > 0 ? (
@@ -208,11 +214,7 @@ export default function StudentExamsScreen() {
                     <Cell
                       icon="doc"
                       title={r.exam_title}
-                      subtitle={
-                        r.released
-                          ? `${r.score ?? 0} of ${r.total_questions} correct`
-                          : 'Awaiting release'
-                      }
+                      subtitle={markDetail(r)}
                       right={
                         r.released && r.percentage !== null ? (
                           <Text style={[styles.scoreVal, { color: colors.ink }]}>

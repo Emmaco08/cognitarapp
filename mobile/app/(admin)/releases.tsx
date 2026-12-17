@@ -1,3 +1,4 @@
+import { AdminRetry } from '../../src/components/admin/AdminRetry';
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
@@ -21,7 +22,7 @@ export default function AdminBulkReleasesScreen() {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, isError, isPaused, isFetching, refetch } = useQuery({
     queryKey: ['admin-exams'],
     queryFn: () => fetchExams(),
   });
@@ -32,6 +33,7 @@ export default function AdminBulkReleasesScreen() {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const runBulk = async (action: 'bulk_release' | 'bulk_hide') => {
+    if (busy || isError || isPaused || !data) return;
     if (!selectedIds.length) {
       showToast('Select at least one paper.');
       return;
@@ -52,22 +54,27 @@ export default function AdminBulkReleasesScreen() {
   return (
     <ScreenFrame
       header={<TopBar title="Bulk release" />}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
       footer={
-        <View style={{ flex: 1, flexDirection: 'row', gap: 10 }}>
-          <SecondaryButton
-            title="Hide scores"
-            onPress={() => runBulk('bulk_hide')}
-            style={{ flex: 1 }}
-          />
-          <PrimaryButton
-            title={busy ? 'Updating...' : `Release (${selectedIds.length})`}
-            icon="trophy"
-            loading={busy}
-            onPress={() => runBulk('bulk_release')}
-            style={{ flex: 1 }}
-          />
-        </View>
+        data && !isError && !isPaused && exams.length > 0 ? (
+          <View style={{ flex: 1, flexDirection: 'row', gap: 10 }}>
+            <SecondaryButton
+              title="Hide scores"
+              disabled={busy || !selectedIds.length}
+              onPress={() => runBulk('bulk_hide')}
+              style={{ flex: 1 }}
+            />
+            <PrimaryButton
+              title={busy ? 'Updating...' : `Release (${selectedIds.length})`}
+              icon="trophy"
+              loading={busy}
+              disabled={!selectedIds.length}
+              onPress={() => runBulk('bulk_release')}
+              style={{ flex: 1 }}
+            />
+          </View>
+        ) : undefined
       }
     >
       <TitleBlock
@@ -76,6 +83,8 @@ export default function AdminBulkReleasesScreen() {
       />
       {isLoading && !data ? (
         <GlassListSkeleton rows={5} showAvatar={false} />
+      ) : isError || isPaused || !data ? (
+        <AdminRetry title="Papers unavailable" retry={refetch} busy={isFetching} />
       ) : exams.length === 0 ? (
         <Note text="No exams available." />
       ) : (
@@ -85,7 +94,7 @@ export default function AdminBulkReleasesScreen() {
               key={e.id}
               label={`${e.title} · ${e.target_class} (${e.results_released ? 'Released' : 'Pending'})`}
               checked={selectedIds.includes(e.id)}
-              onChange={() => toggle(e.id)}
+              onChange={() => !busy && toggle(e.id)}
             />
           ))}
           <PaginationBar

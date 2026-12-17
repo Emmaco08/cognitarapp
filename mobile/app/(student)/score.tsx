@@ -8,6 +8,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { StudentLoadIssue } from '../../src/components/exam/StudentLoadIssue';
+import { slipDetail } from '../../src/utils/studentMarks';
 import { fetchStudentResult } from '../../src/api';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
@@ -37,8 +39,16 @@ export default function StudentScoreSlipScreen() {
   const { colors, reduceMotion } = useTheme();
   const [selectedReviewIdx, setSelectedReviewIdx] = useState<number | null>(null);
 
+  const { data, error, isLoading, isFetching, refetch } = useQuery({
+    queryKey: ['student-result', attemptId],
+    queryFn: () => fetchStudentResult(attemptId),
+    enabled: attemptId.length > 0,
+  });
+
+  const loadedAttempt = data?.attempt_id;
   const printProg = useSharedValue(reduceMotion ? 1 : 0);
   useEffect(() => {
+    if (!loadedAttempt) return;
     if (reduceMotion) {
       printProg.value = 1;
       return;
@@ -48,7 +58,7 @@ export default function StudentScoreSlipScreen() {
       110,
       withTiming(1, { duration: 770, easing: EASE_CSS })
     );
-  }, [reduceMotion, printProg]);
+  }, [loadedAttempt, reduceMotion, printProg]);
 
   const cardPrintStyle = useAnimatedStyle(() => {
     const p = printProg.value;
@@ -62,22 +72,17 @@ export default function StudentScoreSlipScreen() {
     };
   });
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
-    queryKey: ['student-result', attemptId],
-    queryFn: () => fetchStudentResult(attemptId),
-    enabled: attemptId.length > 0,
-  });
-
   const released = Boolean(data?.released);
-  const isJamb = Boolean(data?.is_jamb || data?.jamb_score || data?.jamb_result);
+  const isJamb = Boolean(data?.is_jamb || data?.jamb_score != null || data?.jamb_result);
   // JAMB corrections are strictly staff-only; regular exams honor school allow_review setting
   const reviewItems =
     released && !isJamb && data?.allow_review && Array.isArray(data?.review_items)
       ? data.review_items
       : [];
-  const activeReview = selectedReviewIdx !== null ? reviewItems[selectedReviewIdx] : null;
+  const activeReview = !error && selectedReviewIdx !== null ? reviewItems[selectedReviewIdx] : null;
 
   const jambResult = data?.jamb_result;
+  const isUtme = String(jambResult?.exam_body || '').toLowerCase() === 'jamb';
   const jambSubjects = Array.isArray(jambResult?.subjects)
     ? jambResult.subjects
     : isJamb && Array.isArray(data?.subject_breakdown)
@@ -91,16 +96,21 @@ export default function StudentScoreSlipScreen() {
   const jambTotalScore =
     jambResult?.total_score ??
     data?.jamb_score ??
+    (isJamb ? data?.score : null) ??
     (jambSubjects.length > 0
       ? jambSubjects.reduce((acc, s) => acc + Number(s.scaled_score ?? 0), 0)
       : null);
-  const jambMaxScore = jambResult?.max_score ?? (jambSubjects.length > 0 ? jambSubjects.length * 100 : 400);
+  const jambMaxScore = jambResult?.max_score || data?.total_questions || jambSubjects.length * 100;
+  const scaledLabel = isUtme ? 'UTME aggregate' : 'Scaled score';
+  const scaledMark = isJamb && jambTotalScore != null
+    ? `${Math.round(jambTotalScore)}${jambMaxScore > 0 ? `/${jambMaxScore}` : ''}`
+    : null;
 
   return (
     <ScreenFrame
       header={<TopBar title="Result slip" />}
       refreshing={isFetching && !isLoading}
-      onRefresh={() => refetch()}
+      onRefresh={attemptId ? () => refetch() : undefined}
     >
       <RiseView y={15} duration={450} curve="css">
         <TitleBlock
@@ -109,46 +119,44 @@ export default function StudentScoreSlipScreen() {
         />
       </RiseView>
 
-      {isLoading && !data ? (
+      {!attemptId ? (
+        <Note text="Open a paper from My results to view its slip." />
+      ) : error ? (
+        <StudentLoadIssue error={error} retry={refetch} busy={isFetching} testID="slip-retry" />
+      ) : !data ? (
         <GlassDetailSkeleton />
       ) : (
         <>
           <Animated.View style={cardPrintStyle}>
             <Panel style={styles.card}>
               <View style={styles.summaryHead}>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={[styles.small, { color: colors.muted }]}>
-                    {released ? (isJamb && jambTotalScore != null ? 'UTME aggregate' : 'Your score') : 'Result status'}
+                    {released ? (scaledMark ? scaledLabel : 'Your score') : 'Result status'}
                   </Text>
                   <Text style={[styles.bigScore, { color: colors.ink }]}>
                     {released
-                      ? isJamb && jambTotalScore != null
-                        ? `${Math.round(jambTotalScore)}/${jambMaxScore}`
-                        : data?.percentage !== null && data?.percentage !== undefined
-                        ? `${Math.round(data.percentage)}%`
-                        : 'Pending'
+                      ? scaledMark ?? (data.percentage != null ? `${Math.round(data.percentage)}%` : 'Released')
                       : 'Pending'}
                   </Text>
                 </View>
-                {released && data?.grade ? (
+                {released && !isJamb && data?.grade ? (
                   <View style={[styles.gradeStamp, { backgroundColor: colors.ink }]}>
                     <Text style={[styles.gradeText, { color: colors.paper }]}>{data.grade}</Text>
                   </View>
-                ) : (
+                ) : !released ? (
                   <Icon name="clock" size={30} color={colors.muted} />
-                )}
+                ) : null}
               </View>
 
               {released ? (
                 <>
                   <View style={styles.breakdownRow}>
                     <Text style={[styles.metaItem, { color: colors.ink }]}>
-                      {data?.score ?? 0} of {data?.total_questions ?? 0} correct
+                      {slipDetail(data, jambResult?.raw_correct, jambResult?.raw_total)}
                     </Text>
                     {isJamb && data?.percentage != null ? (
                       <Tag label={`${Math.round(data.percentage)}%`} inverted />
-                    ) : data?.jamb_score ? (
-                      <Tag label={`UTME ${data.jamb_score}/${jambMaxScore}`} inverted />
                     ) : null}
                   </View>
                   {data?.remark ? <Text style={[styles.remark, { color: colors.muted }]}>{data.remark}</Text> : null}
@@ -161,10 +169,10 @@ export default function StudentScoreSlipScreen() {
             </Panel>
           </Animated.View>
 
-          {/* JAMB 400-pt Subject Breakdown Card */}
+          {/* Each subject contributes up to 100 points. */}
           {released && isJamb && jambSubjects.length > 0 ? (
             <>
-              <Subtitle title="JAMB subject breakdown" />
+              <Subtitle title={isUtme ? 'JAMB subject breakdown' : 'Subject breakdown'} />
               <Panel bordered style={styles.jambCard}>
                 {jambSubjects.map((sb, idx) => {
                   const scaled = Number(sb.scaled_score ?? 0);
@@ -323,6 +331,7 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   metaItem: {
+    flexShrink: 1,
     fontFamily: fonts.semibold,
     fontSize: 14,
   },

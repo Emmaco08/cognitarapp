@@ -1,3 +1,4 @@
+import { AdminRetry } from '../../../src/components/admin/AdminRetry';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -39,7 +40,7 @@ export default function AdminPeopleScreen() {
   const [roleFilter, setRoleFilter] = useState('All roles');
   const [filterOpen, setFilterOpen] = useState(false);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isPaused, isFetching, refetch } = useQuery({
     queryKey: ['admin-roster'],
     queryFn: () => fetchRoster(),
   });
@@ -129,7 +130,7 @@ export default function AdminPeopleScreen() {
     <ScreenFrame
       hasBottomNav
       tabEntryNonce={tabEntryNonce}
-      refreshing={isFetching}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
       header={
         <PageHead
@@ -177,7 +178,7 @@ export default function AdminPeopleScreen() {
           >
             <Icon name="users" size={20} color={colors.ink} />
             <Text style={[styles.stripLabel, { color: colors.ink }]}>Pending approvals</Text>
-            <Text style={[styles.stripCount, { color: colors.ink }]}>{pendingCount}</Text>
+            <Text style={[styles.stripCount, { color: colors.ink }]}>{isError || isPaused ? '?' : !data ? '...' : pendingCount}</Text>
             <Icon name="chevron-right" size={16} color={colors.muted} />
           </Pressable>
         </StaggerItem>
@@ -248,6 +249,8 @@ export default function AdminPeopleScreen() {
 
       {isLoading && !data ? (
         <GlassPeopleSkeleton />
+      ) : isError || isPaused || !data ? (
+        <AdminRetry title="School directory unavailable" retry={refetch} busy={isFetching} />
       ) : list.length === 0 ? (
         <View style={[styles.zeroBlock, { backgroundColor: colors.wash }]}>
           <Icon name="users" size={25} color={colors.ink} />

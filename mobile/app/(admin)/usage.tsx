@@ -1,3 +1,4 @@
+import { AdminRetry } from '../../src/components/admin/AdminRetry';
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchUsageInsights } from '../../src/api';
@@ -25,7 +26,7 @@ export default function AdminUsageInsightsScreen() {
   const [rangeIdx, setRangeIdx] = useState(1);
   const days = RANGE_DAYS[rangeIdx];
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isPaused, isFetching, refetch } = useQuery({
     queryKey: ['admin-usage', days],
     queryFn: () => fetchUsageInsights(days),
   });
@@ -56,6 +57,8 @@ export default function AdminUsageInsightsScreen() {
 
       {isLoading && !data ? (
         <GlassDetailSkeleton />
+      ) : isError || isPaused || !data ? (
+        <AdminRetry title="Usage report unavailable" retry={refetch} busy={isFetching} />
       ) : (
         <>
           <StaggerItem family="admin" index={0}>

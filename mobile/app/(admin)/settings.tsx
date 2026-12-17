@@ -1,3 +1,4 @@
+import { AdminRetry } from '../../src/components/admin/AdminRetry';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -254,7 +255,7 @@ export default function AdminSchoolSettingsScreen() {
         subjectsQ.refetch();
       }}
       footer={
-        tab === 0 || tab === 2 ? (
+        settingsQ.data && !settingsQ.isError && !settingsQ.isPaused && (tab === 0 || tab === 2) ? (
           <PrimaryButton
             title={saving ? 'Saving...' : 'Save settings'}
             icon="check"
@@ -274,6 +275,8 @@ export default function AdminSchoolSettingsScreen() {
 
       {settingsQ.isLoading && !settingsQ.data ? (
         <GlassDetailSkeleton />
+      ) : settingsQ.isError || settingsQ.isPaused || !settingsQ.data ? (
+        <AdminRetry title="School settings unavailable" retry={settingsQ.refetch} busy={settingsQ.isFetching} />
       ) : tab === 0 ? (
         <>
           <View style={styles.crestRow}>
@@ -385,7 +388,11 @@ export default function AdminSchoolSettingsScreen() {
           <Gap size={8} />
           <SecondaryButton title="Add to subject catalogue" icon="plus" onPress={handleAddSubject} />
           <Gap size={10} />
-          {subjects.length === 0 ? (
+          {subjectsQ.isLoading ? (
+            <GlassDetailSkeleton />
+          ) : subjectsQ.isError || subjectsQ.isPaused ? (
+            <AdminRetry title="Subjects unavailable" retry={subjectsQ.refetch} busy={subjectsQ.isFetching} />
+          ) : subjects.length === 0 ? (
             <Note text="Seed or add subjects for your school curriculum." />
           ) : (
             <Deck>

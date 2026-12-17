@@ -81,6 +81,23 @@ export function smoothstep(v: number): number {
   return c * c * (3 - 2 * c);
 }
 
+// Returning launch only. Both renderers use elapsed seconds. The first-run
+// six-chapter intro deliberately retains its longer independent clock.
+export function replayTravel(age: number): number {
+  'worklet';
+  return smoothstep((age - 0.9) / 0.88);
+}
+
+export function replayDissolve(age: number, u: number): number {
+  'worklet';
+  return smoothstep((age - 0.91 - u * 0.18) / 0.82);
+}
+
+export function replayFormation(age: number, u: number): number {
+  'worklet';
+  return smoothstep((age - u * 0.14) / 0.62);
+}
+
 export function signatureSeed(name: string): number {
   'worklet';
   let key = 0;

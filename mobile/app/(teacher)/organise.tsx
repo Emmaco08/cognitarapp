@@ -1,3 +1,4 @@
+import { PaperLoadState } from '../../src/components/staff/PaperLoadState';
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -9,7 +10,6 @@ import {
   Cell,
   Deck,
   Gap,
-  GlassDetailSkeleton,
   Note,
   PrimaryButton,
   ScreenFrame,
@@ -215,6 +215,10 @@ export default function TeacherOrganiseScreen() {
 
   const sectionOptions = ['None', ...sections.map((s) => s.title)];
 
+  if (!data) {
+    return <PaperLoadState title="Structure" loading={isLoading} retry={examId > 0 ? () => void refetch() : undefined} />;
+  }
+
   return (
     <ScreenFrame
       header={<TopBar title="Structure" />}
@@ -242,9 +246,6 @@ export default function TeacherOrganiseScreen() {
         <Note text="This paper is currently live. Stop the exam before editing sections or passage groups." />
       ) : null}
 
-      {isLoading && !data ? (
-        <GlassDetailSkeleton />
-      ) : (
         <>
           <Subtitle title={`Sections (${sections.length})`} />
           {sections.length === 0 ? (
@@ -295,7 +296,6 @@ export default function TeacherOrganiseScreen() {
             </Deck>
           )}
         </>
-      )}
 
       {/* Section Editor Sheet */}
       <BottomSheet

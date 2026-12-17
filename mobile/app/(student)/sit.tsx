@@ -50,6 +50,8 @@ import {
 } from '../../src/motion/v11Motion';
 import { setNextNavIntent } from '../../src/motion/navigationIntent';
 
+const FINAL_MINUTE_NOTICE = 'Final minute: your answers will submit automatically.';
+
 const SAMPLE_TOUR_QUESTIONS: ExamQuestion[] = [
   {
     id: -101,
@@ -668,6 +670,9 @@ export default function ExamSittingScreen() {
   useEffect(() => {
     if (isTourSample || !receipt || routed.current) return;
     routed.current = true;
+    // A late resume can otherwise leave the timer warning covering the receipt.
+    const ui = useUiStore.getState();
+    if (ui.toastMessage === FINAL_MINUTE_NOTICE) ui.clearToast();
     setNextNavIntent('tab');
     router.replace('/(student)/finished' as any);
   }, [isTourSample, receipt, router]);
@@ -685,10 +690,7 @@ export default function ExamSittingScreen() {
       const left = tickSecond();
       if (left <= 60 && left > 0 && !warnedFinalMinRef.current) {
         warnedFinalMinRef.current = true;
-        showToast(
-          'Final minute: your answers will submit automatically.',
-          V11_DURATIONS.examToastDuration
-        );
+        showToast(FINAL_MINUTE_NOTICE, V11_DURATIONS.examToastDuration);
       }
       if (left > 0) nextRetry.current = 0;
       else if (Date.now() >= nextRetry.current && !useSittingStore.getState().isSubmitting) {

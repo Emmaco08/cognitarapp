@@ -139,6 +139,22 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   return url.toString();
 }
 
+// The portal routes below always return { ok: true } for a completed write.
+// A gateway can return HTTP 200 with an HTML login page. Treat it as unknown,
+// not success. Student attempts and Copilot have their own receipt contracts.
+const confirmedPortalWrites = new Set([
+  'auth/me', 'register', 'recover-school-id', 'control', 'roster', 'teacher/students',
+  'common-entrance', 'settings', 'subjects', 'logs', 'support', 'results',
+  'standardized/exams', 'exams',
+]);
+
+function needsWriteConfirmation(path: string): boolean {
+  const prefix = '/api/v1/portal/';
+  if (!path.startsWith(prefix)) return false;
+  const route = path.slice(prefix.length);
+  return confirmedPortalWrites.has(route) || /^exams\/\d+(?:\/questions)?$/.test(route);
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const {
     method = 'GET',
@@ -173,8 +189,17 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     }
   }
 
+  // A user may change accounts while a request is in flight or backing off.
+  // Do not apply the previous user's data or 401 to the current session.
+  const assertSession = () => {
+    if (!skipAuth && token !== inMemoryToken) {
+      throw new ApiError('Your session changed. Refresh to continue.', { status: 409, code: 'session_changed' });
+    }
+  };
+
   let attempt = 0;
   while (true) {
+    assertSession();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const onExternalAbort = () => controller.abort();
@@ -194,6 +219,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
       let parsed: any = null;
       const text = await response.text();
+      assertSession();
       if (text) {
         try {
           parsed = JSON.parse(text);
@@ -237,6 +263,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
         throw err;
       }
 
+      if (method !== 'GET' && needsWriteConfirmation(path) && parsed?.ok !== true) {
+        const message = parsed?.ok === false && typeof parsed.message === 'string' && parsed.message.trim();
+        throw new ApiError(message || 'The portal did not confirm this change. Refresh before trying again.', {
+          status: 502, code: 'unconfirmed_write',
+        });
+      }
       return parsed as T;
     } catch (error: any) {
       clearTimeout(timer);

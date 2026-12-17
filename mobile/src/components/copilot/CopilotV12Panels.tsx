@@ -1150,7 +1150,7 @@ export const CopilotSourcesModal: React.FC<{
   initialIndex?: number | null;
   onClose: () => void;
 }> = ({ visible, sources, initialIndex = null, onClose }) => {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const [selectedIdx, setSelectedIdx] = useState<number | null>(initialIndex);
 
@@ -1164,7 +1164,7 @@ export const CopilotSourcesModal: React.FC<{
   const activeSource = selectedIdx != null ? sources[selectedIdx] ?? null : null;
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={onClose}>
       <View
         style={[
           styles.fullPage,
@@ -1283,7 +1283,7 @@ export const CopilotToolsModal: React.FC<{
   onClose: () => void;
   onSelectTool: (tool: CopilotToolItem) => void;
 }> = ({ visible, roleScope, onClose, onSelectTool }) => {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<'All' | CopilotToolCategory>('All');
@@ -1306,7 +1306,7 @@ export const CopilotToolsModal: React.FC<{
   if (!visible) return null;
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={onClose}>
       <View
         style={[
           styles.fullPage,
@@ -1474,7 +1474,7 @@ export const CopilotMemoryModal: React.FC<{
   roleScope: 'teacher' | 'admin';
   onClose: () => void;
 }> = ({ visible, roleScope, onClose }) => {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const showToast = useUiStore((s) => s.showToast);
   const setStoreMemorySettings = useCopilotStore((s) => s.setMemorySettings);
@@ -1575,7 +1575,7 @@ export const CopilotMemoryModal: React.FC<{
   if (!visible) return null;
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={onClose}>
       <View
         style={[
           styles.fullPage,
@@ -1767,7 +1767,7 @@ export const CopilotSavedPromptsModal: React.FC<{
   onClose: () => void;
   onUsePrompt: (prompt: string) => void;
 }> = ({ visible, roleScope, onClose, onUsePrompt }) => {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const showToast = useUiStore((s) => s.showToast);
 
@@ -1822,7 +1822,7 @@ export const CopilotSavedPromptsModal: React.FC<{
   if (!visible) return null;
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={onClose}>
       <View
         style={[
           styles.fullPage,
@@ -1939,14 +1939,14 @@ export const CopilotAttachmentPreviewModal: React.FC<{
   onRetry?: (att: CopilotUploadAttachment) => void;
   onRemove?: (localId: string) => void;
 }> = ({ visible, attachment, scanning = false, onClose, onRetry, onRemove }) => {
-  const { colors, reduceMotion } = useTheme();
+  const { colors, reduceMotion, isAppActive } = useTheme();
   const beamY = useSharedValue(-60);
 
   const isScanning =
     scanning || attachment?.state === 'uploading' || attachment?.state === 'checking';
 
   useEffect(() => {
-    if (!visible || !isScanning || reduceMotion) {
+    if (!visible || !isAppActive || !isScanning || reduceMotion) {
       beamY.value = -60;
       return;
     }
@@ -1956,7 +1956,7 @@ export const CopilotAttachmentPreviewModal: React.FC<{
       -1,
       false
     );
-  }, [visible, isScanning, reduceMotion, beamY]);
+  }, [visible, isAppActive, isScanning, reduceMotion, beamY]);
 
   const beamStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: beamY.value }],

@@ -1,7 +1,9 @@
 import React, { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
 import Svg, { Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedProps,
   useAnimatedStyle,
@@ -83,14 +85,18 @@ export const ClearSkyCard: React.FC<{
   actionLabel?: string;
   onAction?: () => void;
 }> = ({ hasResults, actionLabel = 'View results', onAction }) => {
-  const { isDark, reduceMotion, isAppActive } = useTheme();
+  const { isDark, reduceMotion, isAppActive, isCompactWidth } = useTheme();
+  const focused = useIsFocused();
+  const { fontScale } = useWindowDimensions();
+  const compact = isCompactWidth || fontScale > 1.12;
+  const still = reduceMotion || !focused || !isAppActive;
   const launch = useSharedValue(reduceMotion ? 1 : 0);
   const glide = useSharedValue(0);
   const dashOffset = useSharedValue(0);
   const starClock = useSharedValue(0);
 
   useEffect(() => {
-    if (reduceMotion) {
+    if (still) {
       launch.value = 1;
       glide.value = 0;
       dashOffset.value = 0;
@@ -102,29 +108,33 @@ export const ClearSkyCard: React.FC<{
       duration: 1050,
       easing: EASE_PLANE_LAUNCH,
     });
-    if (isAppActive) {
-      glide.value = withRepeat(
-        withSequence(
-          withTiming(1, { duration: 2700, easing: EASE_IN_OUT }),
-          withTiming(0, { duration: 2700, easing: EASE_IN_OUT })
-        ),
-        -1,
-        false
-      );
-      dashOffset.value = 0;
-      dashOffset.value = withRepeat(
-        withTiming(-18, { duration: 3300, easing: Easing.linear }),
-        -1,
-        false
-      );
-      starClock.value = 0;
-      starClock.value = withRepeat(
-        withTiming(1, { duration: 5800, easing: Easing.linear }),
-        -1,
-        false
-      );
-    }
-  }, [reduceMotion, isAppActive, launch, glide, dashOffset, starClock]);
+    glide.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 2700, easing: EASE_IN_OUT }),
+        withTiming(0, { duration: 2700, easing: EASE_IN_OUT })
+      ),
+      -1,
+      false
+    );
+    dashOffset.value = 0;
+    dashOffset.value = withRepeat(
+      withTiming(-18, { duration: 3300, easing: Easing.linear }),
+      -1,
+      false
+    );
+    starClock.value = 0;
+    starClock.value = withRepeat(
+      withTiming(1, { duration: 5800, easing: Easing.linear }),
+      -1,
+      false
+    );
+    return () => {
+      cancelAnimation(launch);
+      cancelAnimation(glide);
+      cancelAnimation(dashOffset);
+      cancelAnimation(starClock);
+    };
+  }, [still, launch, glide, dashOffset, starClock]);
 
   const planeAnimStyle = useAnimatedStyle(() => {
     const l = launch.value;
@@ -184,7 +194,7 @@ export const ClearSkyCard: React.FC<{
         </Svg>
 
         {/* Animated dashed air trail & 7 twinkling stars */}
-        <View style={styles.artWrap} pointerEvents="none">
+        <View style={[styles.artWrap, compact && styles.compactArt]} pointerEvents="none">
           <Svg width={166} height={188} viewBox="0 0 178 202" fill="none">
             <AnimatedPath
               d="M-28 207C23 220 149 182 123 147C100 117 64 165 105 167C174 170 139 84 67 107C36 117 25 147 20 135C14 124 45 101 74 84"
@@ -205,7 +215,7 @@ export const ClearSkyCard: React.FC<{
               r={r}
               index={i}
               clock={starClock}
-              reduced={reduceMotion}
+              reduced={still}
             />
           ))}
 
@@ -279,6 +289,10 @@ const styles = StyleSheet.create({
     top: 8,
     width: 166,
     height: 188,
+  },
+  compactArt: {
+    right: -28,
+    transform: [{ scale: 0.68 }],
   },
   copy: {
     maxWidth: '64%',

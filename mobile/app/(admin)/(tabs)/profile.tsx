@@ -41,12 +41,12 @@ export default function AdminProfileScreen() {
   const signOut = useAuthStore((s) => s.signOut);
   const [logoutOpen, setLogoutOpen] = useState(false);
 
-  const { data: control } = useQuery({
+  const { data: control, isLoading, isError, isPaused } = useQuery({
     queryKey: ['admin-control'],
     queryFn: fetchPortalControl,
   });
 
-  const serverOnline = control?.portal_enabled !== false;
+  const serverOnline = control?.portal_enabled === true && !isError && !isPaused;
   const schoolName = school?.school_name || user?.school_name || 'School Portal';
   const isSuperAdmin = Boolean(user?.is_super_admin);
   const bannerTitle = isSuperAdmin ? schoolName : user?.full_name || user?.username || 'Administrator';
@@ -121,7 +121,7 @@ export default function AdminProfileScreen() {
             left={adIcon('server')}
             title="Manage access"
             compact
-            right={<AdminStatePill active={serverOnline} label={serverOnline ? 'Online' : 'Paused'} />}
+            right={<AdminStatePill active={serverOnline} label={isLoading ? 'Checking' : isError || isPaused || !control ? 'Unknown' : serverOnline ? 'Online' : 'Paused'} />}
             borderTop
             onPress={() => pushRoute('/(admin)/cloud')}
           />

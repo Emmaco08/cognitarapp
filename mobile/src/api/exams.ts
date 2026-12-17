@@ -590,7 +590,7 @@ export async function bulkImportQuestions(
 }
 
 export async function fetchJambCatalog(): Promise<{
-  subjects: Array<{ name: string; years: number[]; available_count: number; topics?: string[] }>;
+  subjects: Array<{ id: number; code: string; name: string; years: number[]; available_count: number; topics?: string[] }>;
   modes: Array<{ id: string; label: string; description: string }>;
   classes?: string[];
 }> {
@@ -598,7 +598,9 @@ export async function fetchJambCatalog(): Promise<{
   const topYears: number[] = Array.isArray(data?.years) ? data.years.map(Number) : [];
   const subjects = Array.isArray(data?.subjects)
     ? data.subjects.map((s: any) => ({
-        name: String(s?.name ?? ''),
+        id: Number(s?.id ?? 0),
+        code: String(s?.code ?? '').toLowerCase(),
+        name: String(s?.name ?? '').trim(),
         years: Array.isArray(s?.years) ? s.years.map(Number) : topYears,
         available_count: Number(s?.available_questions ?? s?.available_count ?? 0),
         topics: Array.isArray(s?.topics) ? s.topics.map(String) : undefined,
@@ -611,12 +613,27 @@ export async function fetchJambCatalog(): Promise<{
     modes: Array.isArray(data?.modes)
       ? data.modes
       : [
-          { id: 'full_mock', label: 'Full JAMB Mock', description: 'English + 3 subjects · 180 questions · 120 mins' },
+          { id: 'full_mock', label: 'Full JAMB Mock', description: 'English + 3 subjects · 180 questions' },
           { id: 'subject', label: 'Subject Practice', description: 'Focus on one subject with timed JAMB pacing' },
           { id: 'topic', label: 'Topic Drill', description: 'Targeted topic questions from verified past papers' },
-          { id: 'custom', label: 'Custom JAMB Test', description: 'Choose subjects, question count, year and duration' },
+          { id: 'custom', label: 'Custom JAMB Test', description: 'Choose up to 4 subjects and a time limit' },
         ],
   };
+}
+
+export async function fetchJambTopics(subjectId: number): Promise<Array<{ id: number; name: string; count: number }>> {
+  if (!Number.isSafeInteger(subjectId) || subjectId <= 0) return [];
+  const data = await apiRequest<{ topics?: Array<{ id: number; name: string; question_count: number }> }>(
+    '/api/v1/portal/standardized/catalog',
+    { method: 'GET', query: { subject_id: subjectId } }
+  );
+  return (Array.isArray(data?.topics) ? data.topics : [])
+    .map((topic) => ({
+      id: Number(topic?.id),
+      name: String(topic?.name ?? '').trim(),
+      count: Number(topic?.question_count ?? 0),
+    }))
+    .filter((topic) => Number.isSafeInteger(topic.id) && topic.id > 0 && topic.name && topic.count > 0);
 }
 
 export async function createJambExam(
@@ -628,7 +645,7 @@ export async function createJambExam(
     year?: number | 'mixed';
     question_count?: number;
     duration_minutes?: number;
-    topic?: string;
+    topic_id?: number;
   },
   actorRole?: UserRole
 ): Promise<{ ok: boolean; exam: ExamItem }> {
@@ -640,11 +657,11 @@ export async function createJambExam(
       target_class: payload.target_class,
       mode: payload.mode,
       subjects: payload.subjects,
-      year_mode: payload.year && payload.year !== 'mixed' ? 'fixed' : 'mixed',
+      year_mode: typeof payload.year === 'number' ? 'specific' : 'random',
       target_year: typeof payload.year === 'number' ? payload.year : undefined,
       question_count: payload.question_count,
       duration_minutes: payload.duration_minutes,
-      topic: payload.topic,
+      topic_ids: payload.mode === 'topic' && payload.topic_id ? [payload.topic_id] : undefined,
     },
   });
   const examId = Number(res?.exam?.local_id ?? res?.exam?.id ?? res?.exam_id ?? res?.local_id ?? 0);

@@ -166,14 +166,17 @@ export function applyCalcKey(prev: CalcState, key: string): CalcState {
   return c;
 }
 
-const STANDARD_KEYS = [
-  'C', '±', '%', '÷',
-  '7', '8', '9', '×',
-  '4', '5', '6', '−',
-  '1', '2', '3', '+',
-  '0', '.', '⌫', '=',
+// Explicit rows keep the operator column aligned even on 320dp screens.
+// Percentage widths plus a fixed gap can otherwise wrap the fourth key.
+const STANDARD_ROWS = [
+  ['C', '±', '%', '÷'],
+  ['7', '8', '9', '×'],
+  ['4', '5', '6', '−'],
+  ['1', '2', '3', '+'],
+  ['0', '.', '⌫', '='],
 ];
 const SCI_KEYS = ['√', 'x²', 'sin', 'cos', 'tan', 'log', 'π'];
+const SCI_ROWS = [SCI_KEYS.slice(0, 4), SCI_KEYS.slice(4)];
 
 // Exact SVG paths from pocket.js lines 81-91
 const KEY_SVG_PATHS: Record<string, { d: string; strokeWidth: number; size: number }> = {
@@ -303,7 +306,7 @@ export const CalculatorSheet: React.FC<{
   scientific?: boolean;
   onClose: () => void;
 }> = ({ visible, scientific = false, onClose }) => {
-  const { colors, reduceMotion, isShortHeight } = useTheme();
+  const { colors, reduceMotion, isShortHeight, width, edge } = useTheme();
   const [state, setState] = useState<CalcState>(() => createInitialCalcState());
   const valY = useSharedValue(0);
   const valOp = useSharedValue(1);
@@ -323,7 +326,10 @@ export const CalculatorSheet: React.FC<{
     transform: [{ translateY: valY.value }],
   }));
 
-  const keyHeight = isShortHeight ? 48 : 60;
+  const compact = scientific && isShortHeight;
+  const keyHeight = compact ? 44 : isShortHeight ? 48 : 60;
+  const sheetWidth = width - 16 - 2 * Math.max(16, edge - 2);
+  const scienceRows = sheetWidth < 7 * 44 + 6 * 4 ? SCI_ROWS : [SCI_KEYS];
 
   return (
     <BottomSheet
@@ -332,9 +338,9 @@ export const CalculatorSheet: React.FC<{
       onClose={onClose}
     >
       {/* Clean borderless screenNum display matching student.css lines 234-237 */}
-      <View style={styles.screenNum}>
+      <View style={[styles.screenNum, compact && styles.compactScreen]}>
         <Text numberOfLines={1} style={[styles.expression, { color: colors.muted }]}>
-          {state.error ? 'Cannot divide by zero' : state.eq || state.terms.join(' ') || ' '}
+          {state.error ? 'Invalid calculation' : state.eq || state.terms.join(' ') || ' '}
         </Text>
         <Animated.Text
           numberOfLines={1}
@@ -355,64 +361,73 @@ export const CalculatorSheet: React.FC<{
       </View>
 
       {scientific ? (
-        <View style={styles.sciRow}>
-          {SCI_KEYS.map((k) => (
-            <Pressable
-              key={k}
-              onPress={() => press(k)}
-              style={({ pressed }) => [
-                styles.sciKey,
-                {
-                  backgroundColor: colors.wash,
-                  transform: [{ scale: pressed ? 0.92 : 1 }],
-                },
-              ]}
-            >
-              <Text style={[styles.sciText, { color: colors.ink }]}>{k}</Text>
-            </Pressable>
+        <View style={styles.science}>
+          {scienceRows.map((row) => (
+            <View key={row[0]} style={styles.sciRow}>
+              {row.map((k) => (
+                <Pressable
+                  key={k}
+                  accessibilityRole="button"
+                  accessibilityLabel={k}
+                  onPress={() => press(k)}
+                  style={({ pressed }) => [
+                    styles.sciKey,
+                    {
+                      backgroundColor: colors.wash,
+                      transform: [{ scale: pressed && !reduceMotion ? 0.92 : 1 }],
+                    },
+                  ]}
+                >
+                  <Text style={[styles.sciText, { color: colors.ink }]}>{k}</Text>
+                </Pressable>
+              ))}
+            </View>
           ))}
         </View>
       ) : null}
 
       {/* Exact 4-column pill keypad matching student.css lines 238-249 & M039 row stagger */}
-      <View style={styles.keypad}>
-        {STANDARD_KEYS.map((k, idx) => {
-          const isEquals = k === '=';
-          const isOp = idx % 4 === 3 && !isEquals;
-          const isFn = idx < 4 && !isOp;
-          const engaged = isOp && state.fresh && state.terms[state.terms.length - 1] === k;
-          const rowIdx = Math.floor(idx / 4);
+      <View style={[styles.keypad, compact && styles.compactPad]}>
+        {STANDARD_ROWS.map((row, rowIdx) => (
+          <View key={row[0]} style={styles.keyRow}>
+            {row.map((k, column) => {
+              const isEquals = k === '=';
+              const isOp = column === 3 && !isEquals;
+              const isFn = rowIdx === 0 && !isOp;
+              const engaged = isOp && state.fresh && state.terms[state.terms.length - 1] === k;
 
-          const bg =
-            isEquals || engaged
-              ? colors.ink
-              : isOp
-              ? 'transparent'
-              : isFn
-              ? colors.shade
-              : colors.wash;
-          const fg = isEquals || engaged ? colors.paper : colors.ink;
+              const bg =
+                isEquals || engaged
+                  ? colors.ink
+                  : isOp
+                  ? 'transparent'
+                  : isFn
+                  ? colors.shade
+                  : colors.wash;
+              const fg = isEquals || engaged ? colors.paper : colors.ink;
 
-          return (
-            <CalcKeyButton
-              key={k}
-              k={k}
-              rowDelay={rowIdx * 40}
-              visible={visible}
-              keyHeight={keyHeight}
-              bg={bg}
-              fg={fg}
-              isOp={isOp}
-              isFn={isFn}
-              engaged={engaged}
-              ink={colors.ink}
-              paper={colors.paper}
-              rule={colors.rule}
-              reduceMotion={reduceMotion}
-              onPress={press}
-            />
-          );
-        })}
+              return (
+                <CalcKeyButton
+                  key={k}
+                  k={k}
+                  rowDelay={rowIdx * 40}
+                  visible={visible}
+                  keyHeight={keyHeight}
+                  bg={bg}
+                  fg={fg}
+                  isOp={isOp}
+                  isFn={isFn}
+                  engaged={engaged}
+                  ink={colors.ink}
+                  paper={colors.paper}
+                  rule={colors.rule}
+                  reduceMotion={reduceMotion}
+                  onPress={press}
+                />
+              );
+            })}
+          </View>
+        ))}
       </View>
     </BottomSheet>
   );
@@ -438,14 +453,21 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     paddingRight: 2,
   },
+  compactScreen: {
+    paddingTop: 0,
+    paddingBottom: 8,
+  },
+  science: {
+    gap: 5,
+    marginBottom: 7,
+  },
   sciRow: {
     flexDirection: 'row',
-    gap: 7,
-    marginBottom: 10,
+    gap: 4,
   },
   sciKey: {
     flex: 1,
-    height: 40,
+    height: 44,
     borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
@@ -455,13 +477,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   keypad: {
+    gap: 9,
+  },
+  compactPad: {
+    gap: 6,
+  },
+  keyRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 9,
   },
   keyCell: {
-    width: '22.8%',
-    flexGrow: 1,
+    flex: 1,
+    minWidth: 0,
   },
   keyBtn: {
     width: '100%',

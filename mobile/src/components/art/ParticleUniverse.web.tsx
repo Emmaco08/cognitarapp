@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { V11_DURATIONS } from '../../motion/v11Motion';
+import { replayTravel, replayDissolve, replayFormation } from './particleMath';
 import { CT_MARK_COUNT, CT_MARK_POINTS } from './logoPoints';
 import { buildSceneTables, cap01, smoothstep, TAU } from './particleMath';
 import type { ParticleUniverseProps } from './ParticleUniverse';
@@ -237,7 +239,7 @@ export function ParticleUniverse({
       const age = (now - begin) / 1000;
       const secs = staticMode ? 0.001 : (now - time) / 1000;
 
-      if (replay && age >= 3.65) {
+      if (replay && age * 1000 >= V11_DURATIONS.launchEnd) {
         if (!replayDone) {
           replayDone = true;
           api.onReplayDone?.();
@@ -412,7 +414,7 @@ export function ParticleUniverse({
         if (mode === 'morph' || isOpening) {
           const b = isOpening
             ? replay
-              ? smoothstep((age - 2.3 - u * 0.28) / 1.18)
+              ? replayDissolve(age, u)
               : smoothstep((age - 2.16 - u * 0.36) / 1.42)
             : smoothstep(((now - change) / 1000 - u * 0.32) / 0.86);
           let ax = from[m];
@@ -422,7 +424,7 @@ export function ParticleUniverse({
             const ptIdx = Math.floor(r * CT_MARK_COUNT) * 2;
             const ptX = CT_MARK_POINTS[ptIdx];
             const ptY = CT_MARK_POINTS[ptIdx + 1];
-            const t = smoothstep((age - 0.34 * u) / 1.42);
+            const t = replay ? replayFormation(age, u) : smoothstep((age - 0.34 * u) / 1.42);
             const theta = w * TAU + (1 - t) * 1.6;
             const dist = (1 - t) * (2.9 * v + 0.75);
             ax = ptX * 1.04 + dist * Math.cos(theta);
@@ -450,7 +452,7 @@ export function ParticleUniverse({
         const size = sz * depth;
         ctx.globalAlpha = cap01(alpha);
         if (replay) {
-          const f = smoothstep((age - 2.28) / 1.24);
+          const f = replayTravel(age);
           ctx.fillRect(
             cx + (tgtX - cx) * f + x * unit * depth * (1 - f * 0.84),
             center + (tgtY - center) * f + y * unit * depth * (1 - f * 0.84),

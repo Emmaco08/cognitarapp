@@ -331,12 +331,12 @@ export default function ExamFinishedScreen() {
                     : 'Pending'}
                 </Text>
               </View>
-              {released && receipt?.grade ? (
+              {released && !scaled && receipt?.grade ? (
                 <View style={[styles.gradeStamp, { backgroundColor: colors.paper }]}>
                   <Text style={[styles.gradeText, { color: colors.ink }]}>{receipt.grade}</Text>
                 </View>
               ) : (
-                <Icon name="clock" size={32} color={colors.muted} />
+                <Icon name={released ? 'check-circle' : 'clock'} size={32} color={colors.muted} />
               )}
             </View>
           </StaggerItem>

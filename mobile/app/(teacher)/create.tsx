@@ -15,6 +15,7 @@ import {
   Note,
   PrimaryButton,
   ScreenFrame,
+  SecondaryButton,
   SelectField,
   Subtitle,
   TextField,
@@ -244,6 +245,19 @@ export default function TeacherCreateExamScreen() {
     return [...list, 'Other / Custom'];
   }, [subjectCatalog, subject]);
 
+  if ((!metaQ.data && metaQ.isError) || (isEditing && !detailQ.data && detailQ.isError)) {
+    return (
+      <ScreenFrame header={<TopBar title={isEditing ? 'Exam settings' : 'New exam'} />}>
+        <Note title="Exam settings unavailable" text="We couldn't load the details needed for this paper.">
+          <SecondaryButton title="Try again" onPress={() => {
+            if (metaQ.isError) void metaQ.refetch();
+            if (isEditing && detailQ.isError) void detailQ.refetch();
+          }} />
+        </Note>
+      </ScreenFrame>
+    );
+  }
+
   return (
     <ScreenFrame
       header={<TopBar title={isEditing ? 'Exam settings' : 'New exam'} />}
@@ -252,7 +266,7 @@ export default function TeacherCreateExamScreen() {
           title={saving ? (isEditing ? 'Saving...' : 'Creating...') : isEditing ? 'Save changes' : 'Create paper'}
           icon={isEditing ? 'check' : 'arrow-right'}
           loading={saving}
-          disabled={classes.length === 0 && !isEditing}
+          disabled={initialLoading || (isEditing ? !hydrated : classes.length === 0)}
           onPress={handleSave}
         />
       }
@@ -378,6 +392,7 @@ export default function TeacherCreateExamScreen() {
           {/* Exact V11 collapsible Focus warnings fold */}
           <Pressable
             onPress={() => setWarningsFoldOpen((v) => !v)}
+            accessibilityState={{ expanded: warningsFoldOpen }}
             accessibilityRole="button"
             style={[styles.foldHead, { borderColor: colors.rule, backgroundColor: colors.wash }]}
           >

@@ -20,6 +20,7 @@ import {
   PaginationBar,
   PaperStatePill,
   ScreenFrame,
+  SecondaryButton,
   SegmentedTabs,
   Subtitle,
   TextField,
@@ -38,7 +39,7 @@ const CREATE_METHODS = [
 
 export default function TeacherPapersScreen() {
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, isCompactWidth } = useTheme();
   const user = useAuthStore((s) => s.user);
   const school = useAuthStore((s) => s.school);
 
@@ -50,12 +51,12 @@ export default function TeacherPapersScreen() {
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['teacher-exams'],
     queryFn: () => fetchExams(),
   });
 
-  const allExams = useMemo(() => (data?.exams ?? []).slice().reverse(), [data]);
+  const allExams = useMemo(() => data?.exams ?? [], [data]);
 
   const classOptions = useMemo(() => {
     const set = new Set<string>();
@@ -170,7 +171,7 @@ export default function TeacherPapersScreen() {
             accessibilityRole="button"
             style={({ pressed }) => [styles.classFilterBtn, { opacity: pressed ? 0.6 : 1 }]}
           >
-            <Text style={[styles.classFilterText, { color: colors.ink }]}>{paperClass}</Text>
+            <Text numberOfLines={1} style={[styles.classFilterText, { color: colors.ink }]}>{paperClass}</Text>
             <Icon name="chevron-down" size={14} color={colors.ink} />
           </Pressable>
           <CircleButton
@@ -195,6 +196,10 @@ export default function TeacherPapersScreen() {
 
       {isLoading && !data ? (
         <GlassPapersSkeleton />
+      ) : isError && !data ? (
+        <Note title="Papers unavailable" text="We couldn't load your exams.">
+          <SecondaryButton title="Try again" onPress={() => void refetch()} />
+        </Note>
       ) : exams.length === 0 ? (
         <Note text="No papers match this view." />
       ) : (
@@ -217,7 +222,7 @@ export default function TeacherPapersScreen() {
                       { width: '100%', borderColor: colors.rule, backgroundColor: colors.paper, opacity: pressed ? 0.75 : 1 },
                     ]}
                   >
-                    <View style={styles.gridTop}>
+                    <View style={[styles.gridTop, isCompactWidth && { flexWrap: 'wrap' }]}>
                       <View style={[styles.gridSlab, { backgroundColor: colors.wash }]}>
                         <Icon name={p.is_jamb ? 'layers' : 'doc'} size={18} color={colors.ink} />
                       </View>
@@ -404,10 +409,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    flexShrink: 1,
+    minWidth: 0,
+    minHeight: 44,
     marginRight: 'auto',
     paddingVertical: 6,
   },
   classFilterText: {
+    flexShrink: 1,
     fontFamily: fonts.bold,
     fontSize: 13.5,
     letterSpacing: -0.25,

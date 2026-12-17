@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import {
   KeyboardAvoidingView,
   LayoutChangeEvent,
@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import Animated, {
+  cancelAnimation,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -53,7 +54,12 @@ export interface BottomSheetProps {
  * - Direct sheet children (up to 12, incl. medallion/header): y 18 -> 0, op 0 -> 1 over 450ms JS, delay 75 + 36i.
  * - Non-button header drag only: downward only, dismiss past 75px in 210ms Sheet exit to y 105%; else snap back in 220ms JS.
  */
-export const BottomSheet: React.FC<BottomSheetProps> = ({
+export const BottomSheet: React.FC<BottomSheetProps> = (props) =>
+  props.visible ? <PresentedSheet {...props} /> : null;
+
+// A fresh presentation gets fresh values. A queued close from a previous
+// presentation must never dismiss this one.
+const PresentedSheet: React.FC<BottomSheetProps> = ({
   visible,
   title,
   onClose,
@@ -67,53 +73,78 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const insets = useSafeAreaInsets();
   const panelHeightRef = useRef(420);
   const closingRef = useRef(false);
-  const openNonceRef = useRef(0);
-  const [openNonce, setOpenNonce] = useState(0);
+  const opened = useRef(false);
+  const generation = useRef(0);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const translateY = useSharedValue(reduceMotion ? 0 : 315);
+  const scale = useSharedValue(reduceMotion ? 1 : 0.84);
+  const panelOpacity = useSharedValue(reduceMotion ? 1 : 0.4);
+  const backdropOpacity = useSharedValue(reduceMotion ? 1 : 0);
 
-  const translateY = useSharedValue(315);
-  const scale = useSharedValue(0.84);
-  const panelOpacity = useSharedValue(0.4);
-  const backdropOpacity = useSharedValue(0);
+  const finishClose = (request: number) => {
+    if (request !== generation.current || !closingRef.current) return;
+    closingRef.current = false;
+    generation.current++;
+    closeRef.current();
+  };
 
-  useEffect(() => {
-    if (visible) {
-      closingRef.current = false;
-      openNonceRef.current += 1;
-      setOpenNonce(openNonceRef.current);
+  useLayoutEffect(() => () => {
+    generation.current++;
+    closingRef.current = false;
+    opened.current = false;
+    cancelAnimation(translateY);
+    cancelAnimation(scale);
+    cancelAnimation(panelOpacity);
+    cancelAnimation(backdropOpacity);
+  }, [translateY, scale, panelOpacity, backdropOpacity]);
 
-      if (reduceMotion) {
-        translateY.value = 0;
-        scale.value = 1;
-        panelOpacity.value = 1;
-        backdropOpacity.value = 1;
-      } else {
-        const startY = Math.round(panelHeightRef.current * 0.75);
-        // 550ms CSS `present`: 0% -> 70% (385ms) -> 100% (165ms), CSS eases each segment with EASE_CSS
-        const d1 = Math.round(V11_DURATIONS.sheetPresent * 0.7);
-        const d2 = V11_DURATIONS.sheetPresent - d1;
-
-        translateY.value = startY;
-        scale.value = 0.84;
-        panelOpacity.value = 0.4;
-        backdropOpacity.value = 0;
-
-        backdropOpacity.value = withTiming(1, {
-          duration: dimmerInMs,
-          easing: EASE_BROWSER,
-        });
-        translateY.value = withSequence(
-          withTiming(-5, { duration: d1, easing: EASE_CSS }),
-          withTiming(0, { duration: d2, easing: EASE_CSS })
-        );
-        scale.value = withSequence(
-          withTiming(1.003, { duration: d1, easing: EASE_CSS }),
-          withTiming(1, { duration: d2, easing: EASE_CSS })
-        );
-        panelOpacity.value = withTiming(1, { duration: d1, easing: EASE_CSS });
-      }
+  useLayoutEffect(() => {
+    const opening = !opened.current;
+    opened.current = true;
+    if (closingRef.current && dismissible) {
+      if (reduceMotion) finishClose(generation.current);
+      return;
     }
+    if (closingRef.current) {
+      // Becoming non-dismissible (e.g. a request is pending) cancels an exit.
+      closingRef.current = false;
+      generation.current++;
+    } else if (!opening && !reduceMotion) {
+      return;
+    }
+    if (reduceMotion || !opening) {
+      translateY.value = 0;
+      scale.value = 1;
+      panelOpacity.value = 1;
+      backdropOpacity.value = 1;
+      return;
+    }
+    const startY = Math.round(panelHeightRef.current * 0.75);
+    // 550ms CSS `present`: 0% -> 70% (385ms) -> 100% (165ms), CSS eases each segment with EASE_CSS
+    const d1 = Math.round(V11_DURATIONS.sheetPresent * 0.7);
+    const d2 = V11_DURATIONS.sheetPresent - d1;
+
+    translateY.value = startY;
+    scale.value = 0.84;
+    panelOpacity.value = 0.4;
+    backdropOpacity.value = 0;
+
+    backdropOpacity.value = withTiming(1, {
+      duration: dimmerInMs,
+      easing: EASE_BROWSER,
+    });
+    translateY.value = withSequence(
+      withTiming(-5, { duration: d1, easing: EASE_CSS }),
+      withTiming(0, { duration: d2, easing: EASE_CSS })
+    );
+    scale.value = withSequence(
+      withTiming(1.003, { duration: d1, easing: EASE_CSS }),
+      withTiming(1, { duration: d2, easing: EASE_CSS })
+    );
+    panelOpacity.value = withTiming(1, { duration: d1, easing: EASE_CSS });
   }, [
-    visible,
+    dismissible,
     reduceMotion,
     dimmerInMs,
     translateY,
@@ -125,8 +156,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const animateClose = () => {
     if (!dismissible || closingRef.current) return;
     closingRef.current = true;
+    const request = generation.current;
     if (reduceMotion) {
-      onClose();
+      finishClose(request);
       return;
     }
     const targetY = Math.round(Math.max(panelHeightRef.current, 260) * 1.05);
@@ -138,11 +170,12 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       targetY,
       { duration: V11_DURATIONS.sheetDismiss, easing: EASE_SHEET_EXIT },
       (finished) => {
-        if (finished) runOnJS(onClose)();
+        if (finished) runOnJS(finishClose)(request);
       }
     );
   };
 
+  const dragOrigin = useRef(0);
   const canDrag = useRef(dismissible);
   canDrag.current = dismissible;
   const snapBack = useRef(() => {});
@@ -162,8 +195,12 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, g) =>
         canDrag.current && !closingRef.current && g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderGrant: () => {
+        cancelAnimation(translateY);
+        dragOrigin.current = Math.max(0, translateY.value);
+      },
       onPanResponderMove: (_, g) => {
-        if (canDrag.current && !closingRef.current) translateY.value = Math.max(0, g.dy);
+        if (canDrag.current && !closingRef.current) translateY.value = Math.max(0, dragOrigin.current + g.dy);
       },
       onPanResponderRelease: (_, g) => {
         if (canDrag.current && g.dy > V11_DURATIONS.sheetDragThreshold) {
@@ -191,8 +228,6 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     opacity: panelOpacity.value,
     transform: [{ translateY: translateY.value }, { scale: scale.value }],
   }));
-
-  if (!visible) return null;
 
   const childArray = React.Children.toArray(children);
   const headOffset = medallionIcon ? 2 : 1;
@@ -249,10 +284,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           <View {...panResponder.panHandlers} style={styles.dragArea}>
             <View style={[styles.grabber, { backgroundColor: colors.shade }]} />
             {medallionIcon ? (
-              <StaggerItem family="sheet" index={0} triggerKey={openNonce}>
+              <StaggerItem family="sheet" index={0}>
                 <View style={styles.medallionRow}>
                   {adminSeal ? (
-                    <SealView variant="adPop" duration={560} triggerKey={openNonce}>
+                    <SealView variant="adPop" duration={560}>
                       <Medallion icon={medallionIcon} />
                     </SealView>
                   ) : (
@@ -274,7 +309,6 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             <StaggerItem
               family="sheet"
               index={medallionIcon ? 1 : 0}
-              triggerKey={openNonce}
             >
               <View style={styles.headRow}>
                 <Text accessibilityRole="header" style={[styles.sheetTitle, { color: colors.ink }]}>{title}</Text>
@@ -301,7 +335,6 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 key={idx}
                 family="sheet"
                 index={headOffset + idx}
-                triggerKey={openNonce}
               >
                 {child}
               </StaggerItem>

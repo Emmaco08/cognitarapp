@@ -1,3 +1,4 @@
+import { AdminRetry } from '../../src/components/admin/AdminRetry';
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -152,6 +153,7 @@ export default function AdminMemberDetailScreen() {
       await queryClient.invalidateQueries({ queryKey: ['admin-roster'] });
       setDeleteOpen(false);
       showToast('Account removed');
+      setNextNavIntent('back');
       router.back();
     } catch (err: any) {
       showToast(err?.message || 'Unable to remove account.');
@@ -232,7 +234,7 @@ export default function AdminMemberDetailScreen() {
         if (role === 'student') resultsQ.refetch();
       }}
       footer={
-        member ? (
+        member && !rosterQ.isError && !rosterQ.isPaused ? (
           <PrimaryButton
             title="Edit profile"
             icon="edit"
@@ -249,6 +251,8 @@ export default function AdminMemberDetailScreen() {
     >
       {rosterQ.isLoading && !member ? (
         <GlassDetailSkeleton />
+      ) : rosterQ.isError || rosterQ.isPaused ? (
+        <AdminRetry title="Account unavailable" retry={rosterQ.refetch} busy={rosterQ.isFetching} />
       ) : !member ? (
         <Note title="Account not found" text="This account may have been removed." />
       ) : (
@@ -306,7 +310,11 @@ export default function AdminMemberDetailScreen() {
               </Deck>
 
               <Subtitle title={`Exam scripts (${studentAttempts.length})`} />
-              {studentAttempts.length === 0 ? (
+              {resultsQ.isLoading ? (
+                <GlassDetailSkeleton />
+              ) : resultsQ.isError || resultsQ.isPaused ? (
+                <AdminRetry title="Exam scripts unavailable" retry={resultsQ.refetch} busy={resultsQ.isFetching} />
+              ) : studentAttempts.length === 0 ? (
                 <Note text="No completed exam scripts yet." />
               ) : (
                 <Deck>
@@ -388,7 +396,11 @@ export default function AdminMemberDetailScreen() {
                   setHandoverOpen(true);
                 }}
               />
-              {teacherExams.length === 0 ? (
+              {examsQ.isLoading ? (
+                <GlassDetailSkeleton />
+              ) : examsQ.isError || examsQ.isPaused ? (
+                <AdminRetry title="Exam papers unavailable" retry={examsQ.refetch} busy={examsQ.isFetching} />
+              ) : teacherExams.length === 0 ? (
                 <Note text="No papers authored by this teacher yet." />
               ) : (
                 <Deck>

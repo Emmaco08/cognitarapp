@@ -240,11 +240,11 @@ const V12WorkIndicator: React.FC<{
   waitingLong?: boolean;
   paused: boolean;
 }> = ({ glyph, label, waitingLong, paused }) => {
-  const { colors, reduceMotion } = useTheme();
+  const { colors, reduceMotion, isAppActive } = useTheme();
   const shimmer = useSharedValue(1);
 
   useEffect(() => {
-    if (reduceMotion) {
+    if (paused || !isAppActive || reduceMotion) {
       shimmer.value = 1;
       return;
     }
@@ -256,7 +256,7 @@ const V12WorkIndicator: React.FC<{
       -1,
       false
     );
-  }, [reduceMotion, shimmer]);
+  }, [paused, isAppActive, reduceMotion, shimmer]);
 
   const shimmerStyle = useAnimatedStyle(() => ({
     opacity: shimmer.value,

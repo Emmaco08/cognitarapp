@@ -1,3 +1,6 @@
+import { AdminRetry } from '../../src/components/admin/AdminRetry';
+import { isGradedAttempt, paperOption, parseCutoff } from '../../src/components/admin/entrance';
+import { StaggerItem } from '../../src/motion/v11Motion';
 import React, { useMemo, useState } from 'react';
 import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -34,7 +37,7 @@ import {
 
 export default function AdminDecisionsScreen() {
   const queryClient = useQueryClient();
-  const { colors } = useTheme();
+  const { colors, isCompactWidth } = useTheme();
   const school = useAuthStore((s) => s.school);
   const showToast = useUiStore((s) => s.showToast);
 
@@ -53,28 +56,30 @@ export default function AdminDecisionsScreen() {
 
   const [busy, setBusy] = useState(false);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isPaused, isFetching, refetch } = useQuery({
     queryKey: ['admin-ce'],
     queryFn: () => fetchCommonEntrance(),
   });
 
   const exams = data?.exams ?? [];
-  const applicants = data?.applicants ?? [];
+  const applicants = useMemo(() => (data?.applicants ?? []).filter(isGradedAttempt), [data]);
   const classes = data?.classes?.length ? data.classes : school?.classes?.length ? school.classes : ['JSS 1'];
-  const cutoffNum = Math.max(0, Math.min(100, Number(simCutoff) || 0));
+  const cutoffNum = parseCutoff(simCutoff);
 
   const eligiblePending = useMemo(
-    () => applicants.filter((a) => a.status === 'pending' && (a.percentage ?? -1) >= cutoffNum),
+    () => cutoffNum == null ? [] : applicants.filter((a) => a.status === 'pending' && (a.percentage ?? -1) >= cutoffNum),
     [applicants, cutoffNum]
   );
   const belowPending = useMemo(
-    () => applicants.filter((a) => a.status === 'pending' && a.percentage != null && a.percentage < cutoffNum),
+    () => cutoffNum == null ? [] : applicants.filter((a) => a.status === 'pending' && a.percentage != null && a.percentage < cutoffNum),
     [applicants, cutoffNum]
   );
   const eligibleCount = useMemo(
-    () => applicants.filter((a) => (a.percentage ?? -1) >= cutoffNum).length,
+    () => cutoffNum == null ? 0 : applicants.filter((a) => (a.percentage ?? -1) >= cutoffNum).length,
     [applicants, cutoffNum]
   );
+
+  const passRate = applicants.length ? `${Math.round((eligibleCount / applicants.length) * 100)}%` : 'N/A';
 
   const visible = useMemo(() => {
     const sorted = [...applicants].sort((a, b) => (b.percentage ?? -1) - (a.percentage ?? -1));
@@ -91,20 +96,26 @@ export default function AdminDecisionsScreen() {
     ]);
   };
 
-  const decide = async (status: 'admitted' | 'waitlisted' | 'declined' | 'converted') => {
-    if (!selected) return;
+  const decide = async (status: 'admitted' | 'declined') => {
+    if (!selected || busy || isError || isPaused) return;
+    if (!applicants.some((a) => a.id === selected.id && a.status === 'pending')) {
+      setSelected(null);
+      showToast('This candidate is no longer pending.');
+      return;
+    }
     setBusy(true);
     try {
-      await mutateCommonEntrance({
-        action: status === 'converted' ? 'convert_applicant' : 'set_decision',
+      const res = await mutateCommonEntrance({
+        action: 'set_decision',
         applicant_id: selected.id,
         decision: status,
         target_class: targetEnrollClass || selected.target_class || classes[0] || 'JSS 1',
       });
       setSelected(null);
       await invalidate();
-      showToast(status === 'admitted' ? 'Candidate admitted and enrolled' : `Candidate marked ${status}`);
-      refetch();
+      showToast(res?.updated === 1
+        ? status === 'admitted' ? 'Candidate admitted and enrolled' : 'Candidate declined'
+        : 'No confirmed change. Check the updated list.');
     } catch (err: any) {
       showToast(err?.message || 'Unable to save decision.');
     } finally {
@@ -113,7 +124,7 @@ export default function AdminDecisionsScreen() {
   };
 
   const handleBatchCutoff = async () => {
-    if (!batchConfirm) return;
+    if (!batchConfirm || busy || isError || isPaused || cutoffNum == null) return;
     const targetList = batchConfirm === 'approve' ? eligiblePending : belowPending;
     const ids = targetList.map((a) => String(a.id)).filter(Boolean);
     if (!ids.length) {
@@ -123,19 +134,14 @@ export default function AdminDecisionsScreen() {
     }
     setBusy(true);
     try {
-      await mutateCommonEntrance({
+      const res = await mutateCommonEntrance({
         action: batchConfirm === 'approve' ? 'approve_candidates' : 'reject_candidates',
         attempt_ids: ids,
         target_class: targetEnrollClass || classes[0] || 'JSS 1',
       });
       setBatchConfirm(null);
       await invalidate();
-      showToast(
-        batchConfirm === 'approve'
-          ? `Admitted ${ids.length} candidate${ids.length === 1 ? '' : 's'}`
-          : `Declined ${ids.length} candidate${ids.length === 1 ? '' : 's'}`
-      );
-      refetch();
+      showToast(res?.message || 'Check the refreshed list for updated decisions.');
     } catch (err: any) {
       showToast(err?.message || 'Batch decision failed.');
     } finally {
@@ -148,7 +154,11 @@ export default function AdminDecisionsScreen() {
       showToast('Enter candidate full name.');
       return;
     }
-    const chosenExam = exams.find((e) => e.title === candExamTitle) ?? exams[0];
+    const chosenExam = exams.find((e) => paperOption(e) === candExamTitle);
+    if (candExamTitle && !chosenExam) {
+      showToast('Choose an available entrance paper.');
+      return;
+    }
     setBusy(true);
     try {
       const res = await mutateCommonEntrance({
@@ -168,7 +178,6 @@ export default function AdminDecisionsScreen() {
         password: String(res?.temporary_password || ''),
       });
       await invalidate();
-      refetch();
     } catch (err: any) {
       showToast(err?.message || 'Could not register candidate.');
     } finally {
@@ -177,6 +186,11 @@ export default function AdminDecisionsScreen() {
   };
 
   const handleExportMerit = async () => {
+    if (cutoffNum == null || !visible.length) {
+      showToast('Choose a valid cutoff and a list with graded candidates.');
+      return;
+    }
+    const htmlText = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const html = `<!doctype html><html><head><meta charset="utf-8"/><style>
       body{font-family:-apple-system,Segoe UI,sans-serif;padding:24px;color:#111;}
       h1{font-size:20px;margin:0 0 6px;} p{color:#555;font-size:13px;}
@@ -184,12 +198,12 @@ export default function AdminDecisionsScreen() {
       th,td{border:1px solid #ddd;padding:7px 8px;text-align:left;} th{background:#f5f5f5;}
     </style></head><body>
       <h1>Common Entrance Merit List</h1>
-      <p>${school?.school_name || 'School'} · Cutoff ${cutoffNum}% · ${visible.length} candidates</p>
+      <p>${htmlText(school?.school_name || 'School')} · Cutoff ${cutoffNum}% · ${visible.length} candidates</p>
       <table><thead><tr><th>Rank</th><th>Candidate</th><th>Application ID</th><th>Score</th><th>Status</th></tr></thead><tbody>
       ${visible
         .map(
           (a, i) =>
-            `<tr><td>${i + 1}</td><td>${a.full_name}</td><td>${a.application_number}</td><td>${
+            `<tr><td>${i + 1}</td><td>${htmlText(a.full_name)}</td><td>${htmlText(a.application_number)}</td><td>${
               a.percentage != null ? `${Math.round(a.percentage)}%` : 'Pending'
             }</td><td>${a.status}</td></tr>`
         )
@@ -211,11 +225,21 @@ export default function AdminDecisionsScreen() {
     }
   };
 
+  if (isError || isPaused || !data) {
+    return (
+      <ScreenFrame header={<TopBar title="Entrance decisions" />}>
+        {isLoading ? <GlassPeopleSkeleton /> : (
+          <AdminRetry title="Entrance decisions unavailable" retry={refetch} busy={isFetching} />
+        )}
+      </ScreenFrame>
+    );
+  }
+
   return (
     <ScreenFrame
       header={
         <TopBar
-          title="Entrance decisions"
+          title={isCompactWidth ? "Decisions" : "Entrance decisions"}
           right={
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <CircleButton
@@ -231,7 +255,7 @@ export default function AdminDecisionsScreen() {
                 iconSize={18}
                 accessibilityLabel="Register walk-in candidate"
                 onPress={() => {
-                  setCandExamTitle(exams[0]?.title || '');
+                  setCandExamTitle(exams[0] ? paperOption(exams[0]) : '');
                   setWalkinOpen(true);
                 }}
               />
@@ -239,7 +263,7 @@ export default function AdminDecisionsScreen() {
           }
         />
       }
-      refreshing={isFetching}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
     >
       <TitleBlock
@@ -256,34 +280,50 @@ export default function AdminDecisionsScreen() {
           onChangeText={setSimCutoff}
           containerStyle={{ marginTop: 6 }}
         />
-        <StatRow
-          items={[
-            { value: eligibleCount, label: 'Eligible' },
-            { value: Math.max(0, applicants.length - eligibleCount), label: 'Below cutoff' },
-            {
-              value: applicants.length ? `${Math.round((eligibleCount / applicants.length) * 100)}%` : '0%',
-              label: 'Pass rate',
-            },
-          ]}
-        />
+        {cutoffNum == null ? (
+          <Note title="Invalid cutoff" text="Enter a percentage from 0 to 100 before applying decisions." />
+        ) : isCompactWidth ? (
+          <>
+            <StatRow
+              items={[
+                { value: eligibleCount, label: 'Eligible' },
+                { value: applicants.length - eligibleCount, label: 'Below cutoff' },
+              ]}
+            />
+            <Text style={{ color: colors.ink, fontFamily: fonts.semibold, fontSize: 13 }}>
+              {`Pass rate: ${passRate}`}
+            </Text>
+          </>
+        ) : (
+          <StatRow
+            items={[
+              { value: eligibleCount, label: 'Eligible' },
+              { value: Math.max(0, applicants.length - eligibleCount), label: 'Below cutoff' },
+              {
+                value: passRate,
+                label: 'Pass rate',
+              },
+            ]}
+          />
+        )}
         {eligiblePending.length > 0 || belowPending.length > 0 ? (
-          <View style={[styles.duo, { marginTop: 12 }]}>
+          <View style={[styles.duo, { marginTop: 12 }, isCompactWidth && { flexDirection: 'column' }]}>
             <PrimaryButton
-              title={`Admit >= ${cutoffNum}% (${eligiblePending.length})`}
+              title={`Admit ≥ ${cutoffNum}% (${eligiblePending.length})`}
               variant="compact"
               disabled={eligiblePending.length === 0}
               onPress={() => {
                 setTargetEnrollClass(classes[0] || 'JSS 1');
                 setBatchConfirm('approve');
               }}
-              style={{ flex: 1 }}
+              style={isCompactWidth ? { width: '100%' } : { flex: 1 }}
             />
             <SecondaryButton
               title={`Decline (${belowPending.length})`}
               compact
               disabled={belowPending.length === 0}
               onPress={() => setBatchConfirm('reject')}
-              style={{ flex: 0.72 }}
+              style={isCompactWidth ? { width: '100%' } : { flex: 0.72 }}
             />
           </View>
         ) : null}
@@ -293,29 +333,28 @@ export default function AdminDecisionsScreen() {
       <SegmentedTabs options={['Merit rank', 'Pending', 'Admitted']} selectedIndex={tab} onChange={setTab} />
 
       <Subtitle title={`Applicants (${visible.length})`} />
-      {isLoading && !data ? (
-        <GlassPeopleSkeleton />
-      ) : visible.length === 0 ? (
-        <Note text="No Common Entrance applicants in this view. Tap + to register a walk-in candidate." />
+      {visible.length === 0 ? (
+        <Note text="No graded sittings in this view. Tap + to register a walk-in candidate." />
       ) : (
         <>
           {pagedVisible.items.map((app, idx) => (
-            <Cell
-              key={String(app.id)}
-              left={<Avatar name={app.full_name} size={42} />}
-              title={app.full_name}
-              subtitle={`${app.application_number} · ${
-                app.percentage !== null && app.percentage !== undefined
-                  ? `${Math.round(app.percentage)}%`
-                  : 'Not graded'
-              }`}
-              right={<Tag label={app.status} inverted={app.status === 'admitted'} />}
-              borderTop={idx > 0}
-              onPress={() => {
-                setTargetEnrollClass(app.target_class || classes[0] || 'JSS 1');
-                setSelected(app);
-              }}
-            />
+            <StaggerItem key={String(app.id)} family="admin" index={idx} triggerKey={`${tab}:${pagedVisible.page}`}>
+              <Cell
+                left={<Avatar name={app.full_name} size={42} />}
+                title={app.full_name}
+                subtitle={`${app.exam_name || app.application_number} · ${
+                  app.percentage !== null && app.percentage !== undefined
+                    ? `${Math.round(app.percentage)}%`
+                    : 'Not graded'
+                }`}
+                right={<Tag label={app.status} inverted={app.status === 'admitted'} />}
+                borderTop={idx > 0}
+                onPress={() => {
+                  setTargetEnrollClass(app.target_class || classes[0] || 'JSS 1');
+                  setSelected(app);
+                }}
+              />
+            </StaggerItem>
           ))}
           <PaginationBar
             page={pagedVisible.page}
@@ -347,24 +386,29 @@ export default function AdminDecisionsScreen() {
                   : 'Pending'
               }`}
             />
-            <SelectField
-              label="Enroll into class"
-              value={targetEnrollClass}
-              options={classes}
-              onChange={setTargetEnrollClass}
-            />
-            <Gap size={8} />
-            <PrimaryButton
-              title={busy ? 'Updating...' : 'Admit & enroll student'}
-              icon="check"
-              loading={busy}
-              onPress={() => decide('admitted')}
-            />
-            <Gap size={8} />
-            <View style={styles.duo}>
-              <SecondaryButton title="Waitlist" onPress={() => decide('waitlisted')} style={{ flex: 1 }} />
-              <SecondaryButton title="Decline" onPress={() => decide('declined')} style={{ flex: 1 }} />
-            </View>
+            {selected.status === 'pending' ? (
+              <>
+                <SelectField
+                  label="Enroll into class"
+                  value={targetEnrollClass}
+                  options={classes}
+                  onChange={setTargetEnrollClass}
+                />
+                <Gap size={8} />
+                <PrimaryButton
+                  title={busy ? 'Updating...' : 'Admit & enroll student'}
+                  icon="check"
+                  loading={busy}
+                  onPress={() => decide('admitted')}
+                />
+                <Gap size={8} />
+                <SecondaryButton title="Decline" disabled={busy} onPress={() => decide('declined')} />
+                <Gap size={8} />
+                <SecondaryButton title="Keep pending" disabled={busy} onPress={() => setSelected(null)} />
+              </>
+            ) : (
+              <Note title={selected.status === 'admitted' ? 'Admitted' : 'Decision recorded'} text="No pending decision for this sitting." />
+            )}
           </>
         ) : null}
       </BottomSheet>
@@ -420,8 +464,8 @@ export default function AdminDecisionsScreen() {
         {exams.length > 0 ? (
           <SelectField
             label="Entrance exam"
-            value={candExamTitle || exams[0].title}
-            options={exams.map((e) => e.title)}
+            value={candExamTitle}
+            options={exams.map(paperOption)}
             onChange={setCandExamTitle}
           />
         ) : null}

@@ -13,7 +13,8 @@ import {
   STAGGER_PRESETS,
   V11_DURATIONS,
 } from '../src/motion/v11Motion';
-import { setNextNavIntent, useMotionNavStore } from '../src/motion/navigationIntent';
+import { replayDissolve, replayFormation, replayTravel } from '../src/components/art/particleMath';
+import { bridgeTarget, setNextNavIntent, takeArrival, useMotionNavStore } from '../src/motion/navigationIntent';
 
 describe('V11 Motion Engine (appmotion.md contract)', () => {
   test('all 9 V11 bezier curves match exact control points from appmotion.md', () => {
@@ -94,8 +95,8 @@ describe('V11 Motion Engine (appmotion.md contract)', () => {
     // Gate vs Gate Boot
     expect(computeStaggerDelay('gate', 0)).toBe(175);
     expect(computeStaggerDelay('gate', 2)).toBe(263);
-    expect(computeStaggerDelay('gateBoot', 0)).toBe(1680);
-    expect(computeStaggerDelay('gateBoot', 2)).toBe(1768);
+    expect(computeStaggerDelay('gateBoot', 0)).toBe(1210);
+    expect(computeStaggerDelay('gateBoot', 2)).toBe(1298);
   });
 
   test('navigationIntent store tracks intents, scroll offsets, anchors, and bridge snapshots', () => {
@@ -132,5 +133,71 @@ describe('V11 Motion Engine (appmotion.md contract)', () => {
     expect(useMotionNavStore.getState().pendingBridge).not.toBeNull();
     store.clearBridge(snap?.id);
     expect(useMotionNavStore.getState().pendingBridge).toBeNull();
+  });
+});
+
+describe('Navigation interruption and returning launch', () => {
+  beforeEach(() => {
+    useMotionNavStore.setState(useMotionNavStore.getInitialState(), true);
+    useMotionNavStore.getState().clearAnchors();
+  });
+
+  test('the destination consumes only the last intent, once, even without animation', () => {
+    setNextNavIntent('boot');
+    setNextNavIntent('tab', 1);
+    setNextNavIntent('tab', -1);
+    expect(takeArrival(false, true)).toEqual({ intent: 'tab', tabDirection: -1 });
+    expect(takeArrival(true, true).intent).toBe('still');
+    expect(takeArrival(true, false).intent).toBe('back');
+    expect(takeArrival(false, false).intent).toBe('push');
+    setNextNavIntent('back');
+    expect(takeArrival(true, true).intent).toBe('back');
+    expect(takeArrival(true, true).intent).toBe('still');
+  });
+
+  test('separate instances of the same screen retain independent scroll positions', () => {
+    const nav = useMotionNavStore.getState();
+    nav.saveScrollOffset('paper-A', 412);
+    nav.saveScrollOffset('paper-B', 22);
+    nav.forgetScrollOffset('paper-B');
+    expect(nav.getScrollOffset('paper-A')).toBe(412);
+    expect(nav.getScrollOffset('paper-B')).toBe(0);
+    nav.clearAnchors();
+    expect(nav.getScrollOffset('paper-A')).toBe(0);
+  });
+
+  test('old target geometry and late completion cannot steal the next artwork flight', () => {
+    const store = useMotionNavStore.getState();
+    const rect = { x: 4, y: 12, width: 180, height: 90 };
+    store.registerAnchor('gateArt', rect);
+    store.registerAnchor(bridgeTarget('login'), rect);
+    store.startBridge({ from: 'school', to: 'login', rect, isDark: true });
+    const first = useMotionNavStore.getState();
+    expect(first.anchors.gateArt).toEqual(rect);
+    expect(first.anchors['gateSeal:login']).toBeUndefined();
+    store.registerAnchor('dashAvatar', rect);
+    store.startBridge({ from: 'login', to: 'home', rect, isDark: true });
+    store.clearBridge(first.pendingBridge?.id);
+    const second = useMotionNavStore.getState();
+    expect(second.pendingBridge?.to).toBe('home');
+    expect(second.anchors.dashAvatar).toBeUndefined();
+    store.clearAnchors();
+    expect(useMotionNavStore.getState().pendingBridge).toBeNull();
+  });
+
+  test('returning launch forms the mark before travel and reveals Home under the fade', () => {
+    const d = V11_DURATIONS;
+    expect(d.launchHold + d.launchFade).toBe(1780);
+    expect(d.launchEnd).toBe(2020);
+    expect(d.bootAvatarDelay).toBe(1380);
+    expect(d.bootBodyDelay).toBe(1460);
+    expect(d.bootAvatarDelay + d.bootAvatar).toBeLessThan(d.launchEnd);
+    expect(d.bootBodyDelay + d.bootBody).toBe(2170);
+    expect(replayFormation(0.9, 1)).toBe(1);
+    expect(replayTravel(0.9)).toBe(0);
+    expect(replayTravel(1.34)).toBeCloseTo(0.5, 6);
+    expect(replayTravel(1.78)).toBe(1);
+    expect(replayDissolve(1.1, 0)).toBeGreaterThan(replayDissolve(1.1, 1));
+    expect(replayDissolve(2.02, 1)).toBe(1);
   });
 });

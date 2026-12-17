@@ -1,4 +1,6 @@
+import { PaperLoadState } from '../../src/components/staff/PaperLoadState';
 import React from 'react';
+import { ScreenFrame, TopBar, Note } from '../../src/components/ui';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchExamDetail, saveExamQuestion } from '../../src/api';
@@ -16,13 +18,25 @@ export default function TeacherComposeQuestionScreen() {
   const user = useAuthStore((s) => s.user);
   const showToast = useUiStore((s) => s.showToast);
 
-  const { data } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ['exam-detail', examId],
     queryFn: () => fetchExamDetail(examId),
     enabled: examId > 0,
   });
 
   const existing = questionId > 0 ? data?.questions?.find((q) => q.id === questionId) : undefined;
+
+  if (!data) {
+    return <PaperLoadState title="Question" loading={isLoading} retry={examId > 0 ? () => void refetch() : undefined} />;
+  }
+
+  if (questionId > 0 && !existing) {
+    return (
+      <ScreenFrame header={<TopBar title="Edit question" />}>
+        <Note text="This question is no longer on the paper. Go back and select a question to edit." />
+      </ScreenFrame>
+    );
+  }
 
   return (
     <QuestionComposeView

@@ -4,6 +4,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
+import { StudentLoadIssue } from '../../src/components/exam/StudentLoadIssue';
 import { ExamItem, fetchStudentDashboard } from '../../src/api';
 import { useSittingStore } from '../../src/stores/sittingStore';
 import { useUiStore } from '../../src/stores/uiStore';
@@ -46,7 +47,7 @@ export default function ExamBriefingScreen() {
   const isTourSample = params.tourSample === '1';
   const examId = Number(params.examId || 0);
 
-  const { data, isLoading } = useQuery({
+  const { data, error, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
     enabled: !isTourSample,
@@ -70,6 +71,8 @@ export default function ExamBriefingScreen() {
       <ScreenFrame header={<TopBar title="Exam briefing" />}>
         {loadingExam ? (
           <GlassHeroCardSkeleton dark height={206} />
+        ) : error ? (
+          <StudentLoadIssue error={error} retry={refetch} busy={isFetching} testID="brief-retry" />
         ) : (
           <>
             <Subtitle title="This paper isn’t available." />

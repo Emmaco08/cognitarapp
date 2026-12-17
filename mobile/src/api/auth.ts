@@ -175,17 +175,27 @@ export function normalizeUser(
   };
 }
 
+// Match the portal's normalizeSchoolCode so both CT12345 and 12345
+// resolve to the same school as CT-12345.
+function canonicalSchoolCode(value: string) {
+  const clean = value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (clean.startsWith('CT-')) return clean;
+  if (clean.startsWith('CT') && clean.length >= 6) return 'CT-' + clean.slice(2);
+  return /^[A-Z0-9]{4,8}$/.test(clean) ? 'CT-' + clean : clean;
+}
+
 export async function resolveSchool(code: string): Promise<{ ok: boolean; school: SchoolSummary }> {
-  const cleaned = code.trim().toUpperCase();
+  const cleaned = canonicalSchoolCode(code);
   const data = await apiRequest<any>('/api/v1/portal/resolve', {
     method: 'GET',
     query: { code: cleaned },
     skipAuth: true,
   });
-  return {
-    ok: true,
-    school: normalizeSchool(data, cleaned),
-  };
+  const school = normalizeSchool(data);
+  if (data?.ok !== true || !cleaned || school.school_code !== cleaned) {
+    throw new ApiError('The portal did not confirm this school.', { status: 502, code: 'invalid_school' });
+  }
+  return { ok: true, school };
 }
 
 export async function recoverSchoolId(email: string): Promise<{ ok: boolean; message?: string }> {
@@ -201,7 +211,7 @@ export async function loginWithAutoRole(params: {
   username: string;
   password: string;
 }): Promise<AuthSessionResponse> {
-  const cleanedCode = params.school_code.trim().toUpperCase();
+  const cleanedCode = canonicalSchoolCode(params.school_code);
   const raw = await apiRequest<any>('/api/v1/portal/auth/login', {
     method: 'POST',
     body: {
@@ -214,29 +224,29 @@ export async function loginWithAutoRole(params: {
     skipAuth: true,
   });
 
-  const normalizedSchool = raw.school ? normalizeSchool(raw.school, cleanedCode) : undefined;
+  if (raw?.ok !== true || typeof raw.token !== 'string' || !raw.token.trim()) {
+    throw new ApiError('The portal did not confirm sign-in.', { status: 502, code: 'invalid_session_payload' });
+  }
+  const normalizedSchool = normalizeSchool(raw.school);
   const normalizedUser = normalizeUser(raw.user ?? raw.session, {
     topLevelRole: raw.role,
-    school: normalizedSchool ?? { school_code: cleanedCode },
+    school: normalizedSchool,
     ce_grants: raw.ce_grants,
     teachers_can_release_results: raw.teachers_can_release_results,
     teacher_student_registration_mode: raw.teacher_student_registration_mode,
   });
 
-  if (!normalizedUser) {
-    throw new ApiError(raw?.message || 'Unable to verify account role. Please try again.', {
-      status: 401,
-      code: 'invalid_session_payload',
-      data: raw,
+  if (!normalizedUser?.username || !cleanedCode || normalizedSchool.school_code !== cleanedCode ||
+      normalizedUser.school_code !== cleanedCode || normalizedUser.role !== raw.role) {
+    throw new ApiError('The portal did not confirm this account and school.', {
+      status: 502, code: 'invalid_session_payload',
     });
   }
 
-  if (raw.token) {
-    await setStoredToken(raw.token);
-  }
+  await setStoredToken(raw.token);
 
   return {
-    ok: Boolean(raw.ok ?? true),
+    ok: true,
     token: raw.token,
     user: normalizedUser,
     school: normalizedSchool,
@@ -256,7 +266,10 @@ export async function fetchMe(): Promise<{ ok: boolean; user: PortalUser; school
       data,
     });
   }
-  const normalizedSchool = data.school ? normalizeSchool(data.school) : undefined;
+  if (data?.ok !== true || data.authenticated !== true) {
+    throw new ApiError('The portal did not confirm this session.', { status: 502, code: 'unconfirmed_session' });
+  }
+  const normalizedSchool = normalizeSchool(data.school);
   const normalizedUser = normalizeUser(data.user ?? data.session, {
     topLevelRole: data.role ?? data.session?.role,
     school: normalizedSchool,
@@ -264,7 +277,10 @@ export async function fetchMe(): Promise<{ ok: boolean; user: PortalUser; school
     teachers_can_release_results: data.teachers_can_release_results,
     teacher_student_registration_mode: data.teacher_student_registration_mode,
   });
-  if (!normalizedUser) {
+  if (!normalizedUser?.username || !normalizedSchool.school_code ||
+      normalizedUser.school_code !== normalizedSchool.school_code ||
+      (data.session?.role && data.session.role !== normalizedUser.role) ||
+      (data.session?.schoolCode && data.session.schoolCode !== normalizedSchool.school_code)) {
     throw new ApiError('Your session is invalid. Please sign in again.', {
       status: 401,
       code: 'invalid_session',

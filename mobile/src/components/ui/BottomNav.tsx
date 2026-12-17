@@ -10,7 +10,7 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts } from '../../theme/tokens';
 import { setNextNavIntent } from '../../motion/navigationIntent';
-import { EASE_CSS, useV11PressScale } from '../../motion/v11Motion';
+import { EASE_CSS, useV11PressScale, V11_DURATIONS } from '../../motion/v11Motion';
 import { useCopilotStore } from '../../stores/copilotStore';
 import { CopilotNavEmblem } from './CopilotEmblem';
 import { Icon } from './Icon';
@@ -44,14 +44,14 @@ const NavTabButton: React.FC<{
     }
     popProgress.value = 0;
     popProgress.value = withTiming(1, {
-      duration: 190,
+      duration: V11_DURATIONS.navIconPop,
       easing: EASE_CSS,
     });
   }, [focused, reduceMotion, popProgress]);
 
   const iconPopStyle = useAnimatedStyle(() => ({
-    opacity: 0.76 + 0.24 * popProgress.value,
-    transform: [{ scale: 0.92 + 0.08 * popProgress.value }],
+    opacity: 0.2 + 0.8 * popProgress.value,
+    transform: [{ scale: 0.84 + 0.16 * popProgress.value }],
   }));
 
   return (
@@ -63,6 +63,8 @@ const NavTabButton: React.FC<{
         onPressOut={onPressOut}
         accessibilityRole="tab"
         accessibilityState={{ selected, busy: copilotBusy }}
+        aria-selected={selected}
+        aria-busy={copilotBusy}
         accessibilityLabel={item.label}
         style={styles.tabItem}
       >
@@ -119,16 +121,11 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
 
   const visibleItems = items.filter((item) => state.routes.some((r) => r.name === item.name));
   const activeRouteName = state.routes[state.index]?.name;
-  const [pendingRouteName, setPendingRouteName] = useState<string | null>(null);
-
-  useEffect(() => {
-    setPendingRouteName(null);
-  }, [activeRouteName]);
-
-  const visualRouteName = pendingRouteName ?? activeRouteName;
+  // Drive the marker and the accessibility selection from the same committed
+  // route. A cancelled/redirected navigation must not leave a ghost selection.
   const activePos = Math.max(
     0,
-    visibleItems.findIndex((item) => item.name === visualRouteName)
+    visibleItems.findIndex((item) => item.name === activeRouteName)
   );
   const isCopilotActive = visibleItems[activePos]?.isCopilot === true;
 
@@ -149,7 +146,7 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
       return;
     }
     indicatorX.value = withTiming(targetLeft, {
-      duration: 235,
+      duration: V11_DURATIONS.navIndicator,
       easing: EASE_CSS,
     });
     indicatorOpacity.value = withTiming(isCopilotActive ? 0 : 1, {
@@ -197,7 +194,7 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
       {visibleItems.map((item, itemIndex) => {
         const route = state.routes.find((r) => r.name === item.name);
         if (!route) return null;
-        const focused = route.name === visualRouteName;
+        const focused = route.name === activeRouteName;
 
         const onPress = () => {
           const event = navigation.emit({
@@ -213,7 +210,6 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
           if (route.name !== activeRouteName) {
             const dir: -1 | 0 | 1 =
               itemIndex > activePos ? 1 : itemIndex < activePos ? -1 : 0;
-            setPendingRouteName(route.name);
             setNextNavIntent('tab', dir);
             navigation.navigate(route.name);
           }

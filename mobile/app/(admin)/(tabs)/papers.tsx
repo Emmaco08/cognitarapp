@@ -1,3 +1,4 @@
+import { AdminRetry } from '../../../src/components/admin/AdminRetry';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -62,7 +63,7 @@ export default function AdminPapersScreen() {
   } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isPaused, isFetching, refetch } = useQuery({
     queryKey: ['admin-exams'],
     queryFn: () => fetchExams(),
   });
@@ -139,12 +140,12 @@ export default function AdminPapersScreen() {
   return (
     <ScreenFrame
       hasBottomNav={!selectMode}
-      refreshing={isFetching}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
       header={
         <PageHead
           title="Papers"
-          description={`${allExams.length} exam${allExams.length === 1 ? '' : 's'} · ${liveCount} live`}
+          description={isError || isPaused ? 'Papers unavailable' : !data ? 'Loading papers...' : `${allExams.length} exam${allExams.length === 1 ? '' : 's'} · ${liveCount} live`}
           right={
             <View style={styles.headRight}>
               <LinkButton
@@ -170,7 +171,7 @@ export default function AdminPapersScreen() {
           <PrimaryButton
             title={`Manage selected (${selectedIds.length})`}
             icon="sliders"
-            disabled={selectedIds.length === 0}
+            disabled={isError || isPaused || selectedIds.length === 0}
             loading={bulkBusy}
             onPress={() => setBulkSheetOpen(true)}
           />
@@ -262,6 +263,8 @@ export default function AdminPapersScreen() {
 
       {isLoading && !data ? (
         <GlassPapersSkeleton />
+      ) : isError || isPaused || !data ? (
+        <AdminRetry title="Papers unavailable" retry={refetch} busy={isFetching} />
       ) : exams.length === 0 ? (
         <View style={[styles.zeroBlock, { backgroundColor: colors.wash }]}>
           <Icon name="doc" size={25} color={colors.ink} />

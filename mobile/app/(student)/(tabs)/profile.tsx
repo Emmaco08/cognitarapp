@@ -54,7 +54,7 @@ export default function StudentProfileScreen() {
     transform: [{ translateX: thumbX.value }],
   }));
 
-  const { data } = useQuery({
+  const { data, error } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
   });
@@ -164,7 +164,7 @@ export default function StudentProfileScreen() {
             right={
               <Tag
                 paperBg
-                label={avg !== null && avg !== undefined ? `${Math.round(avg)}%` : 'Pending'}
+                label={error ? 'Retry' : avg != null ? `${Math.round(avg)}%` : data ? 'Pending' : '…'}
               />
             }
             borderTop
@@ -215,7 +215,6 @@ export default function StudentProfileScreen() {
             paperIcon
             icon="wifi"
             title="Connection & updates"
-            right={<Tag paperBg label="Update" />}
             onPress={() => pushTo('/(student)/system')}
           />
         </MiniGroup>

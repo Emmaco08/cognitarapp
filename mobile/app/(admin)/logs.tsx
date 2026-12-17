@@ -1,3 +1,4 @@
+import { AdminRetry } from '../../src/components/admin/AdminRetry';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
@@ -27,7 +28,7 @@ export default function AdminAuditLogsScreen() {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('All');
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isPaused, isFetching, refetch } = useQuery({
     queryKey: ['admin-audit-logs'],
     queryFn: () => fetchLogs('audit'),
   });
@@ -71,7 +72,7 @@ export default function AdminAuditLogsScreen() {
         icon="search"
         value={search}
         onChangeText={setSearch}
-        placeholder="Search actions, actors, or details"
+        placeholder="Search activity"
         containerStyle={{ marginTop: 4 }}
       />
 
@@ -95,6 +96,8 @@ export default function AdminAuditLogsScreen() {
 
       {isLoading && !data ? (
         <GlassPeopleSkeleton />
+      ) : isError || isPaused || !data ? (
+        <AdminRetry title="Audit log unavailable" retry={refetch} busy={isFetching} />
       ) : filtered.length === 0 ? (
         <Note text={logs.length === 0 ? 'No audit events recorded yet.' : 'No audit events match your filter.'} />
       ) : (

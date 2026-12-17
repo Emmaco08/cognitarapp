@@ -1,3 +1,4 @@
+import { AdminRetry } from '../../src/components/admin/AdminRetry';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -39,7 +40,7 @@ export default function AdminPendingApprovalsScreen() {
   const [bulkConfirm, setBulkConfirm] = useState<'approve' | 'reject' | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isPaused, isFetching, refetch } = useQuery({
     queryKey: ['admin-roster'],
     queryFn: () => fetchRoster(),
   });
@@ -103,7 +104,7 @@ export default function AdminPendingApprovalsScreen() {
         <TopBar
           title="Pending approvals"
           right={
-            pending.length > 0 ? (
+            !isError && !isPaused && pending.length > 0 ? (
               <LinkButton
                 title={allSelected ? 'Clear' : 'Select all'}
                 onPress={() => setSelectedIds(allSelected ? [] : pending.map((p) => p.id))}
@@ -112,10 +113,10 @@ export default function AdminPendingApprovalsScreen() {
           }
         />
       }
-      refreshing={isFetching}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
       footer={
-        selectedIds.length > 0 ? (
+        !isError && !isPaused && selectedIds.length > 0 ? (
           <View style={styles.footRow}>
             <SecondaryButton
               title={`Decline (${selectedIds.length})`}
@@ -142,6 +143,8 @@ export default function AdminPendingApprovalsScreen() {
 
       {isLoading && !data ? (
         <GlassPeopleSkeleton />
+      ) : isError || isPaused || !data ? (
+        <AdminRetry title="Pending approvals unavailable" retry={refetch} busy={isFetching} />
       ) : pending.length === 0 ? (
         <Note title="All caught up" text="No pending student registrations at this time." />
       ) : (

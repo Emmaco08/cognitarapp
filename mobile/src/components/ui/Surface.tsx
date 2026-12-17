@@ -17,6 +17,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
+import { useSafeIsFocused } from '../../motion/useSafeIsFocused';
 import { fonts } from '../../theme/tokens';
 import { useTourStore } from '../../stores/tourStore';
 import {
@@ -189,8 +190,9 @@ export const StatusBadge: React.FC<{
   const ring = onDark ? 'rgba(255,255,255,0.16)' : colors.shade;
   const dotOp = useSharedValue(1);
 
+  const isFocused = useSafeIsFocused();
   useEffect(() => {
-    if (!pulse || reduceMotion || !isAppActive) {
+    if (!pulse || reduceMotion || !isAppActive || !isFocused) {
       dotOp.value = 1;
       return;
     }
@@ -202,7 +204,7 @@ export const StatusBadge: React.FC<{
       -1,
       false
     );
-  }, [pulse, reduceMotion, isAppActive, dotOp]);
+  }, [pulse, reduceMotion, isAppActive, isFocused, dotOp]);
 
   const dotAnim = useAnimatedStyle(() => ({ opacity: dotOp.value }));
 
@@ -229,8 +231,9 @@ export const PaperStatePill: React.FC<{
   const { colors, reduceMotion, isAppActive } = useTheme();
   const dotOp = useSharedValue(1);
 
+  const isFocused = useSafeIsFocused();
   useEffect(() => {
-    if (!live || reduceMotion || !isAppActive) {
+    if (!live || reduceMotion || !isAppActive || !isFocused) {
       dotOp.value = 1;
       return;
     }
@@ -242,7 +245,7 @@ export const PaperStatePill: React.FC<{
       -1,
       false
     );
-  }, [live, reduceMotion, isAppActive, dotOp]);
+  }, [live, reduceMotion, isAppActive, isFocused, dotOp]);
 
   const dotAnim = useAnimatedStyle(() => ({ opacity: dotOp.value }));
   const text = label ?? (live ? 'Live' : ended ? 'Stopped' : 'Draft');
@@ -347,8 +350,9 @@ export const AdminStatePill: React.FC<{
   const { colors, reduceMotion, isAppActive } = useTheme();
   const ping = useSharedValue(0);
 
+  const isFocused = useSafeIsFocused();
   useEffect(() => {
-    if (!active || reduceMotion || !isAppActive) {
+    if (!active || reduceMotion || !isAppActive || !isFocused) {
       ping.value = 0;
       return;
     }
@@ -362,7 +366,7 @@ export const AdminStatePill: React.FC<{
       -1,
       false
     );
-  }, [active, reduceMotion, isAppActive, ping]);
+  }, [active, reduceMotion, isAppActive, isFocused, ping]);
 
   const haloAnim = useAnimatedStyle(() => ({
     opacity: ping.value > 0 && ping.value < 1 ? 0.47 * (1 - ping.value) : 0,
@@ -821,6 +825,7 @@ export const SegmentedTabs: React.FC<{
             onPress={() => onChange(idx)}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
+            aria-selected={active}
             style={styles.tabBtn}
           >
             <Text

@@ -1,3 +1,5 @@
+import { AdminRetry } from '../../src/components/admin/AdminRetry';
+import { isGradedAttempt, paperOption, teacherOption } from '../../src/components/admin/entrance';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -60,11 +62,12 @@ export default function AdminCommonEntranceScreen() {
   const [cePassScore, setCePassScore] = useState('50');
   const [ceAntiCheat, setCeAntiCheat] = useState('medium');
 
+  const [submitAttempt, setSubmitAttempt] = useState<string | null>(null);
   const [ceLiveOpen, setCeLiveOpen] = useState(false);
   const [ceAnalyticsOpen, setCeAnalyticsOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isPaused, isFetching, refetch } = useQuery({
     queryKey: ['admin-ce'],
     queryFn: () => fetchCommonEntrance(),
   });
@@ -82,7 +85,7 @@ export default function AdminCommonEntranceScreen() {
   );
 
   const gradedApplicants = useMemo(
-    () => applicants.filter((a) => a.percentage != null),
+    () => applicants.filter(isGradedAttempt),
     [applicants]
   );
   const avgScore = useMemo(() => {
@@ -112,8 +115,9 @@ export default function AdminCommonEntranceScreen() {
     }
     setSaving(true);
     try {
-      await mutateCommonEntrance({
+      const created = await mutateCommonEntrance({
         action: 'create_exam',
+        active: false,
         title: title.trim(),
         target_class: targetClass || classes[0] || 'JSS 1',
         duration_minutes: Math.max(10, Number(duration) || 60),
@@ -123,8 +127,13 @@ export default function AdminCommonEntranceScreen() {
       setTitle('');
       setCreateOpen(false);
       await queryClient.invalidateQueries({ queryKey: ['admin-ce'] });
-      showToast('Common Entrance exam created');
-      refetch();
+      showToast('Draft created. Add questions before starting.');
+      if (Number(created?.exam_local_id) > 0) {
+        pushRoute({
+          pathname: '/(admin)/entry-desk',
+          params: { examId: String(created.exam_local_id) },
+        });
+      }
     } catch (err: any) {
       showToast(err?.message || 'Unable to create Common Entrance exam.');
     } finally {
@@ -133,12 +142,16 @@ export default function AdminCommonEntranceScreen() {
   };
 
   const handleGrantTeacher = async () => {
-    const tObj = teachers.find((t) => t.full_name === delegateTeacher) ?? teachers[0];
+    const tObj = teachers.find((t) => teacherOption(t) === delegateTeacher);
     if (!tObj) {
       showToast('Select a teacher.');
       return;
     }
-    const exObj = exams.find((e) => e.title === delegateExam);
+    const exObj = exams.find((e) => paperOption(e) === delegateExam);
+    if (!exObj && delegateExam !== 'All entrance exams') {
+      showToast('Choose an available paper before granting access.');
+      return;
+    }
     setSaving(true);
     try {
       await mutateCommonEntrance({
@@ -218,8 +231,9 @@ export default function AdminCommonEntranceScreen() {
         attempt_id: attemptId,
         ...(action === 'add_time' ? { minutes: 5 } : {}),
       });
+      setSubmitAttempt(null);
       showToast(res?.message || 'Updated sitting');
-      refetch();
+      await refetch();
     } catch (err: any) {
       showToast(err?.message || 'Action failed.');
     } finally {
@@ -236,23 +250,27 @@ export default function AdminCommonEntranceScreen() {
   return (
     <ScreenFrame
       header={<TopBar title="Common Entrance" />}
-      refreshing={isFetching}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
       footer={
-        <TourTarget id="admin.entrance.new" style={{ flex: 1 }}>
-          <PrimaryButton
-            title="New entrance exam"
-            icon="plus"
-            onPress={() => {
-              setTargetClass(classes[0] || 'JSS 1');
-              setCreateOpen(true);
-            }}
-          />
-        </TourTarget>
+        data && !isError && !isPaused ? (
+          <TourTarget id="admin.entrance.new" style={{ flex: 1 }}>
+            <PrimaryButton
+              title="New entrance exam"
+              icon="plus"
+              onPress={() => {
+                setTargetClass(classes[0] || 'JSS 1');
+                setCreateOpen(true);
+              }}
+            />
+          </TourTarget>
+        ) : undefined
       }
     >
       {isLoading && !data ? (
         <GlassDetailSkeleton />
+      ) : isError || isPaused || !data ? (
+        <AdminRetry title="Common Entrance unavailable" retry={refetch} busy={isFetching} />
       ) : (
         <>
           <StaggerItem family="admin" index={0}>
@@ -301,7 +319,7 @@ export default function AdminCommonEntranceScreen() {
                   >
                     <Icon name={item.icon} size={21} color={colors.ink} />
                   </View>
-                  <Text style={[styles.shortcutLabel, { color: colors.ink }]} numberOfLines={1}>
+                  <Text style={[styles.shortcutLabel, { color: colors.ink }]} numberOfLines={2}>
                     {item.label}
                   </Text>
                 </Pressable>
@@ -369,7 +387,9 @@ export default function AdminCommonEntranceScreen() {
                 compact
                 borderTop
                 onPress={() => {
-                  setDelegateTeacher(teachers[0]?.full_name || '');
+                  setDelegateTeacher(teachers[0] ? teacherOption(teachers[0]) : '');
+                  setDelegateExam(exams[0] ? paperOption(exams[0]) : 'All entrance exams');
+                  setDelegateLevel('questions_only');
                   setDelegateOpen(true);
                 }}
               />
@@ -429,7 +449,7 @@ export default function AdminCommonEntranceScreen() {
         />
         <Gap size={14} />
         <PrimaryButton
-          title={saving ? 'Creating...' : 'Create entrance exam'}
+          title={saving ? 'Creating...' : 'Create draft'}
           icon="plus"
           loading={saving}
           onPress={handleCreate}
@@ -448,14 +468,14 @@ export default function AdminCommonEntranceScreen() {
           <>
             <SelectField
               label="Teacher"
-              value={delegateTeacher || teachers[0].full_name}
-              options={teachers.map((t) => t.full_name)}
+              value={delegateTeacher}
+              options={teachers.map(teacherOption)}
               onChange={setDelegateTeacher}
             />
             <SelectField
               label="Scope"
               value={delegateExam}
-              options={['All entrance exams', ...exams.map((e) => e.title)]}
+              options={['All entrance exams', ...exams.map(paperOption)]}
               onChange={setDelegateExam}
             />
             <SelectField
@@ -537,7 +557,10 @@ export default function AdminCommonEntranceScreen() {
         visible={ceLiveOpen}
         title={`CE live sittings (${liveAttempts.length})`}
         medallionIcon="activity"
-        onClose={() => setCeLiveOpen(false)}
+        onClose={() => {
+          setSubmitAttempt(null);
+          setCeLiveOpen(false);
+        }}
       >
         {liveAttempts.length === 0 ? (
           <Note title="No active sittings" text="Candidates currently writing Common Entrance exams appear here for live pause, +5 min, or force submit." />
@@ -563,22 +586,34 @@ export default function AdminCommonEntranceScreen() {
                 <SecondaryButton
                   title={a.is_paused ? 'Resume' : 'Pause'}
                   compact
+                  disabled={saving}
                   onPress={() => runCeLiveAction(String(a.id), a.is_paused ? 'resume_attempt' : 'pause_attempt')}
                   style={{ flex: 1 }}
                 />
                 <SecondaryButton
-                  title="+5 min"
+                  title={isCompactWidth ? '+5m' : '+5 min'}
+                  accessibilityLabel="Add five minutes"
                   compact
+                  disabled={saving}
                   onPress={() => runCeLiveAction(String(a.id), 'add_time')}
                   style={{ flex: 0.75 }}
                 />
                 <SecondaryButton
                   title="Submit"
                   compact
-                  onPress={() => runCeLiveAction(String(a.id), 'force_submit')}
+                  disabled={saving}
+                  onPress={() => setSubmitAttempt(String(a.id))}
                   style={{ flex: 0.85 }}
                 />
               </View>
+              {submitAttempt === String(a.id) ? (
+                <>
+                  <Note plain text={`Submit ${a.full_name}'s exam now? This ends their sitting.`} />
+                  <PrimaryButton title="End and submit" icon="check" loading={saving} onPress={() => runCeLiveAction(String(a.id), 'force_submit')} />
+                  <Gap size={8} />
+                  <SecondaryButton title="Cancel" disabled={saving} onPress={() => setSubmitAttempt(null)} />
+                </>
+              ) : null}
             </View>
           ))
         )}

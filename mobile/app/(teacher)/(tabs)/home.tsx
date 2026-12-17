@@ -112,8 +112,9 @@ export default function TeacherHomeScreen() {
     router.push(path as any);
   };
 
-  const recentExams = exams.slice().reverse().slice(0, 3);
+  const recentExams = exams.slice(0, 3);
   const initialLoading = examsQ.isLoading && !examsQ.data;
+  const failedStats = examsQ.isError || studentsQ.isError || resultsQ.isError || liveQ.isError;
 
   return (
     <ScreenFrame
@@ -147,13 +148,13 @@ export default function TeacherHomeScreen() {
               isCompactWidth ? styles.teachHeroCompact : null,
             ]}
           >
-            <View style={styles.folioWrap} pointerEvents="none">
-              <TeacherFolio width={isCompactWidth ? 88 : 102} paused={!isFocused} />
+            <View style={[styles.folioWrap, isCompactWidth && styles.folioCompact]} pointerEvents="none">
+              <TeacherFolio width={isCompactWidth ? 65 : 88} paused={!isFocused} />
             </View>
             <View style={styles.heroBody}>
-              <Text style={styles.heroMicro}>{term.toUpperCase()}</Text>
-              <Text style={styles.heroTitle}>
-                Set an <Text style={styles.accent}>exam.</Text>
+              <Text numberOfLines={2} style={styles.heroMicro}>{term.toUpperCase()}</Text>
+              <Text style={[styles.heroTitle, isCompactWidth && styles.heroTitleCompact]}>
+                Set an <Text style={[styles.accent, isCompactWidth && styles.accentCompact]}>exam.</Text>
               </Text>
               <PrimaryButton
                 variant="inverted"
@@ -171,6 +172,11 @@ export default function TeacherHomeScreen() {
 
       <TourInviteCard role="teacher" originRoute="/(teacher)/(tabs)/home" />
 
+      {failedStats ? (
+        <Note text="Some school data couldn't refresh. Figures may be out of date.">
+          <SecondaryButton title="Try again" onPress={refreshAll} />
+        </Note>
+      ) : null}
       {initialLoading ? (
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 12, marginBottom: 4 }}>
           {['Live exams', 'Students', 'Results'].map((lbl) => (
@@ -196,7 +202,7 @@ export default function TeacherHomeScreen() {
         <StatRow
           items={[
             {
-              value: activeCount,
+              value: examsQ.data ? activeCount : '-',
               label: 'Live exams',
               onPress: () => {
                 setNextNavIntent('tab');
@@ -204,7 +210,7 @@ export default function TeacherHomeScreen() {
               },
             },
             {
-              value: studentCount,
+              value: studentsQ.data ? studentCount : '-',
               label: 'Students',
               onPress: () => {
                 setNextNavIntent('tab');
@@ -212,7 +218,7 @@ export default function TeacherHomeScreen() {
               },
             },
             {
-              value: resultsCount,
+              value: resultsQ.data ? resultsCount : '-',
               label: 'Results',
               onPress: () => {
                 setNextNavIntent('push');
@@ -255,7 +261,7 @@ export default function TeacherHomeScreen() {
               <GlassBox width={116} height={13} radius={5} style={{ marginTop: 4 }} />
             ) : (
               <Text style={[styles.monitorSub, { color: colors.muted }]}>
-                {allPaused
+                {!liveQ.data ? 'Session count unavailable' : allPaused
                   ? 'All sessions paused'
                   : `${liveSessions.length} active session${liveSessions.length === 1 ? '' : 's'}`}
               </Text>
@@ -275,6 +281,8 @@ export default function TeacherHomeScreen() {
       />
       {initialLoading ? (
         <GlassListSkeleton rows={3} showAvatar={false} />
+      ) : examsQ.isError && !examsQ.data ? (
+        <Note text="Recent papers couldn't load." />
       ) : recentExams.length === 0 ? (
         <Note text="Create a blank paper, import questions, or build a JAMB mock to get started." />
       ) : (
@@ -413,8 +421,12 @@ const styles = StyleSheet.create({
   },
   folioWrap: {
     position: 'absolute',
-    right: 18,
-    top: 24,
+    right: 24,
+    top: 29,
+  },
+  folioCompact: {
+    right: 19,
+    top: 43,
   },
   heroBody: {
     maxWidth: '64%',
@@ -433,6 +445,13 @@ const styles = StyleSheet.create({
     lineHeight: 34,
     letterSpacing: -1.5,
     marginTop: 9,
+  },
+  heroTitleCompact: {
+    fontSize: 26,
+    letterSpacing: -1.1,
+  },
+  accentCompact: {
+    fontSize: 29,
   },
   accent: {
     fontFamily: fonts.serif,

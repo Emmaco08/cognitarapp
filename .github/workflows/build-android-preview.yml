@@ -1,0 +1,173 @@
+name: Build and release CogniTara Android preview
+
+on:
+  push:
+    branches:
+      - dot/mobile-ultra-review-20261217
+    paths:
+      - '.github/workflows/build-android-preview.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cognitara-android-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-preview:
+    name: Test and build installable Android preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      APP_VARIANT: preview
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies and verify source
+        run: |
+          npm ci --no-audit --no-fund
+          npx --no-install tsc --noEmit
+          npm test -- --runInBand
+
+      - name: Generate Android project
+        run: npx --no-install expo prebuild --platform android --no-install
+
+      - name: Prepare Android build tools
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK not configured}}"
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          # sdkmanager exits after reading enough responses, making yes terminate via SIGPIPE.
+          (set +o pipefail; yes | "$sdkmanager" --licenses >/dev/null)
+          "$sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;26.1.10909125"
+
+      - name: Assemble Android preview
+        run: |
+          # Keep the existing Android workflow's Maven Central mirror for GitHub-hosted runners.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'GRADLE'
+          def mirror = { repos ->
+            repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).all { repo ->
+              if (repo.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+              }
+            }
+          }
+          beforeSettings { settings ->
+            mirror(settings.pluginManagement.repositories)
+            mirror(settings.dependencyResolutionManagement.repositories)
+          }
+          beforeProject { p ->
+            mirror(p.buildscript.repositories)
+            mirror(p.repositories)
+          }
+          GRADLE
+          # Expo's generated release build bundles JavaScript and uses its test signing key.
+          chmod +x android/gradlew
+          ./android/gradlew -p android assembleRelease \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
+            --no-daemon --max-workers=2 \
+            -x lintVitalRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease
+
+      - name: Verify installable APK and write checksum
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK not configured}}"
+          tools="$sdk/build-tools/35.0.0"
+          mkdir -p preview-dist
+          apk="CogniTara-Preview-${GITHUB_SHA:0:12}-android.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "preview-dist/$apk"
+          "$tools/apksigner" verify "preview-dist/$apk"
+          badging="$("$tools/aapt2" dump badging "preview-dist/$apk")"
+          grep -q "^package: name='net.cognitara.mobile.preview' " <<<"$badging"
+          grep -q "^application-label:'CogniTara Preview'" <<<"$badging"
+          unzip -l "preview-dist/$apk" | awk '
+            $4 == "assets/index.android.bundle" { bundle = 1 }
+            $4 == "lib/arm64-v8a/libhermes.so" { arm64 = 1 }
+            $4 == "lib/armeabi-v7a/libhermes.so" { armv7 = 1 }
+            END { exit !(bundle && arm64 && armv7) }
+          '
+          (cd preview-dist && sha256sum "$apk" > SHA256SUMS.txt)
+
+      - name: Upload signed preview and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: CogniTara-Android-Preview-${{ github.sha }}
+          path: mobile/preview-dist/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  publish-preview:
+    name: Attach APK to its own Android prerelease
+    needs: build-preview
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/mobile-ultra-review-20261217'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: CogniTara-Android-Preview-${{ github.sha }}
+          path: preview-dist
+
+      - name: Publish new prerelease without replacing any existing release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="mobile-preview-${GITHUB_SHA}"
+          apk="CogniTara-Preview-${GITHUB_SHA:0:12}-android.apk"
+          (cd preview-dist && sha256sum --check SHA256SUMS.txt)
+
+          # A failed or repeated run must not replace assets or attach them to a different commit.
+          refs="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag")"
+          tagged_sha="$(jq -r --arg ref "refs/tags/$tag" '.[] | select(.ref == $ref) | .object.sha' <<<"$refs")"
+          if [[ -n "$tagged_sha" && "$tagged_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Preview tag points to a different revision; no release was changed."
+            exit 1
+          fi
+          if existing="$(gh release view "$tag" --repo "$GH_REPO" --json isPrerelease,isDraft,assets,url 2>/dev/null)"; then
+            jq -e --arg apk "$apk" '
+              .isPrerelease and (.isDraft | not)
+              and any(.assets[]; .name == $apk)
+              and any(.assets[]; .name == "SHA256SUMS.txt")
+            ' <<<"$existing" >/dev/null
+            test "$tagged_sha" = "$GITHUB_SHA"
+            jq -r '.url' <<<"$existing"
+            exit 0
+          fi
+
+          cat > "$RUNNER_TEMP/cognitara-preview-notes.md" <<EOF
+          Android preview for source commit \`$GITHUB_SHA\`.
+
+          Download **$apk** to install alongside the existing app as **CogniTara Preview** (Android 7.0+; ARM64 and ARMv7). This uses a test signing key, not a Play Store release. Verify the APK against **SHA256SUMS.txt**.
+
+          The APK uses the standard school portal. Use a test school to try changes without modifying real school records. Direct school LAN support is not included.
+          EOF
+          gh release create "$tag" "preview-dist/$apk" preview-dist/SHA256SUMS.txt \
+            --repo "$GH_REPO" --target "$GITHUB_SHA" \
+            --title "CogniTara Android Preview (${GITHUB_SHA:0:12})" \
+            --prerelease --latest=false --notes-file "$RUNNER_TEMP/cognitara-preview-notes.md"

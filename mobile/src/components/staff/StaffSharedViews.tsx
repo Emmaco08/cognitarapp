@@ -37,6 +37,7 @@ import {
   updateRosterMember,
 } from '../../api';
 import { useAuthStore } from '../../stores/authStore';
+import { jambBreakdown } from './jambBreakdown';
 import { useUiStore } from '../../stores/uiStore';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
@@ -741,6 +742,7 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
     }
   };
 
+  const jamb = jambBreakdown(scriptModal?.jamb_result);
   const displayedScriptItems = useMemo(() => {
     const items = scriptModal?.items ?? [];
     if (scriptFilter === 'wrong') return items.filter((it) => !it.is_correct);
@@ -936,17 +938,17 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
                 },
               ]}
             />
-            {scriptModal.jamb_result && Array.isArray(scriptModal.jamb_result.subjects) ? (
+            {jamb ? (
               <Panel style={{ marginVertical: 10 }}>
                 <Text style={[styles.previewLabel, { color: colors.muted }]}>
-                  JAMB BREAKDOWN · {scriptModal.jamb_result.total_score ?? 0}/{scriptModal.jamb_result.max_score ?? 400}
+                  JAMB BREAKDOWN · {`${jamb.score}/${jamb.max}`}
                 </Text>
-                {scriptModal.jamb_result.subjects.map((sub: any, idx: number) => (
+                {jamb.subjects.map((sub, idx) => (
                   <Cell
-                    key={String(sub.subject || idx)}
-                    title={String(sub.subject || 'Subject')}
-                    subtitle={`${sub.raw_correct ?? 0}/${sub.raw_total ?? 0} correct`}
-                    right={<Tag label={`${sub.scaled_score ?? 0}/100`} filled />}
+                    key={`${sub.name}:${idx}`}
+                    title={sub.name}
+                    subtitle={`${sub.correct}/${sub.count} correct`}
+                    right={<Tag label={`${sub.score}/100`} filled />}
                     compact
                     borderTop={idx > 0}
                   />

@@ -78,47 +78,70 @@ export function normalizeStudentExam(raw: any): ExamItem {
   };
 }
 
+function resultNumber(value: unknown): number | null {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function isResultReleased(raw: any): boolean {
+  // A conflicting release flag must not reveal a withheld result.
+  return (raw?.results_released ?? raw?.released) === true &&
+    (raw?.released == null || raw.released === true);
+}
+
+function resultSubject(row: any) {
+  const score = resultNumber(row?.correct_count ?? row?.raw_correct ?? row?.score ?? row?.correct);
+  const total = resultNumber(row?.total_questions ?? row?.raw_total ?? row?.total ?? row?.questions);
+  const scaled = resultNumber(row?.jamb_score ?? row?.scaled_score ?? row?.jamb_scaled);
+  return {
+    subject: String(row?.subject ?? row?.subject_name ?? row?.name ?? ''),
+    score: score ?? 0,
+    total: total ?? 0,
+    jamb_scaled: scaled ?? undefined,
+    percentage: resultNumber(row?.percentage) ??
+      (score != null && total != null && total > 0 ? Math.round((score / total) * 1000) / 10 : undefined),
+  };
+}
+
 export function normalizeStudentResultSummary(raw: any): StudentResultSummary {
-  const released = Boolean(raw?.released ?? raw?.results_released);
-  const examBody = String(raw?.exam_body || '').trim().toLowerCase();
-  const isJamb = Boolean(raw?.is_jamb || examBody);
-  const jambResult = raw?.jamb_result ?? raw?.std_result_json ?? null;
+  const released = isResultReleased(raw);
+  const jambResult = raw?.jamb_result ?? raw?.std_result_json;
+  const examBody = String(raw?.exam_body || jambResult?.exam_body || '').trim().toLowerCase();
+  const isJamb = Boolean(raw?.is_jamb || examBody || jambResult?.subjects ||
+    jambResult?.jamb_aggregate != null || jambResult?.total_score != null || jambResult?.utme_score != null);
+  const subject = examBody && examBody !== 'jamb' ? examBody.toUpperCase() : 'JAMB UTME';
   const rawSubjects = Array.isArray(jambResult?.subjects) ? jambResult.subjects : raw?.subject_breakdown;
+  // The dashboard has only score/total. The result slip also carries the
+  // engine's scaled aggregate and raw counts. Never mix these two scales.
+  const aggregate = released && isJamb ? resultNumber(
+    jambResult?.jamb_aggregate ?? jambResult?.total_score ?? jambResult?.utme_score ??
+      raw?.jamb_score ?? raw?.score
+  ) : null;
+  const maximum = resultNumber(jambResult?.jamb_max_score ?? jambResult?.max_score);
 
   return {
     attempt_id: String(raw?.attempt_id ?? raw?.id ?? ''),
     exam_id: Number(raw?.exam_local_id ?? raw?.exam_id ?? 0),
     exam_title: String(raw?.exam_title ?? raw?.exam_name ?? `Exam #${raw?.exam_local_id ?? raw?.exam_id ?? ''}`),
-    subject: String(raw?.subject ?? (isJamb ? 'JAMB UTME' : raw?.exam_name ?? 'Exam')),
-    score: released && raw?.score != null ? Number(raw.score) : null,
-    total_questions: Number(raw?.total_questions ?? raw?.total ?? 0),
-    percentage: released && raw?.percentage != null ? Number(raw.percentage) : null,
+    subject: String(raw?.subject ?? (isJamb ? subject : raw?.exam_name ?? 'Exam')),
+    score: released ? aggregate ?? resultNumber(raw?.score) : null,
+    total_questions: maximum ?? resultNumber(raw?.total_questions ?? raw?.total) ?? 0,
+    percentage: released ? resultNumber(raw?.percentage ?? jambResult?.percentage) : null,
     grade: released ? (raw?.grade ?? raw?.grade_label ?? null) : null,
-    remark: released ? (raw?.remark ?? raw?.grade_remark ?? null) : null,
+    remark: released ? (raw?.remark ?? raw?.grade_remark ?? jambResult?.remark ?? null) : null,
     released,
-    allow_review: released && !isJamb && Boolean(raw?.allow_review),
+    allow_review: released && !isJamb && raw?.allow_review === true,
     submitted_at: raw?.submitted_at ?? raw?.completed_at ?? undefined,
     is_jamb: isJamb,
-    jamb_score:
-      released && jambResult?.utme_score != null
-        ? Number(jambResult.utme_score)
-        : released && raw?.jamb_score != null
-        ? Number(raw.jamb_score)
-        : null,
-    subject_breakdown: released && Array.isArray(rawSubjects)
-      ? rawSubjects.map((sb: any) => ({
-          subject: String(sb?.subject ?? sb?.subject_name ?? sb?.name ?? ''),
-          score: Number(sb?.score ?? sb?.correct ?? 0),
-          total: Number(sb?.total ?? sb?.questions ?? 0),
-          jamb_scaled: sb?.jamb_scaled != null ? Number(sb.jamb_scaled) : sb?.scaled_score != null ? Number(sb.scaled_score) : undefined,
-        }))
-      : undefined,
+    jamb_score: aggregate,
+    subject_breakdown: released && Array.isArray(rawSubjects) ? rawSubjects.map(resultSubject) : undefined,
   };
 }
 
 export function normalizeSubmitReceipt(raw: any, fallbackAttemptId = ''): SubmitAttemptResponse {
   const r = raw?.result ?? raw ?? {};
-  const released = Boolean(r.released ?? r.results_released);
+  const released = isResultReleased(r);
   return {
     ok: Boolean(raw?.ok ?? true),
     attempt_id: String(r.attempt_id ?? r.id ?? fallbackAttemptId),
@@ -504,56 +527,34 @@ export async function fetchStudentResult(attemptId: string): Promise<StudentResu
   const raw = await apiRequest<any>(`/api/v1/portal/student/results/${attemptId}`, {
     method: 'GET',
   });
-  const r = raw?.result ?? raw ?? {};
-  const released = Boolean(r.released ?? r.results_released);
-  const examBody = String(r.exam_body || '').trim().toLowerCase();
-  const isJamb = Boolean(r.is_jamb || examBody);
-  const jambResult = r.jamb_result ?? r.std_result_json ?? null;
-  const rawBreakdown = Array.isArray(jambResult?.subjects)
-    ? jambResult.subjects
-    : Array.isArray(r.subject_breakdown)
-    ? r.subject_breakdown
-    : [];
+  const r = raw?.result ?? raw;
+  if (raw?.ok === false || (r?.attempt_id ?? r?.id) !== attemptId) {
+    throw new Error('The portal did not confirm this result. Please refresh.');
+  }
+  const summary = normalizeStudentResultSummary(r);
+  const allowReview = summary.allow_review === true;
+  const result = r.jamb_result ?? r.std_result_json;
+  const breakdown = summary.subject_breakdown ?? [];
 
   return {
-    attempt_id: String(r.attempt_id ?? r.id ?? attemptId),
-    exam_id: Number(r.exam_local_id ?? r.exam_id ?? 0),
-    exam_title: String(r.exam_title ?? r.exam_name ?? 'Exam result'),
-    subject: String(r.subject ?? (isJamb ? 'JAMB UTME' : r.exam_name ?? 'Submitted paper')),
-    submitted_at: r.submitted_at ?? r.completed_at ?? undefined,
-    released,
-    // JAMB answers/corrections are strictly restricted to teachers
-    allow_review: released && !isJamb && Boolean(r.allow_review),
-    score: released && r.score != null ? Number(r.score) : null,
-    total_questions: Number(r.total_questions ?? r.total ?? 0),
-    percentage: released && r.percentage != null ? Number(r.percentage) : null,
-    grade: released ? (r.grade ?? r.grade_label ?? null) : null,
-    remark: released ? (r.remark ?? r.grade_remark ?? null) : null,
-    is_jamb: isJamb,
-    jamb_score:
-      released && jambResult?.utme_score != null
-        ? Number(jambResult.utme_score)
-        : released && r.jamb_score != null
-        ? Number(r.jamb_score)
-        : null,
-    jamb_result: released ? jambResult : null,
-    subject_breakdown: (released ? rawBreakdown : []).map((sb: any) => ({
-      subject: String(sb?.subject ?? sb?.subject_name ?? sb?.name ?? ''),
-      score: Number(sb?.score ?? sb?.correct ?? 0),
-      total: Number(sb?.total ?? sb?.questions ?? 0),
-      jamb_scaled:
-        sb?.jamb_scaled != null
-          ? Number(sb.jamb_scaled)
-          : sb?.scaled_score != null
-          ? Number(sb.scaled_score)
-          : undefined,
-      percentage:
-        sb?.percentage != null
-          ? Number(sb.percentage)
-          : Number(sb?.total ?? sb?.questions ?? 0) > 0
-          ? Math.round((Number(sb?.score ?? sb?.correct ?? 0) / Number(sb?.total ?? sb?.questions ?? 1)) * 100)
-          : 0,
-    })),
-    review_items: released && !isJamb && r.allow_review && Array.isArray(r.review_items) ? r.review_items : undefined,
+    ...summary,
+    allow_review: allowReview,
+    // Keep only score fields in the student cache. The server's full grading
+    // payload may include a staff review, explanations, and answer keys.
+    jamb_result: summary.released && summary.is_jamb ? {
+      exam_body: String(r.exam_body || result?.exam_body || '').trim().toLowerCase(),
+      total_score: summary.jamb_score,
+      max_score: summary.total_questions || undefined,
+      raw_correct: resultNumber(result?.raw_correct),
+      raw_total: resultNumber(result?.raw_total),
+      subjects: breakdown.map(row => ({
+        subject: row.subject,
+        raw_correct: row.total > 0 ? row.score : null,
+        raw_total: row.total > 0 ? row.total : null,
+        scaled_score: row.jamb_scaled ?? (row.total > 0 ? Math.round((row.score / row.total) * 100) : undefined),
+      })),
+    } : null,
+    subject_breakdown: breakdown,
+    review_items: allowReview && Array.isArray(r.review_items) ? r.review_items : undefined,
   };
 }

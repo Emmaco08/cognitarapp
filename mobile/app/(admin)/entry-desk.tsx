@@ -1,3 +1,5 @@
+import { AdminRetry } from '../../src/components/admin/AdminRetry';
+import { requestedExam } from '../../src/components/admin/entrance';
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -31,7 +33,7 @@ import { setNextNavIntent } from '../../src/motion/navigationIntent';
 export default function AdminEntryDeskScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { colors } = useTheme();
+  const { colors, isCompactWidth } = useTheme();
   const params = useLocalSearchParams<{ examId?: string; title?: string }>();
   const examId = Number(params.examId || 0);
   const showToast = useUiStore((s) => s.showToast);
@@ -39,6 +41,12 @@ export default function AdminEntryDeskScreen() {
   const [busy, setBusy] = useState(false);
   const [confirmToggle, setConfirmToggle] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const [remove, setRemove] = useState<{
+    kind: 'question' | 'section' | 'passage';
+    id: number;
+    title: string;
+  } | null>(null);
 
   const [secOpen, setSecOpen] = useState(false);
   const [secName, setSecName] = useState('');
@@ -52,15 +60,15 @@ export default function AdminEntryDeskScreen() {
   const [editTitle, setEditTitle] = useState('');
   const [editDuration, setEditDuration] = useState('60');
   const [editPassMark, setEditPassMark] = useState('50');
-  const [diffMode, setDiffMode] = useState('balanced_auto');
+  const [diffMode, setDiffMode] = useState('Keep current');
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isPaused, isFetching, refetch } = useQuery({
     queryKey: ['admin-ce-detail', examId],
     queryFn: () => fetchCommonEntrance({ exam_id: examId }),
     enabled: examId > 0,
   });
 
-  const exam = data?.exams?.find((e) => e.id === examId) ?? data?.exams?.[0];
+  const exam = requestedExam(data, examId);
   const sections = data?.sections ?? [];
   const groups = data?.groups ?? [];
   const questions = data?.questions ?? [];
@@ -78,8 +86,29 @@ export default function AdminEntryDeskScreen() {
     ]);
   };
 
+  const deleteItem = async () => {
+    if (!exam || isLive || !remove || busy) return;
+    const { kind, id } = remove;
+    setBusy(true);
+    try {
+      const payload = kind === 'section'
+        ? { action: 'delete_section', section_local_id: id }
+        : kind === 'passage'
+        ? { action: 'delete_group', group_local_id: id }
+        : { action: 'delete_question', question_id: id };
+      await mutateCommonEntrance(payload);
+      setRemove(null);
+      await invalidateCe();
+      showToast('Removed from entrance paper');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not remove this item.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const toggleLive = async () => {
-    if (!exam) return;
+    if (!exam || busy || (!isLive && !questions.length)) return;
     setBusy(true);
     try {
       await mutateCommonEntrance({
@@ -90,7 +119,6 @@ export default function AdminEntryDeskScreen() {
       setConfirmToggle(false);
       await invalidateCe();
       showToast(isLive ? 'Entrance exam stopped' : 'Entrance exam is now live');
-      refetch();
     } catch (err: any) {
       showToast(err?.message || 'Unable to toggle entrance exam.');
     } finally {
@@ -113,7 +141,6 @@ export default function AdminEntryDeskScreen() {
       setSecOpen(false);
       await invalidateCe();
       showToast('Section added');
-      refetch();
     } catch (err: any) {
       showToast(err?.message || 'Unable to add section.');
     } finally {
@@ -137,7 +164,6 @@ export default function AdminEntryDeskScreen() {
       setGroupOpen(false);
       await invalidateCe();
       showToast('Passage group added');
-      refetch();
     } catch (err: any) {
       showToast(err?.message || 'Unable to add passage group.');
     } finally {
@@ -155,12 +181,11 @@ export default function AdminEntryDeskScreen() {
         name: editTitle.trim() || exam.title,
         duration: Math.max(5, Number(editDuration) || 60),
         passing_score: Math.max(1, Math.min(100, Number(editPassMark) || 50)),
-        difficulty_balance_mode: diffMode,
+        difficulty_balance_mode: diffMode === 'Keep current' ? undefined : diffMode,
       });
       setSettingsOpen(false);
       await invalidateCe();
       showToast('Entrance settings saved');
-      refetch();
     } catch (err: any) {
       showToast(err?.message || 'Unable to update settings.');
     } finally {
@@ -176,6 +201,7 @@ export default function AdminEntryDeskScreen() {
       setConfirmDelete(false);
       await invalidateCe();
       showToast('Entrance exam deleted');
+      setNextNavIntent('back');
       router.back();
     } catch (err: any) {
       showToast(err?.message || 'Could not delete entrance exam.');
@@ -183,6 +209,20 @@ export default function AdminEntryDeskScreen() {
       setBusy(false);
     }
   };
+
+  if (!exam || isPaused || isError) {
+    return (
+      <ScreenFrame header={<TopBar title="Entrance desk" />}>
+        {isLoading ? (
+          <GlassDetailSkeleton />
+        ) : isError || isPaused ? (
+          <AdminRetry title="Entrance paper unavailable" retry={refetch} busy={isFetching} />
+        ) : (
+          <Note title="Paper not found" text="Go back to Common Entrance and choose an available paper." />
+        )}
+      </ScreenFrame>
+    );
+  }
 
   return (
     <ScreenFrame
@@ -200,6 +240,7 @@ export default function AdminEntryDeskScreen() {
                   setEditTitle(exam.title);
                   setEditDuration(String(exam.duration_minutes ?? 60));
                   setEditPassMark(String(exam.passing_score ?? exam.cutoff_score ?? 50));
+                  setDiffMode('Keep current');
                   setSettingsOpen(true);
                 }}
               />
@@ -207,10 +248,10 @@ export default function AdminEntryDeskScreen() {
           }
         />
       }
-      refreshing={isFetching}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
       footer={
-        <View style={styles.footRow}>
+        <View style={[styles.footRow, isCompactWidth && { flexDirection: 'column' }]}>
           {!isLive ? (
             <SecondaryButton
               title="Add question"
@@ -219,7 +260,7 @@ export default function AdminEntryDeskScreen() {
                 setNextNavIntent('push');
                 router.push({ pathname: '/(admin)/ce-compose', params: { examId: String(examId) } } as any);
               }}
-              style={{ flex: 1 }}
+              style={isCompactWidth ? undefined : { flex: 1 }}
             />
           ) : null}
           {canManageStructure ? (
@@ -227,165 +268,177 @@ export default function AdminEntryDeskScreen() {
               title={isLive ? 'Stop exam' : 'Start exam'}
               icon={isLive ? 'stop' : 'play'}
               loading={busy}
+              disabled={!isLive && !questions.length}
               onPress={() => setConfirmToggle(true)}
-              style={{ flex: 1 }}
+              style={isCompactWidth ? undefined : { flex: 1 }}
             />
           ) : null}
         </View>
       }
     >
-      {isLoading && !exam ? (
-        <GlassDetailSkeleton />
+      <RiseView>
+        <TitleBlock
+          title={exam?.title || 'Common Entrance'}
+          subtitle={`${exam?.target_class || 'JSS 1'} · ${exam?.duration_minutes ?? 60} min · Pass mark ${exam?.cutoff_score ?? 50}%`}
+        />
+      </RiseView>
+      <Tag label={isLive ? 'Live' : 'Draft'} inverted={isLive} />
+
+      {/* Sections */}
+      <Subtitle
+        title={`Sections (${sections.length})`}
+        actionLabel={canManageStructure && !isLive ? '+ Add' : undefined}
+        onAction={() => setSecOpen(true)}
+      />
+      {sections.length === 0 ? (
+        <Note text="Default section A is active. Add sections to group Mathematics, English, and Verbal Reasoning." />
       ) : (
-        <>
-          <RiseView>
-            <TitleBlock
-              title={exam?.title || 'Common Entrance'}
-              subtitle={`${exam?.target_class || 'JSS 1'} · ${exam?.duration_minutes ?? 60} min · Pass mark ${exam?.cutoff_score ?? 50}%`}
+        <Deck>
+          {sections.map((s, idx) => (
+            <Cell
+              key={s.id}
+              icon="layers"
+              title={s.title}
+              subtitle={
+                s.questions_to_show && s.questions_to_show > 0
+                  ? `Shows ${s.questions_to_show} question(s)`
+                  : 'Shows all questions'
+              }
+              borderTop={idx > 0}
+              right={
+                canManageStructure && !isLive && sections.length > 1 ? (
+                  <CircleButton
+                    icon="trash"
+                    size={32}
+                    iconSize={15}
+                    transparent
+                    accessibilityLabel={`Delete ${s.title}`}
+                    onPress={() => setRemove({ kind: 'section', id: s.id, title: s.title })}
+                  />
+                ) : undefined
+              }
             />
-          </RiseView>
-          <Tag label={isLive ? 'Live' : 'Draft'} inverted={isLive} />
-
-          {/* Sections */}
-          <Subtitle
-            title={`Sections (${sections.length})`}
-            actionLabel={canManageStructure && !isLive ? '+ Add' : undefined}
-            onAction={() => setSecOpen(true)}
-          />
-          {sections.length === 0 ? (
-            <Note text="Default section A is active. Add sections to group Mathematics, English, and Verbal Reasoning." />
-          ) : (
-            <Deck>
-              {sections.map((s, idx) => (
-                <Cell
-                  key={s.id}
-                  icon="layers"
-                  title={s.title}
-                  subtitle={
-                    s.questions_to_show && s.questions_to_show > 0
-                      ? `Shows ${s.questions_to_show} question(s)`
-                      : 'Shows all questions'
-                  }
-                  borderTop={idx > 0}
-                  right={
-                    canManageStructure && !isLive && sections.length > 1 ? (
-                      <CircleButton
-                        icon="trash"
-                        size={32}
-                        iconSize={15}
-                        transparent
-                        accessibilityLabel="Delete section"
-                        onPress={async () => {
-                          await mutateCommonEntrance({ action: 'delete_section', section_local_id: s.id }).catch(() => {});
-                          await invalidateCe();
-                          refetch();
-                          showToast('Section removed');
-                        }}
-                      />
-                    ) : undefined
-                  }
-                />
-              ))}
-            </Deck>
-          )}
-
-          {/* Comprehension Passage Groups */}
-          <Subtitle
-            title={`Passage groups (${groups.length})`}
-            actionLabel={canManageStructure && !isLive ? '+ Add' : undefined}
-            onAction={() => setGroupOpen(true)}
-          />
-          {groups.length === 0 ? (
-            <Note text="Create shared comprehension passages or stimulus instructions for grouped entrance items." />
-          ) : (
-            <Deck>
-              {groups.map((g, idx) => (
-                <Cell
-                  key={g.id}
-                  icon="book"
-                  title={g.group_name}
-                  subtitle={g.group_content ? g.group_content.slice(0, 72) : 'Comprehension passage'}
-                  borderTop={idx > 0}
-                  right={
-                    canManageStructure && !isLive ? (
-                      <CircleButton
-                        icon="trash"
-                        size={32}
-                        iconSize={15}
-                        transparent
-                        accessibilityLabel="Delete passage group"
-                        onPress={async () => {
-                          await mutateCommonEntrance({ action: 'delete_group', group_local_id: g.id }).catch(() => {});
-                          await invalidateCe();
-                          refetch();
-                          showToast('Passage group removed');
-                        }}
-                      />
-                    ) : undefined
-                  }
-                />
-              ))}
-            </Deck>
-          )}
-
-          {/* Questions with 2D Math */}
-          <Subtitle title={`Entrance questions (${questions.length})`} />
-          {questions.length === 0 ? (
-            <Note text="Add Common Entrance questions directly from here or draft them with Copilot." />
-          ) : (
-            questions.map((q, idx) => (
-              <StaggerItem key={q.id} family="scroll" index={idx}>
-                <View
-                  style={[
-                    styles.qRow,
-                    idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-                  ]}
-                >
-                  <Text style={[styles.qNum, { color: colors.muted }]}>{idx + 1}</Text>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <InlineMathText
-                      text={q.question_text}
-                      style={[styles.qStem, { color: colors.ink }]}
-                    />
-                    <Text style={[styles.qMeta, { color: colors.muted }]}>
-                      {`Key: ${q.correct_option || 'A'}${q.section_name ? ` · ${q.section_name}` : ''}${
-                        q.difficulty ? ` · ${q.difficulty}` : ''
-                      }`}
-                    </Text>
-                  </View>
-                  {!isLive ? (
-                    <CircleButton
-                      icon="trash"
-                      size={34}
-                      iconSize={16}
-                      transparent
-                      accessibilityLabel="Delete entrance question"
-                      onPress={async () => {
-                        await mutateCommonEntrance({ action: 'delete_question', question_id: q.id }).catch(() => {});
-                        await invalidateCe();
-                        refetch();
-                        showToast('Question removed');
-                      }}
-                    />
-                  ) : null}
-                </View>
-              </StaggerItem>
-            ))
-          )}
-
-          {canManageStructure && !isLive ? (
-            <>
-              <Gap size={18} />
-              <SecondaryButton
-                title="Delete entrance exam"
-                icon="trash"
-                onPress={() => setConfirmDelete(true)}
-              />
-            </>
-          ) : null}
-          <Gap size={20} />
-        </>
+          ))}
+        </Deck>
       )}
+
+      {/* Comprehension Passage Groups */}
+      <Subtitle
+        title={`Passage groups (${groups.length})`}
+        actionLabel={canManageStructure && !isLive ? '+ Add' : undefined}
+        onAction={() => setGroupOpen(true)}
+      />
+      {groups.length === 0 ? (
+        <Note text="Create shared comprehension passages or stimulus instructions for grouped entrance items." />
+      ) : (
+        <Deck>
+          {groups.map((g, idx) => (
+            <Cell
+              key={g.id}
+              icon="book"
+              title={g.group_name}
+              subtitle={g.group_content ? g.group_content.slice(0, 72) : 'Comprehension passage'}
+              borderTop={idx > 0}
+              right={
+                canManageStructure && !isLive ? (
+                  <CircleButton
+                    icon="trash"
+                    size={32}
+                    iconSize={15}
+                    transparent
+                    accessibilityLabel={`Delete ${g.group_name}`}
+                    onPress={() => setRemove({ kind: 'passage', id: g.id, title: g.group_name })}
+                  />
+                ) : undefined
+              }
+            />
+          ))}
+        </Deck>
+      )}
+
+      {/* Questions with 2D Math */}
+      <Subtitle title={`Entrance questions (${questions.length})`} />
+      {questions.length === 0 ? (
+        <Note text="Add a question before starting this entrance exam." />
+      ) : (
+        questions.map((q, idx) => (
+          <StaggerItem key={q.id} family="scroll" index={idx}>
+            <View
+              style={[
+                styles.qRow,
+                idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+              ]}
+            >
+              <Text style={[styles.qNum, { color: colors.muted }]}>{idx + 1}</Text>
+              <View style={{ flex: 1, gap: 4 }}>
+                <InlineMathText
+                  text={q.question_text}
+                  style={[styles.qStem, { color: colors.ink }]}
+                />
+                <Text style={[styles.qMeta, { color: colors.muted }]}>
+                  {`Key: ${q.correct_option || 'A'}${q.section_name ? ` · ${q.section_name}` : ''}${
+                    q.difficulty ? ` · ${q.difficulty}` : ''
+                  }`}
+                </Text>
+              </View>
+              {!isLive ? (
+                <View>
+                  <CircleButton
+                    icon="edit"
+                    size={38}
+                    iconSize={17}
+                    transparent
+                    accessibilityLabel={`Edit question ${idx + 1}`}
+                    onPress={() => {
+                      setNextNavIntent('push');
+                      router.push({
+                        pathname: '/(admin)/ce-compose',
+                        params: { examId: String(examId), questionId: String(q.id) },
+                      } as any);
+                    }}
+                  />
+                  <CircleButton
+                    icon="trash"
+                    size={38}
+                    iconSize={17}
+                    transparent
+                    accessibilityLabel={`Delete question ${idx + 1}`}
+                    onPress={() => setRemove({ kind: 'question', id: Number(q.id), title: `Question ${idx + 1}` })}
+                  />
+                </View>
+              ) : null}
+            </View>
+          </StaggerItem>
+        ))
+      )}
+
+      {canManageStructure && !isLive ? (
+        <>
+          <Gap size={18} />
+          <SecondaryButton
+            title="Delete entrance exam"
+            icon="trash"
+            onPress={() => setConfirmDelete(true)}
+          />
+        </>
+      ) : null}
+      <Gap size={20} />
+
+      <BottomSheet
+        visible={!!remove}
+        title={remove ? `Remove ${remove.kind}?` : 'Remove item?'}
+        medallionIcon="trash"
+        adminSeal
+        onClose={() => !busy && setRemove(null)}
+      >
+        <Note plain text={remove?.kind === 'question'
+          ? `${remove.title} will be permanently deleted from this paper.`
+          : `Remove "${remove?.title}"? Its questions will stay in this paper.`} />
+        <Gap size={10} />
+        <PrimaryButton title="Remove" icon="trash" loading={busy} onPress={deleteItem} />
+        <Gap size={10} />
+        <SecondaryButton title="Cancel" disabled={busy} onPress={() => setRemove(null)} />
+      </BottomSheet>
 
       {/* V11 adConfirm Start/Stop Sheet */}
       <BottomSheet
@@ -464,7 +517,7 @@ export default function AdminEntryDeskScreen() {
         <SelectField
           label="Difficulty balance"
           value={diffMode}
-          options={['balanced_auto', 'custom_mix', 'off']}
+          options={['Keep current', 'balanced_auto', 'custom_mix', 'off']}
           onChange={setDiffMode}
         />
         <Gap size={12} />

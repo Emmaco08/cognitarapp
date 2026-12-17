@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   NativeScrollEvent,
@@ -21,13 +21,13 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePathname, useRouter } from 'expo-router';
-import { NavigationContext } from '@react-navigation/native';
+import { NavigationContext, NavigationRouteContext } from '@react-navigation/native';
 import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts } from '../../theme/tokens';
 import { useUiStore } from '../../stores/uiStore';
 import { useTourStore } from '../../stores/tourStore';
 import {
-  NavIntent,
+  takeArrival,
   setNextNavIntent,
   useMotionNavStore,
 } from '../../motion/navigationIntent';
@@ -284,15 +284,17 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
   const isFocused = useSafeIsFocused();
   const navigation = NavigationContext ? useContext(NavigationContext) : undefined;
   const pathname = usePathname();
+  // usePathname() is global, even on hidden tabs. Different instances of
+  // /paper (and different roles' /home routes) must not share scroll state.
+  const routeKey = useContext(NavigationRouteContext)?.key ?? pathname;
   const tourActive = useTourStore((s) => s.active);
 
   const internalScrollRef = useRef<ScrollView>(null);
   const activeScrollRef = scrollRef ?? internalScrollRef;
 
-  const intent = useMotionNavStore((s) => s.intent);
-  const intentNonce = useMotionNavStore((s) => s.intentNonce);
   const saveScrollOffset = useMotionNavStore((s) => s.saveScrollOffset);
   const getScrollOffset = useMotionNavStore((s) => s.getScrollOffset);
+  useEffect(() => () => useMotionNavStore.getState().forgetScrollOffset(routeKey), [routeKey]);
 
   const [focusEpoch, setFocusEpoch] = useState(0);
   const wasFocusedRef = useRef(isFocused);
@@ -305,7 +307,8 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
       if (useTourStore.getState().active) return;
       const actionType = e?.data?.action?.type;
       if (actionType === 'GO_BACK' || actionType === 'POP' || actionType === 'POP_TO_TOP') {
-        if (useMotionNavStore.getState().intent !== 'back') {
+        const nav = useMotionNavStore.getState();
+        if (nav.intent !== 'back' || nav.intentNonce === nav.consumedNonce) {
           setNextNavIntent('back');
         }
       }
@@ -317,11 +320,11 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
   useEffect(() => {
     if (!isFocused) return;
     if (scroll) {
-      useTourStore.getState().registerScrollRef(activeScrollRef, getScrollOffset(pathname));
+      useTourStore.getState().registerScrollRef(activeScrollRef, getScrollOffset(routeKey));
     } else {
       useTourStore.getState().registerScrollRef(null, 0);
     }
-  }, [isFocused, scroll, activeScrollRef, pathname, getScrollOffset]);
+  }, [isFocused, scroll, activeScrollRef, routeKey, getScrollOffset]);
 
   // Track focus -> blur -> focus transitions for stack returns ONLY.
   // Never increment focusEpoch on bottom-nav tab switches so cards never blink, reset to opacity 0, or re-stagger.
@@ -340,190 +343,83 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('qa') === '1';
 
-  const bodyX = useSharedValue(0);
-  const bodyY = useSharedValue(0);
-  const bodyOp = useSharedValue(1);
+  const entryStart = useSharedValue({ x: 0, y: 0, opacity: 1 });
+  const progress = useSharedValue(1);
   const screenX = useSharedValue(0);
   const screenY = useSharedValue(0);
   const screenOp = useSharedValue(1);
 
-  const lastPlayedRef = useRef<string>('');
-  const lastTabNonceRef = useRef<number>(tabEntryNonce);
+  const lastEntry = useRef<{ tabNonce: number } | null>(null);
 
-  // Run exact V11 body-only (or Copilot full-screen menu) entrance on focus
-  useEffect(() => {
-    if (!isFocused) return;
-    if (
-      reduceMotion ||
-      isQa ||
-      transitionKind === 'none' ||
-      tourActive ||
-      useTourStore.getState().active
-    ) {
-      bodyX.value = 0;
-      bodyY.value = 0;
-      bodyOp.value = 1;
+  // Only an arriving screen can consume the intent. Neither a pathname
+  // change on the departing screen nor a focus-epoch update can replay it.
+  useLayoutEffect(() => {
+    const settle = () => {
+      progress.value = 1;
       screenX.value = 0;
       screenY.value = 0;
       screenOp.value = 1;
+    };
+    if (!isFocused) {
+      lastEntry.current = null;
+      settle();
       return;
     }
-
-    const navState = useMotionNavStore.getState();
-    const isUnannouncedReturn =
-      hasBlurredOnceRef.current && navState.intentNonce === navState.consumedNonce;
-
-    const playKey = `${pathname}:${focusEpoch}:${navState.intentNonce}:${tabEntryNonce}:${isUnannouncedReturn ? 'ret' : 'nav'}`;
-    if (lastPlayedRef.current === playKey) return;
-    lastPlayedRef.current = playKey;
-
-    const tabNonceChanged = tabEntryNonce !== lastTabNonceRef.current;
-    lastTabNonceRef.current = tabEntryNonce;
-
-    // On already-mounted bottom tabs, an unannounced refocus is a smooth return, never a harsh -32px stack pop.
-    const currentIntent: NavIntent = isUnannouncedReturn
-      ? hasBottomNav
-        ? 'still'
-        : 'back'
-      : navState.intent;
-    const tabDir = navState.tabDirection || 0;
-    navState.consumeIntent(navState.intentNonce);
-
-    // Restore caller's previous scroll offset before paint on Back
-    if (currentIntent === 'back' && scroll) {
-      const savedY = getScrollOffset(pathname);
-      if (savedY > 0) {
-        requestAnimationFrame(() => {
-          activeScrollRef.current?.scrollTo({ y: savedY, animated: false });
-        });
-      }
+    const entered = lastEntry.current;
+    const localSwitch = entered !== null && entered.tabNonce !== tabEntryNonce && tabEntryNonce > 0;
+    lastEntry.current = { tabNonce: tabEntryNonce };
+    const arrival = !entered ? takeArrival(hasBlurredOnceRef.current, hasBottomNav) : null;
+    // Position is state, not an animation. It must survive Reduce Motion.
+    if (arrival?.intent === 'back' && scroll) {
+      const y = getScrollOffset(routeKey);
+      if (y > 0) activeScrollRef.current?.scrollTo({ y, animated: false });
     }
-
-    // Special full-screen Copilot menus (appmotion.md line 152)
-    if (transitionKind === 'copilot-library') {
-      screenX.value = -Math.round(width * 0.7);
-      screenY.value = 0;
+    if (reduceMotion || isQa || transitionKind === 'none' || tourActive || useTourStore.getState().active) {
+      settle();
+      return;
+    }
+    if (!arrival && !localSwitch) return;
+    settle();
+    if (transitionKind === 'copilot-library' || transitionKind === 'copilot-toolbox') {
+      const axis = transitionKind === 'copilot-library' ? screenX : screenY;
+      axis.value = transitionKind === 'copilot-library' ? -Math.round(width * 0.7) : 100;
       screenOp.value = 0.3;
-      screenX.value = withTiming(0, { duration: V11_DURATIONS.copilotMenu, easing: EASE_JS });
+      axis.value = withTiming(0, { duration: V11_DURATIONS.copilotMenu, easing: EASE_JS });
       screenOp.value = withTiming(1, { duration: V11_DURATIONS.copilotMenu, easing: EASE_JS });
-      bodyX.value = 0;
-      bodyY.value = 0;
-      bodyOp.value = 1;
-      return;
-    }
-    if (transitionKind === 'copilot-toolbox') {
-      screenX.value = 0;
-      screenY.value = 100;
-      screenOp.value = 0.3;
-      screenY.value = withTiming(0, { duration: V11_DURATIONS.copilotMenu, easing: EASE_JS });
-      screenOp.value = withTiming(1, { duration: V11_DURATIONS.copilotMenu, easing: EASE_JS });
-      bodyX.value = 0;
-      bodyY.value = 0;
-      bodyOp.value = 1;
       return;
     }
 
-    screenX.value = 0;
-    screenY.value = 0;
-    screenOp.value = 1;
+    const intent = localSwitch ? 'tab' : arrival?.intent;
+    if (!intent || intent === 'still' || (transitionKind === 'gate' && intent === 'boot')) return;
 
-    // Returning Home cold boot (appmotion.md line 105): y +42, opacity 0 @ 1900ms over 760ms JS
-    if (transitionKind === 'home' && currentIntent === 'boot') {
-      bodyX.value = 0;
-      bodyY.value = 42;
-      bodyOp.value = 0;
-      bodyY.value = withDelay(
-        V11_DURATIONS.bootBodyDelay,
-        withTiming(0, { duration: V11_DURATIONS.bootBody, easing: EASE_JS })
-      );
-      bodyOp.value = withDelay(
-        V11_DURATIONS.bootBodyDelay,
-        withTiming(1, { duration: V11_DURATIONS.bootBody, easing: EASE_JS })
-      );
-      return;
-    }
-
-    // Explicit local segmented-tab entry (e.g. Teacher Classes / Admin People)
-    if (tabNonceChanged && tabEntryNonce > 0) {
-      bodyX.value = 0;
-      bodyY.value = 6;
-      bodyOp.value = 0.9;
-      bodyY.value = withTiming(0, { duration: 170, easing: EASE_CSS });
-      bodyOp.value = withTiming(1, { duration: 170, easing: EASE_CSS });
-      return;
-    }
-
-    if (currentIntent === 'still' || (transitionKind === 'gate' && currentIntent === 'boot')) {
-      bodyX.value = 0;
-      bodyY.value = 0;
-      bodyOp.value = 1;
-      return;
-    }
-
-    // Determine crisp GPU-composited displacement (zero-blink directional glide on bottom tabs)
-    let startX = 0;
-    let startY = 0;
-    let startOp = 0.2;
-    let dur: number = V11_DURATIONS.page;
-    let curve = EASE_JS;
-    if (currentIntent === 'tab' || (hasBottomNav && currentIntent !== 'login' && currentIntent !== 'back')) {
-      startX = tabDir !== 0 ? tabDir * 14 : 0;
-      startY = 0;
-      startOp = 0.94;
-      dur = 175;
-      curve = EASE_CSS;
-    } else if (currentIntent === 'back') {
-      startX = -24;
-      startOp = 0.72;
-      dur = 230;
-    } else if (currentIntent === 'login') {
-      startX = 20;
-      startOp = 0.35;
-      dur = 340;
-    } else if (currentIntent === 'push') {
-      startX = 24;
-      startOp = 0.72;
-      dur = 240;
-    } else {
-      startX = 20;
-      startOp = 0.78;
-      dur = 220;
-    }
-
-    bodyX.value = startX;
-    bodyY.value = startY;
-    bodyOp.value = startOp;
-    bodyX.value = withTiming(0, { duration: dur, easing: curve });
-    bodyY.value = withTiming(0, { duration: dur, easing: curve });
-    bodyOp.value = withTiming(1, { duration: dur, easing: curve });
+    // A single UI-thread clock keeps the body and its opacity in lockstep;
+    // the header and bottom dock never inherit the page displacement.
+    const bootHome = transitionKind === 'home' && intent === 'boot';
+    entryStart.value = bootHome
+      ? { x: 0, y: 42, opacity: 0 }
+      : intent === 'tab'
+      ? { x: 0, y: 12, opacity: 0.12 }
+      : { x: intent === 'back' ? -32 : 32, y: 0, opacity: 0.12 };
+    progress.value = 0;
+    const animation = withTiming(1, {
+      duration: bootHome ? V11_DURATIONS.bootBody : V11_DURATIONS.page,
+      easing: EASE_JS,
+    });
+    progress.value = bootHome ? withDelay(V11_DURATIONS.bootBodyDelay, animation) : animation;
   }, [
-    isFocused,
-    pathname,
-    focusEpoch,
-    intent,
-    intentNonce,
-    tabEntryNonce,
-    transitionKind,
-    hasBottomNav,
-    reduceMotion,
-    tourActive,
-    isQa,
-    width,
-    scroll,
-    getScrollOffset,
-    activeScrollRef,
-    bodyX,
-    bodyY,
-    bodyOp,
-    screenX,
-    screenY,
-    screenOp,
+    isFocused, routeKey, tabEntryNonce, transitionKind, hasBottomNav,
+    reduceMotion, tourActive, isQa, width, scroll, getScrollOffset, activeScrollRef,
+    entryStart, progress, screenX, screenY, screenOp,
   ]);
 
-  const bodyAnimStyle = useAnimatedStyle(() => ({
-    opacity: bodyOp.value,
-    transform: [{ translateX: bodyX.value }, { translateY: bodyY.value }],
-  }));
+  const bodyAnimStyle = useAnimatedStyle(() => {
+    const remaining = 1 - progress.value;
+    const { x, y, opacity } = entryStart.value;
+    return {
+      opacity: 1 - (1 - opacity) * remaining,
+      transform: [{ translateX: x * remaining }, { translateY: y * remaining }],
+    };
+  });
 
   const screenAnimStyle = useAnimatedStyle(() => ({
     opacity: screenOp.value,
@@ -563,10 +459,10 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
   const handleScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const y = e.nativeEvent.contentOffset.y;
-      saveScrollOffset(pathname, y);
-      useTourStore.getState().updateScrollOffset(y);
+      saveScrollOffset(routeKey, y);
+      if (isFocused) useTourStore.getState().updateScrollOffset(y);
     },
-    [pathname, saveScrollOffset]
+    [routeKey, saveScrollOffset, isFocused]
   );
 
   const body = scroll ? (

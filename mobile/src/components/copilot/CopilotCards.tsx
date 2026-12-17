@@ -274,7 +274,7 @@ export const QuickFormCard: React.FC<{
   onOpenHandover?: (receipt: CopilotV12Receipt) => void;
   onReconcile?: (operationId: string) => void;
 }> = ({ card, busy, onSubmit, onCancel, onUndo, onOpenHandover, onReconcile }) => {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   const [values, setValues] = useState<Record<string, string | string[] | boolean>>(() => {
     const init: Record<string, string | string[] | boolean> = {};
     for (const f of card.fields) {
@@ -619,7 +619,7 @@ export const QuickFormCard: React.FC<{
       <Modal
         visible={Boolean(activeSelectDef)}
         transparent
-        animationType="fade"
+        animationType={reduceMotion ? 'none' : 'fade'}
         onRequestClose={() => setSelectField(null)}
       >
         <Pressable style={styles.modalBackdrop} onPress={() => setSelectField(null)}>
@@ -889,7 +889,7 @@ export const QuestionPatchCard: React.FC<{
   onOpenHandover?: (receipt: CopilotV12Receipt) => void;
   onReconcile?: (operationId: string) => void;
 }> = ({ patch, profile, roleScope, busy, onApply, onDiscard, onUndo, onOpenHandover, onReconcile }) => {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   const isCe = patch.target_exam_kind === 'ce_exam';
   const examChoices = useMemo(
     () => (isCe ? profile?.accessible_ce_exams ?? [] : profile?.accessible_exams ?? [])
@@ -1323,7 +1323,7 @@ export const QuestionPatchCard: React.FC<{
       <Modal
         visible={showTargetPicker}
         transparent
-        animationType="fade"
+        animationType={reduceMotion ? 'none' : 'fade'}
         onRequestClose={() => setShowTargetPicker(false)}
       >
         <Pressable style={styles.modalBackdrop} onPress={() => setShowTargetPicker(false)}>
@@ -1377,7 +1377,7 @@ export const QuestionPatchCard: React.FC<{
       <Modal
         visible={editingIdx !== null && Boolean(editingOp)}
         transparent
-        animationType="fade"
+        animationType={reduceMotion ? 'none' : 'fade'}
         onRequestClose={() => setEditor(null)}
       >
         <Pressable style={styles.modalBackdrop} onPress={() => setEditor(null)}>

@@ -1,3 +1,4 @@
+import { PaperLoadState } from '../../src/components/staff/PaperLoadState';
 import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -20,7 +21,6 @@ import {
   Cell,
   CircleButton,
   Gap,
-  GlassDetailSkeleton,
   Icon,
   Note,
   PaginationBar,
@@ -53,6 +53,7 @@ export default function TeacherPaperDeskScreen() {
   const [confirmStartOpen, setConfirmStartOpen] = useState(false);
   const [confirmStopOpen, setConfirmStopOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [removeId, setRemoveId] = useState<number | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
 
   const { data, isLoading, isFetching, refetch } = useQuery({
@@ -323,7 +324,8 @@ export default function TeacherPaperDeskScreen() {
   };
 
   const handleDeleteQuestion = async (questionId: number) => {
-    if (isTourSample || !exam || isLive) return;
+    if (isTourSample || !exam || isLive || busyAction) return;
+    setBusyAction(true);
     try {
       await deleteExamQuestion(exam.id, questionId, user?.role);
       queryClient.setQueryData(['exam-detail', exam.id], (prev: any) =>
@@ -338,6 +340,9 @@ export default function TeacherPaperDeskScreen() {
       ]);
     } catch (err: any) {
       showToast(err?.message || 'Unable to remove question.');
+    } finally {
+      setBusyAction(false);
+      setRemoveId(null);
     }
   };
 
@@ -345,6 +350,12 @@ export default function TeacherPaperDeskScreen() {
     setNextNavIntent('push');
     router.push(dest);
   };
+
+  const removal = removeId == null ? undefined : questions.find((q) => Number(q.id) === removeId);
+
+  if (!data && !isTourSample) {
+    return <PaperLoadState title="Paper details" loading={isLoading} retry={examId > 0 ? () => void refetch() : undefined} />;
+  }
 
   return (
     <ScreenFrame
@@ -404,9 +415,6 @@ export default function TeacherPaperDeskScreen() {
         </TourTarget>
       }
     >
-      {isLoading && !data && !isTourSample ? (
-        <GlassDetailSkeleton />
-      ) : (
         <>
           {/* Dark .paperCover matching faculty.css line 61 & builder.js line 64 */}
           <View style={styles.paperCover}>
@@ -614,7 +622,7 @@ export default function TeacherPaperDeskScreen() {
                             iconSize={15}
                             transparent
                             accessibilityLabel="Delete question"
-                            onPress={() => handleDeleteQuestion(Number(q.id))}
+                            onPress={() => setRemoveId(Number(q.id))}
                           />
                         ) : (
                           <Icon name="chevron-right" size={16} color={colors.muted} />
@@ -636,7 +644,6 @@ export default function TeacherPaperDeskScreen() {
             onPageChange={pagedQuestions.setPage}
           />
         </>
-      )}
 
       {/* V11 Paper Actions Sheet */}
       <BottomSheet
@@ -767,6 +774,23 @@ export default function TeacherPaperDeskScreen() {
         />
         <Gap size={10} />
         <SecondaryButton title="Cancel" onPress={() => setConfirmStopOpen(false)} />
+      </BottomSheet>
+
+      <BottomSheet
+        visible={Boolean(removal) && !isLive}
+        title="Remove question?"
+        dismissible={!busyAction}
+        onClose={() => setRemoveId(null)}
+      >
+        <Note title={exam?.title} text={removal?.question_text} />
+        <PrimaryButton
+          title="Remove question"
+          icon="trash"
+          loading={busyAction}
+          onPress={() => { if (removal && removeId !== null) void handleDeleteQuestion(removeId); }}
+        />
+        <Gap size={10} />
+        <SecondaryButton title="Cancel" disabled={busyAction} onPress={() => setRemoveId(null)} />
       </BottomSheet>
 
       {/* Delete Paper Confirm Sheet */}

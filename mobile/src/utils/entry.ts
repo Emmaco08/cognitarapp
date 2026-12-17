@@ -64,7 +64,8 @@ export function answerProgress(exam: ExamItem) {
 export function resultPreview(result: StudentResultSummary): { detail: string; value: string | null } {
   if (!result.released) return { detail: 'Awaiting release', value: null };
   if (result.is_jamb && result.jamb_score != null && Number.isFinite(result.jamb_score)) {
-    return { detail: 'JAMB score', value: `${result.jamb_score}/400` };
+    const maximum = result.total_questions > 0 ? result.total_questions : 400;
+    return { detail: result.subject === 'JAMB UTME' ? 'JAMB score' : 'Scaled score', value: `${result.jamb_score}/${maximum}` };
   }
   const hasScore = result.score != null && Number.isFinite(result.score) && result.total_questions > 0;
   return {

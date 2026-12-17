@@ -37,7 +37,7 @@ interface MotionNavState {
   bootComplete: boolean;
   /** Latest measured screen-relative rects for ArtworkBridge & LaunchOverlay targets */
   anchors: Record<string, MeasuredRect>;
-  /** Saved scroll offsets per pathname for Back restoration */
+  /** Saved scroll offsets per route instance for Back restoration */
   scrollOffsets: Record<string, number>;
   /** Active departing artwork waiting for destination anchor to animate over 730ms Bridge */
   pendingBridge: BridgeSnapshot | null;
@@ -49,6 +49,7 @@ interface MotionNavState {
   clearAnchors: () => void;
   saveScrollOffset: (path: string, y: number) => void;
   getScrollOffset: (path: string) => number;
+  forgetScrollOffset: (path: string) => void;
   startBridge: (snap: Omit<BridgeSnapshot, 'id' | 'createdAt'>) => void;
   clearBridge: (id?: number) => void;
 }
@@ -101,7 +102,7 @@ export const useMotionNavStore = create<MotionNavState>((set, get) => ({
       };
     }),
 
-  clearAnchors: () => set({ anchors: {} }),
+  clearAnchors: () => set({ anchors: {}, pendingBridge: null, scrollOffsets: {} }),
 
   saveScrollOffset: (path, y) => {
     // Mutate map directly without causing React re-renders on every scroll tick
@@ -109,14 +110,17 @@ export const useMotionNavStore = create<MotionNavState>((set, get) => ({
   },
 
   getScrollOffset: (path) => get().scrollOffsets[path] ?? 0,
+  forgetScrollOffset: (path) => { delete get().scrollOffsets[path]; },
 
   startBridge: (snap) =>
-    set({
-      pendingBridge: {
-        ...snap,
-        id: nextBridgeId++,
-        createdAt: Date.now(),
-      },
+    set((state) => {
+      // Wait for this destination's own measurement, never a previous visit's.
+      const anchors = { ...state.anchors };
+      delete anchors[bridgeTarget(snap.to)];
+      return {
+        anchors,
+        pendingBridge: { ...snap, id: nextBridgeId++, createdAt: Date.now() },
+      };
     }),
 
   clearBridge: (id) =>
@@ -130,4 +134,23 @@ export const useMotionNavStore = create<MotionNavState>((set, get) => ({
 
 export function setNextNavIntent(intent: NavIntent, tabDirection: -1 | 0 | 1 = 0): void {
   useMotionNavStore.getState().setIntent(intent, tabDirection);
+}
+
+export function bridgeTarget(to: BridgeSnapshot['to']): string {
+  return to === 'home' ? 'dashAvatar' : `gateSeal:${to}`;
+}
+
+/**
+ * Read on focus, never on departure. Setting a pending intent synchronously
+ * *before* router.push() must not start a second transition on the caller.
+ */
+export function takeArrival(returning: boolean, hasBottomNav: boolean) {
+  const nav = useMotionNavStore.getState();
+  if (nav.intentNonce !== nav.consumedNonce) {
+    nav.consumeIntent(nav.intentNonce);
+    return { intent: nav.intent, tabDirection: nav.tabDirection };
+  }
+  // Deep links and programmatic navigation may not have an explicit intent.
+  const intent: NavIntent = hasBottomNav ? 'still' : returning ? 'back' : 'push';
+  return { intent, tabDirection: 0 as const };
 }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import Constants from 'expo-constants';
 import * as ImagePicker from 'expo-image-picker';
 import { updateMyProfile } from '../../api';
 import { useAuthStore } from '../../stores/authStore';
@@ -215,12 +216,15 @@ export const SystemStatusScreenView: React.FC = () => {
   const isOffline = useUiStore((s) => s.isOffline);
   const showToast = useUiStore((s) => s.showToast);
   const [checking, setChecking] = useState(false);
+  const [reachable, setReachable] = useState<boolean | null>(null);
+  const app = Constants.expoConfig;
 
   const handleCheck = async () => {
     setChecking(true);
     try {
       const me = await refreshSession();
-      showToast(me ? 'Connected and up to date' : 'Checked school connection');
+      setReachable(Boolean(me));
+      showToast(me ? 'School connection verified' : 'Couldn’t verify the school connection. Try again.');
     } finally {
       setChecking(false);
     }
@@ -249,8 +253,8 @@ export const SystemStatusScreenView: React.FC = () => {
           <Cell
             icon="wifi"
             title="Portal connection"
-            subtitle={isOffline ? 'Offline · waiting for network' : 'Connected to school cloud'}
-            right={<Tag label={isOffline ? 'Offline' : 'Online'} inverted={!isOffline} />}
+            subtitle={isOffline ? 'Waiting for network' : reachable === false ? 'Couldn’t reach your school' : reachable ? 'School connection verified' : 'Ready to check'}
+            right={<Tag label={isOffline ? 'Offline' : reachable === false ? 'Retry' : 'Online'} inverted={!isOffline && reachable !== false} />}
           />
           <Cell
             icon="grad"
@@ -261,15 +265,14 @@ export const SystemStatusScreenView: React.FC = () => {
           <Cell
             icon="check-circle"
             title="App version"
-            subtitle="CogniTara Mobile 1.0.0"
+            subtitle={app?.version ? `${app.name || 'CogniTara'} ${app.version}` : 'Version unavailable'}
             borderTop
-            right={<Tag label="Current" />}
           />
         </Panel>
       </StaggerItem>
       <Gap size={12} />
       <Text style={[styles.hint, { color: colors.muted }]}>
-        Exam answers, results, and profile updates sync automatically with your school cloud and desktop portal.
+        Check your school connection before starting a paper. Your school manages desktop sync.
       </Text>
     </ScreenFrame>
   );

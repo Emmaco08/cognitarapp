@@ -19,6 +19,8 @@ import {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useTheme } from '../../theme/ThemeContext';
+import { V11_DURATIONS } from '../../motion/v11Motion';
+import { replayTravel, replayDissolve, replayFormation } from './particleMath';
 import { useSafeIsFocused } from '../../motion/useSafeIsFocused';
 import { CT_MARK_COUNT, CT_MARK_POINTS } from './logoPoints';
 import {
@@ -439,7 +441,7 @@ export function ParticleUniverse({
     const age = (now - beginMs.value) / 1000;
     const secs = reduced ? 0.001 : now / 1000;
 
-    if (isReplay && isOpening && age >= 3.65) {
+    if (isReplay && isOpening && age * 1000 >= V11_DURATIONS.launchEnd) {
       if (!st.replayEnded) {
         st.replayEnded = true;
         runOnJS(notifyReplayDone)();
@@ -515,7 +517,7 @@ export function ParticleUniverse({
     const srcs = st.srcs;
     const cellRects = getCellRects();
 
-    const replayFactor = isReplay ? smoothstep((age - 2.28) / 1.24) : 0;
+    const replayFactor = isReplay ? replayTravel(age) : 0;
     const replayScaleShrink = 1 - replayFactor * 0.84;
     const replayBaseX = cx + (tgtX - cx) * replayFactor;
     const replayBaseY = center + (tgtY - center) * replayFactor;
@@ -532,8 +534,8 @@ export function ParticleUniverse({
         const v = noise[n4 + 1];
         const w = noise[n4 + 2];
 
-        const b = smoothstep((age - 2.3 - u * 0.28) / 1.18);
-        const t = smoothstep((age - 0.34 * u) / 1.42);
+        const b = replayDissolve(age, u);
+        const t = replayFormation(age, u);
         const holdShimmer = t * (1 - b) * (0.07 * Math.sin(age * 5.2 + u * TAU));
         const alpha = cap01((0.26 + 0.7 * t + holdShimmer) * (1 - b));
         if (alpha <= 0.02) {

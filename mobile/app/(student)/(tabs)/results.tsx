@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { StudentLoadIssue } from '../../../src/components/exam/StudentLoadIssue';
+import { markDetail } from '../../../src/utils/studentMarks';
 import { fetchStudentDashboard } from '../../../src/api';
 import { useAuthStore } from '../../../src/stores/authStore';
 import { useTheme } from '../../../src/theme/ThemeContext';
@@ -53,7 +55,7 @@ export default function StudentResultsScreen() {
   const school = useAuthStore((s) => s.school);
   const [filterIdx, setFilterIdx] = useState(0);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, error, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
   });
@@ -98,7 +100,11 @@ export default function StudentResultsScreen() {
       onRefresh={() => refetch()}
       header={<PageHead title="My results" description={termLabel} />}
     >
-      {isLoading && !data ? (
+      {error ? (
+        <StudentLoadIssue error={error} retry={refetch} busy={isFetching} stale={!!data} testID="results-retry" />
+      ) : null}
+
+      {!data && error ? null : isLoading && !data ? (
         <GlassResultsSkeleton />
       ) : (
         <>
@@ -154,9 +160,7 @@ export default function StudentResultsScreen() {
             <View style={styles.transcript}>
               {pagedResults.items.map((r, idx) => {
                 const dateStr = formatShortDate(r.submitted_at);
-                const detail = r.released
-                  ? `${r.score ?? 0} of ${r.total_questions} correct`
-                  : 'Awaiting release';
+                const detail = markDetail(r);
                 const gradeLabel = r.grade || waecGradeFromPercent(r.percentage);
                 return (
                   <StaggerItem key={r.attempt_id} family="scroll" index={idx} triggerKey={`${filterIdx}:${pagedResults.page}`}>
@@ -176,7 +180,9 @@ export default function StudentResultsScreen() {
                       ]}
                     >
                       <View style={[styles.letterBox, { backgroundColor: colors.wash }]}>
-                        {r.released ? (
+                        {r.released && r.is_jamb ? (
+                          <Icon name="layers" size={20} color={colors.ink} />
+                        ) : r.released ? (
                           <Text style={[styles.letterText, { color: colors.ink }]}>
                             {gradeLabel}
                           </Text>

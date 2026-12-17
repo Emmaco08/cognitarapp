@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import Svg, { Ellipse, Path } from 'react-native-svg';
 import Animated, {
+  cancelAnimation,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -10,7 +11,7 @@ import Animated, {
 import { useTheme } from '../../theme/ThemeContext';
 import {
   BridgeSnapshot,
-  MeasuredRect,
+  bridgeTarget,
   useMotionNavStore,
 } from '../../motion/navigationIntent';
 import {
@@ -20,35 +21,6 @@ import {
 } from '../../motion/v11Motion';
 import { Icon } from '../ui/Icon';
 import { ParticleUniverse } from './ParticleUniverse';
-
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-function targetAnchorKey(to: BridgeSnapshot['to']): string {
-  if (to === 'home') return 'dashAvatar';
-  return `gateSeal:${to}`;
-}
-
-function getFallbackTargetRect(
-  anchorKey: string,
-  width: number,
-  edge: number,
-  topInset: number
-): MeasuredRect {
-  if (anchorKey === 'dashAvatar') {
-    return {
-      x: edge,
-      y: topInset + 12,
-      width: 42,
-      height: 42,
-    };
-  }
-  return {
-    x: width / 2 - 28.5,
-    y: topInset + 124,
-    width: 57,
-    height: 57,
-  };
-}
 
 /**
  * Static clone of the departing GateArt SVG + medallion badge for school <-> login <-> home bridge.
@@ -161,62 +133,47 @@ function StaticGateClone({
 }
 
 /**
- * Exact V11 `artworkExit` (experience.js lines 104-135, appmotion.md lines 107-109):
- * Carries the departing Intro particle field or GateArt smoothly to the measured
- * (or deterministic Frame-0 fallback) destination Gate seal or Home avatar over 730ms Bridge curve:
- *   translate(dx, dy) rotate(-28deg) scale(0.14), opacity 1 -> 0.62 @ 0.53 -> 0.
+ * One keyed flight owns one animation and one safety timer. A late
+ * callback from a previous route cannot clear the next artwork bridge.
  */
 export function ArtworkBridgeOverlay() {
-  const { reduceMotion, width, edge } = useTheme();
-  const insets = useSafeAreaInsets();
-  const pendingBridge = useMotionNavStore((s) => s.pendingBridge);
-  const anchors = useMotionNavStore((s) => s.anchors);
+  const { reduceMotion, isAppActive } = useTheme();
+  const pending = useMotionNavStore((s) => s.pendingBridge);
   const clearBridge = useMotionNavStore((s) => s.clearBridge);
+  const skip = reduceMotion || !isAppActive;
 
-  const [inFlightSnap, setInFlightSnap] = useState<BridgeSnapshot | null>(null);
-  const startedIdRef = useRef<number>(0);
-  const safetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useLayoutEffect(() => {
+    if (pending && skip) clearBridge(pending.id);
+  }, [pending, skip, clearBridge]);
+
+  if (!pending || skip) return null;
+  return <ArtworkFlight key={pending.id} activeSnap={pending} />;
+}
+
+function ArtworkFlight({ activeSnap }: { activeSnap: BridgeSnapshot }) {
+  const target = useMotionNavStore((s) => s.anchors[bridgeTarget(activeSnap.to)]);
+  const clearBridge = useMotionNavStore((s) => s.clearBridge);
   const progress = useSharedValue(0);
   const dxSV = useSharedValue(0);
   const dySV = useSharedValue(0);
+  const ready = !!target;
 
-  // Render immediately on Frame 0 from pendingBridge even before useEffect commits inFlightSnap
-  const activeSnap = inFlightSnap ?? (!reduceMotion ? pendingBridge : null);
+  // Wait briefly for onLayout rather than animating to a guessed coordinate.
+  // A newly measured target can refine the endpoint without restarting time.
+  useLayoutEffect(() => {
+    if (!target) return;
+    const { rect, pivotY } = activeSnap;
+    dxSV.value = target.x + target.width / 2 - (rect.x + rect.width / 2);
+    dySV.value = target.y + target.height / 2 - (pivotY ?? rect.y + rect.height / 2);
+  }, [activeSnap, target, dxSV, dySV]);
 
-  useEffect(() => {
-    if (!pendingBridge) return;
-    if (reduceMotion) {
-      clearBridge(pendingBridge.id);
-      return;
+  useLayoutEffect(() => {
+    const finish = () => clearBridge(activeSnap.id);
+    if (!ready) {
+      const deadline = setTimeout(finish, 200);
+      return () => clearTimeout(deadline);
     }
-    if (startedIdRef.current === pendingBridge.id) return;
-
-    startedIdRef.current = pendingBridge.id;
-    const anchorKey = targetAnchorKey(pendingBridge.to);
-    const dest =
-      anchors[anchorKey] ?? getFallbackTargetRect(anchorKey, width, edge, insets.top);
-
-    const startCx = pendingBridge.rect.x + pendingBridge.rect.width * 0.5;
-    const startCy =
-      pendingBridge.pivotY ?? pendingBridge.rect.y + pendingBridge.rect.height * 0.5;
-    const destCx = dest.x + dest.width * 0.5;
-    const destCy = dest.y + dest.height * 0.5;
-
-    dxSV.value = destCx - startCx;
-    dySV.value = destCy - startCy;
     progress.value = 0;
-    setInFlightSnap(pendingBridge);
-
-    const bridgeId = pendingBridge.id;
-    const finish = () => {
-      if (safetyTimerRef.current) {
-        clearTimeout(safetyTimerRef.current);
-        safetyTimerRef.current = null;
-      }
-      setInFlightSnap((cur) => (cur?.id === bridgeId ? null : cur));
-      clearBridge(bridgeId);
-    };
-
     progress.value = withTiming(
       1,
       { duration: V11_DURATIONS.bridge, easing: EASE_BRIDGE },
@@ -224,31 +181,12 @@ export function ArtworkBridgeOverlay() {
         if (done) runOnJS(finish)();
       }
     );
-
-    if (safetyTimerRef.current) clearTimeout(safetyTimerRef.current);
-    safetyTimerRef.current = setTimeout(finish, V11_DURATIONS.bridge + 180);
-  }, [pendingBridge, anchors, reduceMotion, width, edge, insets.top, clearBridge, progress, dxSV, dySV]);
-
-  // Refine target coordinates mid-flight if the destination anchor registers after Frame 0
-  useEffect(() => {
-    if (!activeSnap) return;
-    const anchorKey = targetAnchorKey(activeSnap.to);
-    const measured = anchors[anchorKey];
-    if (!measured) return;
-    const startCx = activeSnap.rect.x + activeSnap.rect.width * 0.5;
-    const startCy =
-      activeSnap.pivotY ?? activeSnap.rect.y + activeSnap.rect.height * 0.5;
-    dxSV.value = measured.x + measured.width * 0.5 - startCx;
-    dySV.value = measured.y + measured.height * 0.5 - startCy;
-  }, [activeSnap, anchors, dxSV, dySV]);
-
-  useEffect(() => {
+    const timer = setTimeout(finish, V11_DURATIONS.bridge + 180);
     return () => {
-      if (safetyTimerRef.current) {
-        clearTimeout(safetyTimerRef.current);
-      }
+      clearTimeout(timer);
+      cancelAnimation(progress);
     };
-  }, []);
+  }, [activeSnap.id, clearBridge, ready, progress]);
 
   const animStyle = useAnimatedStyle(() => {
     const p = progress.value;
@@ -265,8 +203,6 @@ export function ArtworkBridgeOverlay() {
       ],
     };
   });
-
-  if (!activeSnap || reduceMotion) return null;
 
   const { rect } = activeSnap;
 

@@ -15,7 +15,7 @@ import { useSafeIsFocused } from './useSafeIsFocused';
 
 /**
  * Incremented by ScreenFrame whenever a screen transitions unfocused -> focused
- * outside of an active app tour, so tab revisits replay V11 entrance choreography cleanly.
+ * outside of an active app tour. Bottom tabs deliberately retain their children.
  */
 export const ScreenFocusEpochContext = createContext<number>(0);
 
@@ -70,10 +70,13 @@ export const V11_DURATIONS = {
   loginAvatarDelay: 310,
   loginHero: 800,
   loginHeroDelay: 120,
-  bootAvatar: 560,
-  bootAvatarDelay: 2620,
-  bootBody: 760,
-  bootBodyDelay: 2700,
+  launchHold: 1200,
+  launchFade: 580,
+  launchEnd: 2020,
+  bootAvatar: 490,
+  bootAvatarDelay: 1380,
+  bootBody: 710,
+  bootBodyDelay: 1460,
   copilotMenu: 390,
   copilotWelcome: 660,
   copilotCloudIn: 1000,
@@ -145,7 +148,7 @@ export const STAGGER_PRESETS: Record<StaggerFamily, StaggerConfig> = {
   teacher: { y: 17, scale: 0.98, duration: 430, baseDelay: 40, stepDelay: 36, cap: 11, curve: 'js' },
   admin: { y: 17, scale: 0.975, duration: 475, baseDelay: 0, stepDelay: 38, cap: 13, curve: 'js' },
   gate: { y: 24, duration: 610, baseDelay: 175, stepDelay: 44, cap: 0, curve: 'js' },
-  gateBoot: { y: 24, duration: 610, baseDelay: 1680, stepDelay: 44, cap: 0, curve: 'js' },
+  gateBoot: { y: 24, duration: 610, baseDelay: 1210, stepDelay: 44, cap: 0, curve: 'js' },
   sheet: { y: 18, duration: 450, baseDelay: 75, stepDelay: 36, cap: 12, curve: 'js' },
   copilotRow: { y: 12, duration: 360, baseDelay: 0, stepDelay: 38, cap: 11, curve: 'js' },
   copilotReply: { y: 13, duration: 415, baseDelay: 0, stepDelay: 120, cap: 0, curve: 'js' },
@@ -179,8 +182,12 @@ export const StaggerItem: React.FC<{
   const { reduceMotion } = useTheme();
   const focusEpoch = useScreenFocusEpoch();
   const tourActive = useTourStore((s) => s.active);
-  const preset = STAGGER_PRESETS[family];
-  const delay = computeStaggerDelay(family, index);
+  // Boot completion changes gateBoot to gate while this same content is
+  // already visible. Do not blank every login field for a second entrance.
+  const initialFamily = useRef(family).current;
+  const entryFamily = initialFamily === 'gateBoot' && family === 'gate' ? initialFamily : family;
+  const preset = STAGGER_PRESETS[entryFamily];
+  const delay = computeStaggerDelay(entryFamily, index);
   const skip = disabled || reduceMotion || tourActive || useTourStore.getState().active || delay === null;
 
   const progress = useSharedValue(skip ? 1 : 0);
@@ -444,11 +451,17 @@ export const HeroTiltView: React.FC<HeroTiltViewProps> = ({
  * V11 press-scale interaction hook (`0.954` over `210ms CSS`).
  */
 export function useV11PressScale(disabled?: boolean, targetScale = V11_DURATIONS.pressScale) {
-  const { reduceMotion } = useTheme();
+  const { reduceMotion, isAppActive } = useTheme();
   const scale = useSharedValue(1);
+  const blocked = disabled || reduceMotion || !isAppActive;
+
+  // A request can disable the button before Pressable sends onPressOut.
+  useEffect(() => {
+    if (blocked) scale.value = 1;
+  }, [blocked, scale]);
 
   const onPressIn = () => {
-    if (disabled || reduceMotion) return;
+    if (blocked) return;
     scale.value = withTiming(targetScale, {
       duration: V11_DURATIONS.press,
       easing: EASE_CSS,
@@ -456,7 +469,7 @@ export function useV11PressScale(disabled?: boolean, targetScale = V11_DURATIONS
   };
 
   const onPressOut = () => {
-    if (disabled || reduceMotion) return;
+    if (blocked) return;
     scale.value = withTiming(1, {
       duration: V11_DURATIONS.press,
       easing: EASE_CSS,
