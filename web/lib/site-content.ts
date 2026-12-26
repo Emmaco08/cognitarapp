@@ -15,6 +15,23 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.24.2",
+    date: "December 26, 2026",
+    title: "More reliable exam saves",
+    summary: "Regular and Common Entrance exams now include the active session when saving on refresh and at time expiry.",
+    improvedItems: ["Exam pages and the live monitor use the same 90-second threshold for a lost connection."],
+    fixedItems: ["A page refresh can save progress without locking the exam. Studio still rejects saves from a computer after the attempt moves to another one."],
+  },
+  {
+    version: "v2.24.1",
+    date: "December 26, 2026",
+    title: "Safer updates and clearer recovery",
+    summary: "Studio checks for unfinished exams and verifies a local backup before it installs an update.",
+    newItems: ["Search local backups by date, file name or type. See which copies passed verification.", "See recent network activity and scheduled backup failures on the server dashboard."],
+    improvedItems: ["Studio checks backup files when you open Backups so a large archive no longer slows down startup.", "Review the exact backup and the effect of a restore before confirming."],
+    fixedItems: ["Update checks and install requests cannot run twice at the same time. Studio tries to reconnect the exam server if installation fails before handoff.", "Changing unrelated preferences no longer resets the backup timer."],
+  },
+  {
     version: "v2.24.0",
     date: "December 17, 2026",
     title: "Simpler setup and local exam dashboards",
