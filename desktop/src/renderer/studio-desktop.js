@@ -328,7 +328,7 @@
     const ctx = el.getContext("2d");
     if (!ctx) return;
     const w = el.width = 900, h = el.height = 560;
-    const start = performance.now();
+    let start;
     const paths = [$("#ct-c"), $("#ct-star")];
     const lengths = paths.map(path => path.getTotalLength());
     const dots = Array.from({length:660}, (_, i) => {
@@ -338,7 +338,8 @@
     });
     const color = getComputedStyle(el).color;
     function frame(now) {
-      const t = Math.min(1,(now-start)/1500);
+      if (start === undefined) start = now;
+      const t = Math.min(1,(now-start)/1450);
       ctx.clearRect(0,0,w,h);
       ctx.fillStyle = color;
       for (const d of dots) {
@@ -346,9 +347,9 @@
         const mix = p*p*(3-2*p), a = d.a+mix*1.8;
         const x = d.x*mix + Math.cos(a)*d.r*(1-mix);
         const y = d.y*mix + Math.sin(a)*d.r*.63*(1-mix);
-        ctx.globalAlpha = Math.max(0,Math.min(1,(t-d.lag)*7,(1-t)*4))*(.42+.58*mix);
+        ctx.globalAlpha = Math.max(0,Math.min(1,(t-d.lag)*7,(1-t)*3.3))*(.42+.58*mix);
         ctx.beginPath();
-        ctx.arc(w/2+x,h/2+y,1.6+.65*mix,0,Math.PI*2);
+        ctx.arc(w/2+x,h/2+y,1.9+.45*mix,0,Math.PI*2);
         ctx.fill();
       }
       if(t < 1 && el.isConnected) requestAnimationFrame(frame);
@@ -754,8 +755,7 @@
           showOnbOtpStep(res.email || emailVal, res.purpose || "signup_verify", res.message, res.challenge_token);
         } else if (res && res.ok && res.session) {
           renderCloudAccount(res.session);
-          setOnbCloudMsg("", "Cloud school account created and cached offline.");
-          toast("CogniTara Cloud account verified!");
+          setOnbCloudMsg("", "School account created.");
         } else {
           setOnbCloudMsg((res && res.message) || "Could not create account. Check your details and internet connection.", "");
         }
@@ -847,8 +847,7 @@
           onbPendingOtp = null;
           if (onbResendTimer) { clearInterval(onbResendTimer); onbResendTimer = null; }
           renderCloudAccount(res.session);
-          setOnbCloudMsg("", "Email verified.");
-          toast("Email verified. CogniTara Cloud account active!");
+          setOnbCloudMsg("", "Email verified. You’re signed in.");
           logEvent("licence", "ok", "i-shield", "<b>Cloud account verified via OTP</b> (" + esc(res.session.user.email) + ")");
         } else {
           setOnbCloudMsg((res && res.message) || "Invalid or expired 6-digit code. Try again or resend.", "");

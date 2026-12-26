@@ -296,7 +296,7 @@
 #launchMark svg,.launch-seal svg{fill:currentColor;stroke:none;width:84%;height:84%}
 #boot .boot__mark{visibility:hidden}
 #boot #bootDust{mask-image:none;opacity:1;max-width:none;width:450px;height:280px;color:var(--ink)}
-#win[data-mode=boot] .launch-seal{opacity:1;animation:gather .63s .92s var(--glide) backwards}
+#win[data-mode=boot] #boot.is-playing .launch-seal{opacity:1;animation:gather .53s 1.08s var(--glide) backwards}
 @keyframes gather{from{opacity:0;scale:.55;transform-origin:0 0}to{opacity:1;scale:1;transform-origin:0 0}}
 #boot .boot__foot{position:absolute;inset:auto 0 10% 0;margin:auto;text-align:center;justify-content:center;display:flex}
 #win #onb{grid-template-columns:clamp(216px,22vw,295px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);--edge:max(32px,(100% - 935px)/2)}
@@ -330,7 +330,7 @@
  #win #onb .split2{grid-template-columns:minmax(0,1fr)}
  #win #onb .stage--login{display:none}
 }
-@media(prefers-reduced-motion:reduce){#win *{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){#win *{animation-duration:1ms!important;animation-delay:0ms!important;animation-iteration-count:1!important;transition:none!important}#win .hub__arc{stroke-dashoffset:0}#win .hub__star{transform:none}}
 #win .uinst-backdrop{padding:12px;grid-template-rows:minmax(0,1fr)}
 #win #onb .welcome .lede{width:min(42ch,100%);max-width:100%}
 #win #onb .welcome__copy{width:100%}
