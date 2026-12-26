@@ -106,6 +106,7 @@ jobs:
           COGNITARA_TESTING_BYPASS_LICENSE: "1"
         run: |
           pytest `
+            tests/test_studio_maintenance.py `
             tests/test_windows_write_paths.py `
             tests/test_license_vault.py `
             tests/test_end_to_end_desktop_exam_flow.py `
@@ -591,10 +592,11 @@ jobs:
 
           Download **CogniTara-Studio-Setup-__VER__-x64.exe** for Windows. Back up your school data before upgrading. The other files are for Studio's built-in updater.
 
-          - Simpler school setup, clearer update status and a refreshed monochrome workspace.
-          - Updated local dashboards for teachers, administrators and students.
-          - Review generated questions together and approve the selection once.
-          - Stricter checks for Windows downloads and staged updates. Compatible installations can use the __PATCH_MB__ MB patch.
+          - Check unfinished exams and save a verified local backup before installing updates.
+          - Recover the exam server after an interrupted installation or restore.
+          - Search backups, see verification failures and confirm exactly which copy to restore.
+          - Show network activity measured over the last minute and prevent conflicting network changes.
+          - Compatible installations can use the __PATCH_MB__ MB patch.
           '@.Replace("__VER__", $pkgVer).Replace("__PATCH_MB__", "$patchMb")
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {

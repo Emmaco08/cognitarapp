@@ -314,10 +314,17 @@ export function computeFileSha256(filePath: string): Promise<string> {
   return computeRawFileSha256(filePath);
 }
 
+type InstallResult = { ok: boolean; canceled?: boolean; error?: string };
+
+function setupUrl(version: string): string {
+  return `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${version}/CogniTara-Studio-Setup-${version}-x64.exe`;
+}
+
 export interface UpdaterCallbacks {
   onStatusChanged: (state: UpdateStatusState) => void;
   onConfirmBeforeInstall: () => Promise<boolean>;
   onShutdownServicesForInstall: () => Promise<void>;
+  onInstallFailed?: () => Promise<void>;
   onFinalizeExitForInstall?: () => void;
   getAutoUpdateEnabled: () => boolean;
   getCloudUrl: () => string;
@@ -343,6 +350,8 @@ export class StudioUpdater {
   private downloadInFlight: Promise<{ ok: boolean; state: UpdateStatusState }> | null = null;
   private downloadCancelRequested = false;
   private installInProgress = false;
+  private checking?: Promise<UpdateStatusState>;
+  private installing?: Promise<InstallResult>;
   private autoDownloadTriggeredForVersion: string | null = null;
   private autoDownloadDismissedForVersion: string | null = null;
   private autoUpdaterUpdateAvailable = false;
@@ -549,7 +558,7 @@ export class StudioUpdater {
         parsed &&
         typeof parsed.toVersion === "string" &&
         parsed.toVersion.replace(/^v/i, "") === installed;
-      if (isFresh && versionMatches) {
+      if (isFresh && versionMatches && deltaResult?.ok !== false) {
         return {
           ...parsed,
           toVersion: installed,
@@ -662,6 +671,8 @@ export class StudioUpdater {
               return resolve({ ok: false, status, body: null });
             }
             let body = "";
+            res.on("error", () => resolve({ ok:false, status:0, body:null, networkError:true }));
+            res.on("aborted", () => resolve({ ok:false, status:0, body:null, networkError:true }));
             res.setEncoding("utf8");
             res.on("data", (chunk) => {
               body += chunk;
@@ -714,12 +725,14 @@ export class StudioUpdater {
       return { manifest: null, status: res.status, networkError: res.networkError };
     }
     try {
-      const parsed = JSON.parse(res.body) as DeltaPatchManifest;
+      const parsed = JSON.parse(res.body.replace(/^\uFEFF/, "")) as DeltaPatchManifest;
       if (
         !parsed ||
         typeof parsed.runtime_fingerprint !== "string" ||
-        typeof parsed.patch_filename !== "string" ||
-        typeof parsed.patch_sha256 !== "string" ||
+        parsed.version !== cleanVer || parsed.schema_version !== 1 ||
+        !["Patch","Delta"].some(kind => parsed.patch_filename === `CogniTara-Studio-${kind}-${cleanVer}-x64.zip`) ||
+        !/^[0-9a-f]{64}$/i.test(parsed.patch_sha256 || "") ||
+        !Number.isSafeInteger(parsed.patch_size_bytes) || parsed.patch_size_bytes <= 0 ||
         !Array.isArray(parsed.files) ||
         parsed.files.length === 0
       ) {
@@ -745,7 +758,7 @@ export class StudioUpdater {
     }
     const fetched = await this.fetchDeltaManifestDetailed(version);
     if (!fetched.manifest) {
-      if (fetched.networkError) {
+      if (fetched.networkError || fetched.status !== 404) {
         return {
           kind: "network_error",
           reason: "Could not reach GitHub Releases to check update package metadata.",
@@ -838,10 +851,10 @@ export class StudioUpdater {
   public async fetchUpdatePolicy(): Promise<UpdatePolicyInfo | null> {
     const cloudBase = this.callbacks.getCloudUrl().replace(/\/+$/, "");
     const raw = await this.fetchTextWithRedirects(`${cloudBase}/api/v1/updates/policy`);
-    if (!raw) return this.policy;
+    if (!raw) return null;
     try {
       const parsed = JSON.parse(raw);
-      if (!parsed?.ok || !/^v?\d+\.\d+\.\d+$/i.test(String(parsed.latest_version))) return this.policy;
+      if (!parsed?.ok || !/^v?\d+\.\d+\.\d+$/i.test(String(parsed.latest_version))) return null;
       const highlights: DesktopReleaseNoteItem[] = Array.isArray(parsed.release_notes)
         ? parsed.release_notes
             .filter((x: any) => x && typeof x.text === "string" && x.text.trim())
@@ -876,10 +889,12 @@ export class StudioUpdater {
         free_trial_days: Math.max(0, Number(parsed.free_trial_days ?? 14)),
       };
       this.policy = info;
-      this.reconcilePolicyIntoState(info);
+      if (!this.checking && !this.downloadInFlight && !this.installing && this.state.status !== "downloaded") {
+        this.reconcilePolicyIntoState(info);
+      }
       return info;
     } catch {
-      return this.policy;
+      return null;
     }
   }
 
@@ -903,15 +918,13 @@ export class StudioUpdater {
       : policy.update_message || null;
 
     const highlights =
-      policy.release_notes.length > 0
+      policy.latest_version === targetVer && policy.release_notes.length > 0
         ? policy.release_notes
         : this.state.releaseHighlights && this.state.releaseHighlights.length > 0
         ? this.state.releaseHighlights
         : parseNotesToHighlights(this.state.releaseNotes);
 
-    const downloadUrl =
-      policy.download_url ||
-      `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${targetVer}/CogniTara-Studio-Setup-${targetVer}-x64.exe`;
+    const downloadUrl = setupUrl(targetVer);
 
     if (belowLatest) {
       const keepActiveStatus = this.isBusyOrReadyFor(targetVer);
@@ -919,7 +932,7 @@ export class StudioUpdater {
         status: keepActiveStatus ? this.state.status : "available",
         availableVersion: targetVer,
         releaseTitle:
-          policy.release_title || this.state.releaseTitle || `CogniTara Studio v${targetVer}`,
+          (policy.latest_version === targetVer && policy.release_title) || this.state.releaseTitle || `CogniTara Studio v${targetVer}`,
         releaseHighlights: highlights,
         releaseNotes:
           this.state.releaseNotes ||
@@ -936,7 +949,7 @@ export class StudioUpdater {
         forced: false,
         forceReason: null,
         minRequiredVersion: policy.min_desktop_version,
-        releaseTitle: policy.release_title || this.state.releaseTitle,
+        releaseTitle: (policy.latest_version === targetVer && policy.release_title) || this.state.releaseTitle,
         releaseHighlights: highlights,
         downloadUrl,
       });
@@ -1413,6 +1426,14 @@ export class StudioUpdater {
   }
 
   public async checkForUpdates(): Promise<UpdateStatusState> {
+    if (this.installing) return this.getState();
+    if (this.checking) return this.checking;
+    this.checking = this.checkRelease();
+    try { return await this.checking; }
+    finally { this.checking = undefined; }
+  }
+
+  private async checkRelease(): Promise<UpdateStatusState> {
     if (this.installInProgress || this.state.status === "installing") {
       return this.getState();
     }
@@ -1437,8 +1458,10 @@ export class StudioUpdater {
     );
     if (hasStagedDelta || hasStagedFull) {
       const stagedVer = hasStagedDelta ? this.stagedDeltaVersion : this.stagedFullInstallerVersion;
-      await this.fetchUpdatePolicy().catch(() => null);
-      if (!this.policy || !stagedVer || !semverLt(stagedVer, this.policy.latest_version)) {
+      const pending = await this.fetchUpdatePolicy().catch(() => null);
+      if (this.installing || this.downloadInFlight || !pending || !stagedVer || !semverLt(stagedVer, pending.latest_version)) {
+        if (pending?.latest_version === stagedVer && !this.installing) this.reconcilePolicyIntoState(pending);
+
         return this.getState();
       }
       // Superseded by an even newer release: clear stale staged pointers
@@ -1498,11 +1521,13 @@ export class StudioUpdater {
       this.stagedDeltaVersion = null;
     }
 
-    // Populate metadata from HQ policy + GitHub Release
+    // Never pair an older HQ release with the selected GitHub installer.
+    const matching = policy?.latest_version === targetVer ? policy : null;
+    const github = gh?.version === targetVer ? gh : null;
     const highlights =
-      policy && policy.release_notes.length > 0
-        ? policy.release_notes
-        : parseNotesToHighlights(gh?.notes || null);
+      matching && matching.release_notes.length > 0
+        ? matching.release_notes
+        : parseNotesToHighlights(github?.notes || null);
     const belowMin = Boolean(
       policy?.min_desktop_version && semverLt(this.state.currentVersion, policy.min_desktop_version)
     );
@@ -1513,21 +1538,21 @@ export class StudioUpdater {
           ? `CogniTara Studio v${policy?.min_desktop_version} or newer is required by CogniTara HQ.`
           : `CogniTara HQ requires updating to CogniTara Studio v${targetVer} before continuing.`)
       : policy?.update_message || null;
-    const downloadUrl =
-      policy?.download_url ||
-      `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${targetVer}/CogniTara-Studio-Setup-${targetVer}-x64.exe`;
+    const downloadUrl = setupUrl(targetVer);
 
     this.setState({
       status: "available",
       availableVersion: targetVer,
-      releaseTitle: policy?.release_title || gh?.title || `CogniTara Studio v${targetVer}`,
-      releaseNotes: gh?.notes || highlights.map((h) => `[${h.tag.toUpperCase()}] ${h.text}`).join("\n") || null,
+      releaseTitle: matching?.release_title || github?.title || `CogniTara Studio v${targetVer}`,
+      releaseNotes: github?.notes || highlights.map((h) => `[${h.tag.toUpperCase()}] ${h.text}`).join("\n") || null,
       releaseHighlights: highlights,
       forced,
       forceReason,
       minRequiredVersion: policy?.min_desktop_version || null,
       downloadUrl,
       percent: 0,
+      patchSizeBytes: null,
+      installError: null,
       bytesPerSecond: 0,
       transferred: 0,
       total: 0,
@@ -1537,6 +1562,7 @@ export class StudioUpdater {
 
     // Probe Tier 1 Delta Patch compatibility FIRST so electron-updater is completely skipped when delta matches!
     const probe = await this.probeDeltaCompatibilityDetailed(targetVer);
+    if (this.downloadInFlight || this.installing || this.state.status === "downloaded") return this.getState();
     if (probe.kind === "compatible") {
       const adopted = await this.tryAdoptCachedDelta(targetVer, probe.manifest);
       if (adopted) {
@@ -1580,7 +1606,7 @@ export class StudioUpdater {
   }
 
   public async downloadUpdate(): Promise<{ ok: boolean; state: UpdateStatusState }> {
-    if (this.installInProgress || this.state.status === "installing") {
+    if (this.installing || this.installInProgress || this.state.status === "installing") {
       return { ok: false, state: this.getState() };
     }
     if (this.downloadInFlight) {
@@ -1604,7 +1630,7 @@ export class StudioUpdater {
       .replace(/^v/i, "")
       .trim();
 
-    if (!targetVer) {
+    if (!targetVer || !semverLt(this.state.currentVersion, targetVer)) {
       return { ok: false, state: this.getState() };
     }
 
@@ -1631,6 +1657,7 @@ export class StudioUpdater {
     // Tier 1 (Primary Fast Path): Small ~4 to 7 MB Delta Patch ZIP via parallel Range downloader
     if (process.platform === "win32") {
       const probe = await this.probeDeltaCompatibilityDetailed(targetVer);
+      if (this.downloadCancelRequested) return {ok:false, state:this.getState()};
       if (probe.kind === "compatible") {
         const manifest = probe.manifest;
 
@@ -1760,7 +1787,7 @@ export class StudioUpdater {
 
       if (probe.kind === "network_error") {
         this.setState({
-          status: "offline",
+          status: "error",
           autoUpdating: false,
           error: "Could not reach GitHub Releases. Check your connection and retry.",
         });
@@ -1795,6 +1822,7 @@ export class StudioUpdater {
         });
 
         const sumsText = await this.fetchTextWithRedirects(sumsUrl);
+        if (this.downloadCancelRequested) throw new Error("DOWNLOAD_CANCELED");
         const expectedSha = this.parseExpectedSha256(sumsText, updateAssetName);
         if (!expectedSha) throw new Error("Could not verify the Windows download. Reconnect and retry.");
 
@@ -1932,10 +1960,51 @@ export class StudioUpdater {
 
   public skipHelperRelaunchForTests = false;
 
-  public async installUpdateNow(): Promise<{ ok: boolean; canceled?: boolean; error?: string }> {
-    if (this.installInProgress) {
-      return { ok: true };
+  public installUpdateNow(): Promise<InstallResult> {
+    return this.runInstaller(false);
+  }
+
+  public installViaSetup(): Promise<InstallResult> {
+    return this.runInstaller(true);
+  }
+
+  private async runInstaller(setup: boolean): Promise<InstallResult> {
+    if (this.installing) return this.installing;
+    if (this.checking) await this.checking;
+    if (this.installing) return this.installing;
+    if (this.installInProgress || this.downloadInFlight || this.state.status === "downloading") {
+      return {ok:false, error:"Wait for the current update operation to finish."};
     }
+    const prior = this.state.status;
+    this.installing = (async () => {
+      let result: InstallResult;
+      try {
+        result = await (setup ? this.launchSetup() : this.launchUpdate());
+      } catch (err) {
+        result = {ok:false, error:sanitizeUpdateError(err)};
+      }
+      if (!result.ok && !result.canceled) {
+        let error = result.error || "The update did not start.";
+        try {
+          await this.callbacks.onInstallFailed?.();
+        } catch {
+          error += " Reopen Studio to reconnect the exam server.";
+        }
+        this.installInProgress = false;
+        if (this.state.status !== "error") {
+          this.setState({status: prior === "downloaded" ? "downloaded" : "error",
+            installError:error, installPercent:0, installStage:null, installDetail:null,
+            ...(prior === "downloaded" ? {} : {error})});
+        }
+        return {ok:false,error};
+      }
+      return result;
+    })();
+    try { return await this.installing; }
+    finally { this.installing = undefined; }
+  }
+
+  private async launchUpdate(): Promise<InstallResult> {
     if (this.state.status !== "downloaded") {
       return { ok: false, error: "no_downloaded_update" };
     }
@@ -2005,8 +2074,8 @@ export class StudioUpdater {
     this.setState({
       status: "installing",
       installPercent: 18,
-      installStage: "Stopping local exam server…",
-      installDetail: "Saving exam records and closing local connections",
+      installStage: "Checking exams and making a safety backup…",
+      installDetail: "Installation waits until all exams are finished.",
     });
     await this.callbacks.onShutdownServicesForInstall();
 
@@ -2420,7 +2489,7 @@ export class StudioUpdater {
    * `SHA256SUMS.txt` is available, saves exam records & stops the LAN server, and
    * opens the Setup wizard directly via Electron's native C++ `shell.openPath(...)`.
    */
-  public async installViaSetup(): Promise<{ ok: boolean; canceled?: boolean; error?: string }> {
+  private async launchSetup(): Promise<InstallResult> {
     if (this.installInProgress) {
       return { ok: true };
     }
@@ -2434,7 +2503,7 @@ export class StudioUpdater {
       .replace(/^v/i, "")
       .trim();
 
-    if (!targetVer) {
+    if (!targetVer || !semverLt(this.state.currentVersion, targetVer)) {
       return { ok: false, error: "No target update version available." };
     }
 
@@ -2451,13 +2520,7 @@ export class StudioUpdater {
       (process.platform === "win32" ? "C:\\ProgramData\\CogniTara" : app.getPath("userData"));
     const workDir = this.resolveDeltaWorkDir(dataDir);
     const setupAssetName = `CogniTara-Studio-Setup-${targetVer}-x64.exe`;
-    const candidatePolicyUrl = String(
-      this.state.downloadUrl || this.policy?.download_url || ""
-    ).trim();
-    const directSetupUrl =
-      candidatePolicyUrl && /\.exe(\?|$)/i.test(candidatePolicyUrl)
-        ? candidatePolicyUrl
-        : `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${targetVer}/${setupAssetName}`;
+    const directSetupUrl = setupUrl(targetVer);
     const sumsUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${targetVer}/SHA256SUMS.txt`;
     const destSetup = path.join(workDir, setupAssetName);
 
@@ -2507,7 +2570,7 @@ export class StudioUpdater {
       this.setState({
         status: "installing",
         installPercent: 85,
-        installStage: "Stopping local exam server…",
+        installStage: "Checking exams and making a safety backup…",
         installDetail: "Saving exam records before launching Setup",
       });
       await this.callbacks.onShutdownServicesForInstall();

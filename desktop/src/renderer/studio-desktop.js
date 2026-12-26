@@ -52,7 +52,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.24.0",
+    version: "2.24.1",
     activeView: "home",
     cloudAccount: null,
     onlinePortal: null,
@@ -1941,6 +1941,8 @@
   var core = $("#core");
   function setServer(s) {
     state.server = s;
+    syncNetworkLock();
+    if (s !== "running") {state.activity = null; state.devices = 0; state.samples.fill(0);}
     core.dataset.state = s;
     var labels = { stopped: "Server stopped", starting: "Starting…", running: "Server running", stopping: "Stopping…", locked: "Locked" };
     var subs = { stopped: "Ready when you are", starting: "Checking licence", running: state.ip + ":" + state.port, stopping: "Saving answers", locked: "See details" };
@@ -2099,11 +2101,26 @@
 
   /* ---- live telemetry polling & 1-second UI tick ---- */
   var pollTimer = null;
+  var polling = false;
+  $("#retryActivity").onclick = pollTelemetryNow;
   async function pollTelemetryNow() {
-    if (!bridge) return;
+    if (!bridge || polling) return;
+    polling = true;
+    try { await updateTelemetry(); } finally { polling = false; }
+  }
+  async function updateTelemetry() {
     var res = await bridge.getTelemetry().catch(function () { return null; });
-    if (!res || !res.ok) return;
-
+    $("#activityWarning").hidden = Boolean(res && res.ok);
+    if (!res || !res.ok) {
+      state.activity = null;
+      state.samples.fill(0);
+      paintStats();
+      return;
+    }
+    $("#backupWarning").hidden = !res.backupWarning;
+    state.activity = res.activity && res.activity.ok ? res.activity : null;
+    state.devices = state.activity ? state.activity.clients : 0;
+    state.samples = new Array(60).fill(0).concat(state.activity ? state.activity.samples : new Array(60).fill(0));
     if (res.serverState && res.serverState !== state.server && state.server !== "starting" && state.server !== "stopping") {
       setServer(res.serverState);
     }
@@ -2124,7 +2141,7 @@
       state.liveExams = res.live.active_exams || [];
       state.attention = res.live.attention || [];
       state.writing = res.live.total_writing || 0;
-      state.devices = state.server === "running" ? Math.max(state.writing, state.writing > 0 ? state.writing + 1 : 0) : 0;
+
     }
     if (res.license) {
       state.license = res.license;
@@ -2154,23 +2171,23 @@
       var s = Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000));
       $("#stUptime").textContent = pad(Math.floor(s / 3600)) + ":" + pad(Math.floor(s / 60) % 60) + ":" + pad(s % 60);
       $("#stUptimeSub").textContent = "Since " + new Date(state.startedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      var rate = state.writing > 0 ? state.writing * 0.8 + 1.5 : 0.8;
-      state.samples.push(rate);
-    } else {
-      state.samples.push(0);
     }
-    state.samples.shift();
+    if (!bridge) {
+      state.samples.push(state.server === "running" ? state.writing * 0.8 : 0);
+      state.samples.shift();
+    }
     drawPulse();
     drawSpark();
     var perMin = Math.round(state.samples.slice(-60).reduce(function (a, b) { return a + b; }, 0));
-    $("#pulseRate").textContent = perMin.toLocaleString() + " requests/min";
+    $("#pulseRate").textContent = bridge && !state.activity && state.server === "running" ? "Waiting for activity" : perMin.toLocaleString() + " requests/min";
     core.style.setProperty("--beat", Math.max(900, 2600 - state.writing * 22) + "ms");
     if (drainLeft > 0 && state.mode === "lock") tickDrain();
   }, 1000);
 
   function paintStats() {
-    $("#stDevices").textContent = String(state.devices);
-    $("#stDevicesSub").textContent = state.server === "running" ? "On the school network" : "Server is off";
+    var waiting = bridge && !state.activity && state.server === "running";
+    $("#stDevices").textContent = waiting ? "—" : String(state.devices);
+    $("#stDevicesSub").textContent = state.server === "running" ? (waiting ? "Waiting for network data" : "Unique addresses · 60s") : "Server is off";
     var running = state.liveExams.length;
     $("#stExams").textContent = String(running);
     $("#stWriting").textContent = String(state.writing);
@@ -2465,19 +2482,42 @@
   function renderBackups() {
     $("#bkDirPath").textContent = state.backupDir;
     var tbody = $("#bkTable tbody");
+    var verified = state.backups.filter(function(b){return b.verified;}).length;
+    $("#copiesStatus").textContent = state.copyError || (state.backups.length ? verified + " verified · " + (state.backups.length - verified) + " failed" : "No copies saved");
+    if (state.copyError) { tbody.innerHTML = ""; return; }
     if (!state.backups.length) {
       tbody.innerHTML = "<tr><td colspan='5' style='text-align:center;color:var(--ink-3);padding:24px'>No local backups yet. Click Local backup to create a verified copy.</td></tr>";
       return;
     }
+    var filter = $("#copiesFilter").value.trim().toLowerCase();
     tbody.innerHTML = state.backups.map(function (b, i) {
+      if (![b.filename,b.created_label,b.type,b.verified?"verified":"failed"].join(" ").toLowerCase().includes(filter)) return "";
       return "<tr><td><strong>" + esc(b.created_label) + "</strong><em class='mono'>" + esc(b.filename) + "</em></td>" +
         "<td>" + esc(b.type) + "</td><td class='mono'>" + esc(b.size_label) + "</td>" +
-        "<td><span class='pill pill--ok'>" + (b.verified ? "Verified" : "Unchecked") + "</span></td>" +
+        "<td><span class='pill " + (b.verified ? "pill--ok" : "failed-copy") + "'>" + (b.verified ? "Verified" : "Failed") + "</span></td>" +
         "<td><div class='row-actions'>" +
-        "<button class='btn btn--ghost btn--sm' data-restore='" + i + "'><svg><use href='#i-restore'/></svg>Restore</button>" +
+        "<button class='btn btn--ghost btn--sm' data-restore='" + i + "'" + (b.verified ? "" : " disabled title='Verification failed'") + "><svg><use href='#i-restore'/></svg>Restore</button>" +
         "<button class='btn btn--ghost btn--sm' data-del-local='" + i + "' style='color:var(--bad)'>Delete</button>" +
         "</div></td></tr>";
-    }).join("");
+    }).join("") || "<tr><td colspan='5'>No matching backups</td></tr>";
+  }
+  $("#copiesFilter").oninput = renderBackups;
+  $("#copiesRefresh").onclick = refreshBackups;
+  $("#reviewBackup").onclick = $("#updateCopies").onclick = function(){clearSubflow(); showView("backups");};
+  function confirmCopy(entry, restore) {
+    var d = $("#copyDialog");
+    $("#copyTitle").textContent = restore ? "Restore school records?" : "Delete this backup?";
+    $("#copyDescription").textContent = restore
+      ? "Studio saves a safety copy, then replaces current records with this backup. Finish all exams first. Anyone connected will need to reconnect."
+      : "This permanently removes the selected file from this computer. Your current records stay unchanged.";
+    $("#copyDate").textContent = entry.created_label + " · " + entry.size_label;
+    $("#copyName").textContent = entry.filename;
+    $("#copyConfirm").textContent = restore ? "Restore records" : "Delete backup";
+    d.returnValue = "";
+    return new Promise(function(resolve) {
+      d.onclose = function(){resolve(d.returnValue === "yes");};
+      d.showModal();
+    });
   }
 
   function renderCloudBackups() {
@@ -2763,8 +2803,18 @@
 
   async function refreshBackups() {
     if (!bridge) return;
+    var seq = state.backupSeq = (state.backupSeq || 0) + 1;
+    $("#copiesStatus").textContent = "Checking backups…";
+    $("#copiesRefresh").disabled = true;
     var res = await bridge.listBackups().catch(function () { return null; });
-    if (res && res.ok) {
+    if (state.backupSeq !== seq) return;
+    $("#copiesRefresh").disabled = false;
+    state.copyError = "";
+    if (!res || !res.ok) {
+      state.copyError = (res && res.message) || "Could not read backups. Check the folder and retry.";
+      state.backups = [];
+      renderBackups();
+    } else {
       state.backups = res.backups || [];
       if (res.backup_dir) state.backupDir = res.backup_dir;
       renderBackups();
@@ -2958,12 +3008,13 @@
     setTimeout(function () { prog.hidden = true; bar.style.setProperty("--p", "0"); btn.disabled = false; }, 550);
 
     if (res && res.ok) {
+      state.copyError = "";
       if (res.backup) state.backups.unshift(res.backup);
       renderBackups();
       toast("Backup saved and verified");
       logEvent("backup", "ok", "i-backup", "<b>Manual backup</b> saved (" + esc(res.backup ? res.backup.filename : "exam.db") + ")");
     } else {
-      toast("Backup failed: " + ((res && res.error) || "error"));
+      toast((res && (res.message || res.error)) || "Could not save this backup.");
     }
   });
 
@@ -2972,15 +3023,7 @@
     if (delBtn) {
       var delEntry = state.backups[+delBtn.dataset.delLocal];
       if (!delEntry) return;
-      if (!delBtn.dataset.armed) {
-        delBtn.dataset.armed = "1";
-        delBtn.textContent = "Confirm delete";
-        setTimeout(function () {
-          if (delBtn.dataset.armed) { delete delBtn.dataset.armed; delBtn.textContent = "Delete"; }
-        }, 3800);
-        return;
-      }
-      delete delBtn.dataset.armed;
+      if (!await confirmCopy(delEntry,false)) return;
       delBtn.disabled = true;
       delBtn.textContent = "Deleting…";
       if (bridge && bridge.deleteLocalBackup) {
@@ -2999,26 +3042,17 @@
 
     var b = e.target.closest("[data-restore]"); if (!b) return;
     var entry = state.backups[+b.dataset.restore];
-    if (!entry) return;
-    if (!b.dataset.armed) {
-      b.dataset.armed = "1";
-      b.textContent = "Click to confirm";
-      setTimeout(function () {
-        if (b.dataset.armed) { delete b.dataset.armed; b.innerHTML = "<svg><use href='#i-restore'/></svg>Restore"; }
-      }, 3800);
-      return;
-    }
-    delete b.dataset.armed;
+    if (!entry || !entry.verified || !await confirmCopy(entry,true)) return;
     b.disabled = true;
     b.textContent = "Restoring…";
     if (bridge) {
       var res = await bridge.restoreBackup(entry.filename).catch(function () { return null; });
       if (res && res.ok) {
-        toast("Restored from " + entry.filename + " (safety copy saved).");
+        toast(res.restartRequired ? "Restored. Start the exam server again." : "Restored from " + entry.filename + " (safety copy saved).");
         logEvent("backup", "warn", "i-restore", "<b>Database restored</b> from " + esc(entry.filename));
         await refreshBackups();
       } else {
-        toast("Restore failed: " + ((res && res.error) || "error"));
+        toast((res && (res.message || res.error)) || "Could not restore this backup.");
       }
     }
     b.disabled = false;
@@ -3155,7 +3189,7 @@
     $("#setAutoStart").checked = Boolean(state.settings.autoStartServer);
     if ($("#setAutoUpdate")) $("#setAutoUpdate").checked = state.settings.autoUpdate !== false;
     $("#setPort").value = String(state.settings.port || 5000);
-    $("#setPortHint").textContent = "Change only if another program uses " + (state.settings.port || 5000) + ".";
+    syncNetworkLock();
     $("#setLanOnly").checked = Boolean(state.settings.lanOnly);
     $("#bkSchedule").value = state.settings.backupSchedule || "30m";
     syncSettingsSchoolUI();
@@ -3176,24 +3210,34 @@
       toast(this.checked ? "Automatic updates turned on." : "Automatic updates turned off. You will be reminded when updates arrive.");
     });
   }
-  $("#setLanOnly").addEventListener("change", function () {
-    state.settings.lanOnly = this.checked;
-    if (bridge) bridge.updateSettings({ lanOnly: this.checked }).catch(function () {});
-  });
-  $("#setPort").addEventListener("change", function () {
-    var v = parseInt(this.value, 10);
-    if (isNaN(v) || v < 1024 || v > 65535) {
+  function syncNetworkLock() {
+    var locked = ["starting","running","stopping"].includes(state.server);
+    $("#setPort").disabled = $("#setLanOnly").disabled = locked;
+    $("#setPortHint").textContent = locked ? "Stop the server to change network settings." : "Use a port from 1024 to 65535.";
+  }
+  async function saveNetworkSetting(key,value) {
+    var change = {};
+    change[key] = value;
+    var result = bridge ? await bridge.updateSettings(change).catch(function(){return null;}) : {ok:true};
+    if (!result || !result.ok) {
+      syncSettingsUI();
+      toast((result && result.message) || "Unable to save network settings.");
+      return;
+    }
+    state.settings[key] = value;
+    if (key === "port") { state.port = value; syncAddr(false); }
+    toast("Network settings saved.");
+  }
+  $("#setLanOnly").onchange = function(){saveNetworkSetting("lanOnly",this.checked);};
+  $("#setPort").onchange = function(){
+    var v = Number(this.value);
+    if (!/^\d+$/.test(this.value) || !Number.isInteger(v) || v < 1024 || v > 65535) {
       this.value = String(state.port);
       toast("Port must be between 1024 and 65535");
       return;
     }
-    state.port = v;
-    state.settings.port = v;
-    $("#setPortHint").textContent = "Change only if another program uses " + v + ".";
-    syncAddr(false);
-    if (bridge) bridge.updateSettings({ port: v }).catch(function () {});
-    toast("Port updated to " + v + ". Restart the server to apply.");
-  });
+    saveNetworkSetting("port",v);
+  };
 
   /* ---- Legacy Database (exam.db) Migration Import ---- */
   var pendingLegacyFilePath = "";
@@ -4024,6 +4068,11 @@
   function renderUpdateState(upd) {
     if (!upd) return;
     state.updateState = upd;
+    $("#updateBadge").hidden = !upd.status || upd.status === "idle";
+    $("#updateBadge").textContent = ({checking:"Checking…",available:"Available",downloading:"Downloading",downloaded:"Ready to install",installing:"Installing",offline:"Offline",error:"Needs attention","not-available":"Up to date"})[upd.status] || "Studio";
+    $("#updateTime").textContent = upd.checkedAt ? "Last check · " + new Date(upd.checkedAt).toLocaleString([], {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}) : "";
+    if (upd.status === "downloading") $("#updTrackWrap").setAttribute("aria-valuenow",Math.round(upd.percent || 0));
+    else $("#updTrackWrap").removeAttribute("aria-valuenow");
     var sub = $("#updSubtitle");
     var box = $("#updBox");
     var title = $("#updStateTitle");
@@ -4071,8 +4120,8 @@
     }
     if (inlineErr) {
       var hasErrText = Boolean(upd.error && (upd.status === "error" || upd.status === "offline"));
-      inlineErr.hidden = !hasErrText;
-      inlineErr.textContent = hasErrText ? upd.error : "";
+      inlineErr.hidden = !hasErrText && !(upd.status === "downloaded" && upd.installError);
+      inlineErr.textContent = hasErrText ? upd.error : upd.installError || "";
     }
 
     var deltaSizeLabel = upd.patchSizeBytes ? fmtBytes(upd.patchSizeBytes) : "";
@@ -4248,8 +4297,8 @@
     if (!bridge) {
       var base = state.updateState || {
         currentVersion: "2.10.3",
-        availableVersion: "2.24.0",
-        releaseTitle: "CogniTara Studio 2.24.0",
+        availableVersion: "2.24.1",
+        releaseTitle: "CogniTara Studio 2.24.1",
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024
       };
@@ -4297,7 +4346,7 @@
     uinstDemoTimers = [];
     var base = Object.assign({
       currentVersion: "2.10.3",
-      availableVersion: "2.24.0",
+      availableVersion: "2.24.1",
       updateMode: "delta",
       patchSizeBytes: 5.1 * 1024 * 1024
     }, state.updateState || {});
@@ -4322,7 +4371,7 @@
     uinstDemoTimers.push(setTimeout(function () {
       showRecentUpdateFinishCard({
         fromVersion: base.currentVersion || "2.10.3",
-        toVersion: base.availableVersion || "2.24.0",
+        toVersion: base.availableVersion || "2.24.1",
         installDir: "C:\\Program Files\\CogniTara Studio",
         dataDir: "C:\\ProgramData\\CogniTara",
         updateMode: base.updateMode || "delta",
@@ -5807,8 +5856,8 @@
       var customPct = parseFloat(params.get("pct") || "");
       var baseDelta = {
         currentVersion: "2.10.3",
-        availableVersion: "2.24.0",
-        releaseTitle: "CogniTara Studio 2.24.0",
+        availableVersion: "2.24.1",
+        releaseTitle: "CogniTara Studio 2.24.1",
         releaseHighlights: sampleHighlights,
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024,
@@ -5867,10 +5916,10 @@
         var isForcedDl = updParam === "forced-downloading";
         renderUpdateState(Object.assign({}, baseDelta, {
           status: isForcedDl ? "downloading" : "available",
-          minRequiredVersion: "2.24.0",
-          releaseTitle: "CogniTara Studio 2.24.0 Delta Update",
+          minRequiredVersion: "2.24.1",
+          releaseTitle: "CogniTara Studio 2.24.1 Delta Update",
           forced: true,
-          forceReason: "Mandatory v2.24.0 update required by CogniTara HQ before hosting exams.",
+          forceReason: "Mandatory v2.24.1 update required by CogniTara HQ before hosting exams.",
           percent: isForcedDl ? (isNaN(customPct) ? 52.5 : customPct) : 0,
           bytesPerSecond: isForcedDl ? 2.1 * 1024 * 1024 : 0,
           transferred: isForcedDl ? 2.7 * 1024 * 1024 : 0,
@@ -5907,7 +5956,7 @@
       } else if (updParam === "install-finish") {
         showRecentUpdateFinishCard({
           fromVersion: "2.10.3",
-          toVersion: "2.24.0",
+          toVersion: "2.24.1",
           installDir: "C:\\Program Files\\CogniTara Studio",
           dataDir: "C:\\ProgramData\\CogniTara",
           updateMode: "delta",

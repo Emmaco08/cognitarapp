@@ -560,7 +560,10 @@ def create_app(config_class=Config):
 
     @app.route("/health")
     def health_check():
-        return {"status": "ok", "service": "CogniTara Offline Examination Portal"}, 200
+        health = {"status": "ok", "service": "CogniTara Offline Examination Portal"}
+        if os.environ.get("COGNITARA_ENGINE_INSTANCE"):
+            health["instance"] = os.environ["COGNITARA_ENGINE_INSTANCE"]
+        return health, 200
 
     # Register all modular blueprints
     for bp in ALL_BLUEPRINTS:

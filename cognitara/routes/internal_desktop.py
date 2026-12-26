@@ -11,6 +11,11 @@ from __future__ import annotations
 
 import base64
 import gzip
+import ipaddress
+import threading
+from collections import Counter
+from functools import lru_cache
+from pathlib import Path
 import hashlib
 import hmac
 import json
@@ -80,6 +85,73 @@ def _authenticate_desktop_request():
     return None
 
 
+# Keep a bounded, process-local window of actual LAN requests. No address
+# leaves this process and Studio polling is excluded from the measurements.
+_activity_lock = threading.Lock()
+_activity_seconds = Counter()
+_last_seen = {}
+
+
+def _expire_activity(now):
+    for t in tuple(_activity_seconds):
+        if t <= now - 60:
+            del _activity_seconds[t]
+    for addr, seen in tuple(_last_seen.items()):
+        if seen <= now - 60:
+            del _last_seen[addr]
+
+
+@internal_desktop_bp.before_app_request
+def _restrict_managed_lan():
+    if os.environ.get("COGNITARA_DESKTOP_MANAGED") != "1":
+        return
+    remote = request.remote_addr or ""
+    if os.environ.get("COGNITARA_LAN_ONLY") == "1":
+        try:
+            addr = ipaddress.ip_address(remote)
+            addr = getattr(addr, "ipv4_mapped", None) or addr
+            if not (addr.is_private or addr.is_loopback or addr.is_link_local):
+                return jsonify(ok=False, error="school_network_only"), 403
+        except ValueError:
+            return jsonify(ok=False, error="unknown_client"), 403
+    if remote in _LOOPBACK_ADDRS or request.path.startswith(("/api/internal/", "/static/", "/health")):
+        return
+    now = int(time.monotonic())
+    with _activity_lock:
+        if now not in _activity_seconds:
+            _expire_activity(now)
+        _activity_seconds[now] += 1
+        if len(_last_seen) < 4096 or remote in _last_seen:
+            _last_seen[remote] = now
+
+
+@internal_desktop_bp.route("/activity", methods=["GET"])
+def api_internal_activity():
+    now = int(time.monotonic())
+    with _activity_lock:
+        _expire_activity(now)
+        return jsonify(ok=True, clients=len(_last_seen), requests=sum(_activity_seconds.values()),
+                       samples=[_activity_seconds[t] for t in range(now - 59, now + 1)])
+
+
+@internal_desktop_bp.route("/maintenance-status", methods=["GET"])
+def api_internal_maintenance_status():
+    # Unlike the monitor, never treat a degraded query as an empty exam hall.
+    conn = None
+    try:
+        conn = get_db_connection()
+        row = conn.execute("""
+            SELECT (SELECT COUNT(*) FROM scores WHERE status='in_progress') +
+                   (SELECT COUNT(*) FROM ce_attempts WHERE status='in_progress')
+        """).fetchone()
+        return jsonify(ok=True, attempts=int(row[0]))
+    except sqlite3.Error:
+        return jsonify(ok=False, message="Cannot verify active exams. Check the school database."), 503
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def _get_guard():
     return current_app.extensions.get("license_guard") or get_license_guard()
 
@@ -123,7 +195,7 @@ def _format_size(num_bytes: int) -> str:
 def _verify_sqlite_integrity(path: str) -> bool:
     conn = None
     try:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10.0)
+        conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=10.0)
         row = conn.execute("PRAGMA integrity_check").fetchone()
         return bool(row and str(row[0]).strip().lower() == "ok")
     except Exception:
@@ -386,7 +458,7 @@ def api_internal_telemetry():
         "license": lic,
         "uptime_seconds": uptime_seconds,
         "started_at_utc": _PROCESS_START_UTC,
-        "backup_dir": _resolve_backup_dir(),
+        "backup_dir": current_app.config.get("BACKUP_DIR") or os.environ.get("COGNITARA_BACKUP_DIR") or "",
     }), 200
 
 
@@ -492,23 +564,55 @@ def api_internal_live_exams_resume():
 # Hot SQLite Backups (`sqlite3.backup()`) & Verified Restore
 # =============================================================================
 
+def _backup_candidate(folder, name):
+    if (not name.endswith(".db") or "/" in name or "\\" in name or ":" in name
+            or not name.startswith("exam_")):
+        return None
+    path = os.path.join(folder, name)
+    if not os.path.isfile(path) or os.path.islink(path):
+        return None
+    active = _resolve_active_db_path()
+    if os.path.exists(active) and os.path.samefile(path, active):
+        return None
+    return path
+
+
+@lru_cache(maxsize=256)
+def _verified_snapshot(path, size, modified_ns, changed_ns):
+    # Cache only the exact file revision. Restore performs its own inspection.
+    if not size or not _verify_sqlite_integrity(path):
+        return False
+    try:
+        conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+        try:
+            tables = {x[0] for x in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            return {"exams", "students"}.issubset(tables)
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+
+
 @internal_desktop_bp.route("/backups", methods=["GET"])
 def api_internal_list_backups():
-    backup_dir = _resolve_backup_dir()
     items: List[Dict[str, Any]] = []
     try:
+        backup_dir = _resolve_backup_dir()
         for name in os.listdir(backup_dir):
-            if not name.endswith(".db"):
+            full = _backup_candidate(backup_dir, name)
+            if not full:
                 continue
-            full = os.path.join(backup_dir, name)
-            if not os.path.isfile(full):
+            try:
+                st = os.stat(full)
+            except FileNotFoundError:
                 continue
-            st = os.stat(full)
             kind = "Manual"
             lower = name.lower()
             if "auto" in lower:
                 kind = "Automatic"
-            elif "pre_legacy_import" in lower:
+            elif "pre_update" in lower:
+                kind = "Before update"
+            elif "pre_legacy_import" in lower or "pre_cloud_import" in lower:
                 kind = "Pre-import"
             elif "pre_restore" in lower or "pre_cloud_restore" in lower:
                 kind = "Pre-restore"
@@ -521,11 +625,12 @@ def api_internal_list_backups():
                 "size_label": _format_size(st.st_size),
                 "created_at_utc": int(st.st_mtime),
                 "created_label": datetime.fromtimestamp(st.st_mtime).strftime("%d %b %Y, %H:%M"),
-                "verified": True,
+                "verified": _verified_snapshot(full, st.st_size, st.st_mtime_ns, st.st_ctime_ns),
             })
         items.sort(key=lambda x: x["created_at_utc"], reverse=True)
     except OSError as exc:
         logger.warning("Backup directory listing error: %s", exc)
+        return jsonify(ok=False, message="Cannot read your backup folder."), 503
     return jsonify({"ok": True, "backup_dir": backup_dir, "backups": items}), 200
 
 
@@ -535,45 +640,35 @@ def api_internal_hot_backup():
     kind = re.sub(r"[^a-z_]", "", str(data.get("type") or "manual").lower()) or "manual"
     src_path = _resolve_active_db_path()
     backup_dir = _resolve_backup_dir()
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"exam_{kind}_{stamp}.db"
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    filename = f"exam_{kind}_{stamp}_{os.urandom(3).hex()}.db"
     dst_path = os.path.join(backup_dir, filename)
-
-    src_conn = None
-    dst_conn = None
+    temp_path = dst_path + ".partial"
     try:
-        src_conn = sqlite3.connect(src_path, timeout=30.0)
+        # Online backup reads committed WAL transactions without a blocking
+        # checkpoint on the school's live database.
+        src = sqlite3.connect(Path(src_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
         try:
-            src_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        except Exception:
-            pass
-        dst_conn = sqlite3.connect(dst_path, timeout=30.0)
-        src_conn.backup(dst_conn)
-        dst_conn.commit()
-    except Exception as exc:
+            dest = sqlite3.connect(temp_path, timeout=10)
+            try:
+                src.backup(dest, pages=256)
+            finally:
+                dest.close()
+        finally:
+            src.close()
+        st = os.stat(temp_path)
+        if not _verified_snapshot(temp_path, st.st_size, st.st_mtime_ns, st.st_ctime_ns):
+            return jsonify(ok=False, error="backup_integrity_failed", message="Backup verification failed."), 500
+        os.replace(temp_path, dst_path)
+        st = os.stat(dst_path)
+    except (OSError, sqlite3.Error) as exc:
         logger.error("Hot backup failed: %s", exc)
-        return jsonify({"ok": False, "error": "backup_failed", "message": str(exc)}), 500
+        return jsonify(ok=False, error="backup_failed", message="Could not save a backup. Check folder permissions and free space."), 500
     finally:
-        if dst_conn is not None:
-            try:
-                dst_conn.close()
-            except Exception:
-                pass
-        if src_conn is not None:
-            try:
-                src_conn.close()
-            except Exception:
-                pass
-
-    verified = _verify_sqlite_integrity(dst_path)
-    if not verified:
         try:
-            os.remove(dst_path)
-        except OSError:
+            os.unlink(temp_path)
+        except FileNotFoundError:
             pass
-        return jsonify({"ok": False, "error": "backup_integrity_failed"}), 500
-
-    st = os.stat(dst_path)
     return jsonify({
         "ok": True,
         "backup": {
@@ -608,12 +703,12 @@ def api_internal_set_backup_dir():
 @internal_desktop_bp.route("/backups/delete", methods=["POST"])
 def api_internal_delete_backup():
     data = request.get_json(silent=True) or {}
-    filename = os.path.basename(str(data.get("filename") or "").strip())
+    filename = str(data.get("filename") or "").strip()
     if not filename or not filename.endswith(".db") or "/" in filename or "\\" in filename:
         return jsonify({"ok": False, "error": "invalid_backup_filename"}), 400
     backup_dir = _resolve_backup_dir()
-    candidate = os.path.abspath(os.path.join(backup_dir, filename))
-    if not candidate.startswith(os.path.abspath(backup_dir) + os.sep) or not os.path.isfile(candidate):
+    candidate = _backup_candidate(backup_dir, filename)
+    if not candidate:
         return jsonify({"ok": False, "error": "backup_not_found"}), 404
     try:
         os.remove(candidate)
@@ -635,11 +730,7 @@ def api_internal_export_cloud_snapshot():
         src_conn = None
         dst_conn = None
         try:
-            src_conn = sqlite3.connect(src_path, timeout=30.0)
-            try:
-                src_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            except Exception:
-                pass
+            src_conn = sqlite3.connect(Path(src_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
             dst_conn = sqlite3.connect(tmp_db, timeout=30.0)
             src_conn.backup(dst_conn)
             dst_conn.commit()
@@ -715,7 +806,7 @@ def api_internal_restore_cloud_snapshot():
             safety_prefix="exam_pre_cloud_restore",
             preserve_current_admin=False,
             hash_legacy_passwords=False,
-            allow_during_active_exam=True,
+            allow_during_active_exam=False,
         )
 
     if not res.get("ok"):
@@ -730,13 +821,13 @@ def api_internal_restore_cloud_snapshot():
 @internal_desktop_bp.route("/backups/restore", methods=["POST"])
 def api_internal_restore_backup():
     data = request.get_json(silent=True) or {}
-    filename = os.path.basename(str(data.get("filename") or "").strip())
+    filename = str(data.get("filename") or "").strip()
     if not filename or not filename.endswith(".db") or "/" in filename or "\\" in filename:
         return jsonify({"ok": False, "error": "invalid_backup_filename"}), 400
 
     backup_dir = _resolve_backup_dir()
-    candidate = os.path.abspath(os.path.join(backup_dir, filename))
-    if not candidate.startswith(os.path.abspath(backup_dir) + os.sep) or not os.path.isfile(candidate):
+    candidate = _backup_candidate(backup_dir, filename)
+    if not candidate:
         return jsonify({"ok": False, "error": "backup_not_found"}), 404
 
     active_db = _resolve_active_db_path()
@@ -747,7 +838,7 @@ def api_internal_restore_backup():
         safety_prefix="exam_pre_restore",
         preserve_current_admin=False,
         hash_legacy_passwords=False,
-        allow_during_active_exam=True,
+        allow_during_active_exam=False,
     )
     if not res.get("ok"):
         return jsonify(res), 400

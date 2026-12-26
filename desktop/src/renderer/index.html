@@ -177,7 +177,7 @@
           <article class="pane" data-pane="0">
             <div class="welcome">
               <div class="welcome__copy">
-                <p class="onb-version-note rv">CogniTara Studio 2.24.0</p>
+                <p class="onb-version-note rv">CogniTara Studio 2.24.1</p>
                 <h1 class="kinetic">Run exams from this computer</h1>
                 <p class="lede rv">Students join on the school network. Exams keep running even if the internet drops.</p>
                 <ul class="welcome__facts">
@@ -537,6 +537,8 @@
 
         <!-- ===== HOME / SERVER ===== -->
         <div class="view is-active" data-view="home">
+          <div id="backupWarning" class="studio-notice" role="alert" hidden>Scheduled backup failed. Check the folder and save a local backup.<button class="btn btn--sm btn--ghost" id="reviewBackup">Backups</button></div>
+          <div id="activityWarning" class="studio-notice" role="status" hidden>Live data is unavailable. Reconnecting… <button id="retryActivity" class="btn btn--sm btn--ghost">Retry</button></div>
           <div class="hq-banner" id="homeBackupReminder" data-level="warning" hidden style="margin:0 0 16px;position:static">
             <div class="hq-banner__body">
               <strong>Exam Database Backup Reminder</strong>
@@ -607,7 +609,7 @@
             </section>
 
             <section class="stats" aria-label="Server numbers">
-              <div class="stat card"><b class="tile tile--cyan"><svg><use href="#i-wifi"/></svg></b><span>Devices connected</span><strong id="stDevices">0</strong><em id="stDevicesSub">Server is off</em></div>
+              <div class="stat card"><b class="tile tile--cyan"><svg><use href="#i-wifi"/></svg></b><span>Network clients</span><strong id="stDevices">0</strong><em id="stDevicesSub">Server is off</em></div>
               <div class="stat card"><b class="tile tile--cobalt"><svg><use href="#i-doc"/></svg></b><span>Exams running</span><strong id="stExams">0</strong><em id="stPublished">0 published</em></div>
               <div class="stat card"><b class="tile tile--ok"><svg><use href="#i-users"/></svg></b><span>Students writing</span><strong id="stWriting">0</strong><em id="stRegistered">0 registered</em></div>
               <div class="stat card"><b class="tile tile--slate"><svg><use href="#i-clock"/></svg></b><span>Uptime</span><strong id="stUptime" class="mono">00:00:00</strong><em id="stUptimeSub">Not started</em></div>
@@ -774,7 +776,19 @@
             </label>
           </div>
 
-          <h2 class="subhead">Local Backups on This PC</h2>
+          <div class="copies-tools">
+            <div><h2>Local backups</h2><span id="copiesStatus" role="status"></span></div>
+            <input type="search" class="input-sm" placeholder="Find a backup" aria-label="Filter by date, type or file name" id="copiesFilter">
+            <button id="copiesRefresh" class="btn btn--ghost btn--sm">Refresh</button>
+          </div>
+          <dialog id="copyDialog" aria-labelledby="copyTitle" aria-describedby="copyDescription">
+            <form method="dialog">
+              <div class="copy-icon"><svg><use href="#i-backup"/></svg></div>
+              <h2 id="copyTitle"></h2><p id="copyDescription"></p>
+              <div class="copy-file"><strong id="copyDate"></strong><code id="copyName"></code></div>
+              <div class="copy-buttons"><button class="btn btn--ghost" value="cancel" autofocus>Cancel</button><button id="copyConfirm" class="btn btn--primary" value="yes"></button></div>
+            </form>
+          </dialog>
           <div class="table-wrap">
             <table class="table" id="bkTable">
               <thead><tr><th>Backup</th><th>Type</th><th>Size</th><th>Check</th><th></th></tr></thead>
@@ -868,7 +882,7 @@
             <section>
               <h2>Network</h2>
               <div class="set-row"><span><strong>Port</strong><em id="setPortHint">Change only if another program uses 5000.</em></span><input class="input-sm mono" id="setPort" value="5000" inputmode="numeric" aria-label="Port"></div>
-              <div class="set-row"><span><strong>Allow access only from the school network</strong><em>Blocks connections from outside your local network.</em></span><label class="toggle"><input type="checkbox" id="setLanOnly" checked><i></i></label></div>
+              <div class="set-row"><span><strong>Limit access to private networks</strong><em>Reject connections from public IP addresses.</em></span><label class="toggle"><input type="checkbox" id="setLanOnly" checked><i></i></label></div>
             </section>
             <section id="legacyMigrationSection">
               <h2>Data Migration</h2>
@@ -944,19 +958,25 @@
             </section>
             <section id="settingsUpdatesSection">
               <h2>Software Updates &amp; About</h2>
+              <div class="update-line" role="status"><strong id="updateBadge" hidden>Studio</strong><span id="updateTime"></span></div>
               <div class="set-row">
                 <span>
-                  <strong id="aboutVersion">CogniTara Studio 2.24.0</strong>
+                  <strong id="aboutVersion">CogniTara Studio 2.24.1</strong>
                   <em id="updSubtitle">Check for a new version of Studio on this computer.</em>
                 </span>
                 <button type="button" class="btn btn--ghost btn--sm" id="setCheckUpdateBtn">Check for updates</button>
               </div>
               <div class="set-row">
                 <span>
-                  <strong>Automatic updates</strong>
-                  <em>Download new updates automatically while informing you. Turn off to receive a reminder popup instead.</em>
+                  <strong>Automatic downloads</strong>
+                  <em>Download in the background. You choose when to install.</em>
                 </span>
                 <label class="toggle"><input type="checkbox" id="setAutoUpdate" checked><i></i></label>
+              </div>
+              <div class="studio-notice" id="updateSafety">
+                <svg aria-hidden="true"><use href="#i-backup"/></svg>
+                <span><strong>Before installation</strong><em>Studio checks for unfinished exams and verifies a local backup. The server stops briefly.</em></span>
+                <button id="updateCopies" class="btn btn--sm btn--ghost">Backups</button>
               </div>
               <div class="upd-card" id="updBox" hidden>
                 <div class="upd-card__head">
@@ -967,7 +987,7 @@
                     <div class="upd-card__titles">
                       <div class="upd-card__title-row">
                         <strong id="updStateTitle">Update available</strong>
-                        <span class="upd-pill mono" id="updVersionPill">v2.24.0 → v2.24.0</span>
+                        <span class="upd-pill mono" id="updVersionPill">v2.24.1 → v2.24.1</span>
                       </div>
                       <span class="upd-card__sub" id="updModeDesc">Fast delta patch. Only changed app files are downloaded.</span>
                     </div>
@@ -976,7 +996,7 @@
                 </div>
 
                 <div class="upd-meter-panel" id="updMeterPanel" hidden>
-                  <div class="upd-meter__track" id="updTrackWrap">
+                  <div class="upd-meter__track" id="updTrackWrap" role="progressbar" aria-label="Download progress">
                     <i id="updBar" style="--p:0"></i>
                   </div>
                   <div class="upd-meter__stats">
@@ -1401,7 +1421,7 @@
         <div class="upd-dock__copy">
           <div class="upd-dock__head">
             <strong id="autoUpdTitle">Downloading update</strong>
-            <span class="upd-pill mono" id="autoUpdVerPill">v2.24.0</span>
+            <span class="upd-pill mono" id="autoUpdVerPill">v2.24.1</span>
             <span class="mono upd-dock__pct" id="autoUpdPct">0%</span>
           </div>
           <span class="upd-dock__sub" id="autoUpdSub">Small delta patch downloading in the background.</span>
@@ -1433,7 +1453,7 @@
           </span>
           <div class="upd-sheet__titles">
             <div class="upd-sheet__badges">
-              <span class="upd-pill mono" id="updRemKicker">v2.24.0 → v2.24.0</span>
+              <span class="upd-pill mono" id="updRemKicker">v2.24.1 → v2.24.1</span>
               <span class="upd-pill upd-pill--soft mono" id="updRemSizeBadge">4.3 MB fast patch</span>
             </div>
             <h2 id="updRemHeading">CogniTara Studio update</h2>
@@ -1490,7 +1510,7 @@
         <p class="upd-gate__reason" id="updGateReason">CogniTara HQ requires updating to the latest version of CogniTara Studio before running exams.</p>
         <div class="upd-gate__versions">
           <div><span>Installed version</span><strong class="mono" id="updGateCurVer">2.10.3</strong></div>
-          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.24.0</strong></div>
+          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.24.1</strong></div>
         </div>
         <div class="upd-notes-wrap" id="updGateHighlightsWrap" hidden>
           <span class="upd-notes-title">What's new in this release</span>
@@ -1531,7 +1551,7 @@
             <svg class="uinst-head__mark" viewBox="0 0 200 200" aria-hidden="true"><use class="appicon__c" href="#ct-c"/><use class="appicon__star" href="#ct-star"/></svg>
             <span id="uinstTitleLabel">CogniTara Studio Update</span>
           </div>
-          <span class="uinst-head__ver mono" id="uinstVerPill">v2.24.0 → v2.24.0</span>
+          <span class="uinst-head__ver mono" id="uinstVerPill">v2.24.1 → v2.24.1</span>
         </div>
 
         <div class="uinst-body">
@@ -1579,12 +1599,12 @@
             </div>
 
             <h2 class="uinst-finish-title">CogniTara Studio is ready</h2>
-            <p class="uinst-finish-sub" id="uinstFinishSub">Updated to version 2.24.0 successfully.</p>
+            <p class="uinst-finish-sub" id="uinstFinishSub">Updated to version 2.24.1 successfully.</p>
 
             <ul class="uinst-summary">
               <li>
                 <span class="uinst-summary__ok"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
-                <div><b>Version installed</b><span id="uinstSumVer">v2.24.0 (Delta patch)</span></div>
+                <div><b>Version installed</b><span id="uinstSumVer">v2.24.1 (Delta patch)</span></div>
               </li>
               <li>
                 <span class="uinst-summary__ok"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>

@@ -90,3 +90,32 @@
  #onb .lic-act{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);margin-top:12px}
  #onb .onb__side{padding-block:12px!important}
 }
+
+/* Service status and local recovery */
+.studio-notice:not([hidden]),.copies-tools,.update-line,.copy-buttons{display:flex;align-items:center;gap:12px}
+.studio-notice{padding:14px 16px;background:var(--layer);border:1px solid var(--line);border-radius:15px;margin:14px 0;font-size:13px}
+.studio-notice button{margin-left:auto;flex:none}
+.studio-notice svg,.copy-icon svg{width:21px;height:21px;flex:none}
+.studio-notice em,#copiesStatus,.update-line{display:block;color:var(--ink-2);font:normal 12px/1.5 var(--font)}
+.studio-notice em{margin-top:3px}
+.update-line{display:flex;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.update-line strong{padding:4px 10px;background:var(--ink);color:var(--layer);border-radius:20px}
+.copies-tools{margin:26px 0 12px;flex-wrap:wrap;gap:8px}
+.copies-tools h2{font-size:17px;margin:0 0 2px}
+.copies-tools>div{margin-right:auto}
+#copiesFilter{width:185px;text-align:left}
+#bkTable .failed-copy{border:1px dashed currentColor;color:var(--bad)}
+#bkTable .mono{overflow-wrap:anywhere;white-space:normal}
+#bkTable button:disabled,#setPort:disabled,#setLanOnly:disabled+i{opacity:.48;cursor:not-allowed}
+#copyDialog{margin:auto;width:min(430px,92vw);max-height:90vh;border:1px solid var(--line);background:var(--card-solid);color:var(--ink);box-shadow:0 24px 90px #0003;padding:26px;border-radius:24px}
+#copyDialog[open]{animation:copy-in .2s ease-out}
+#copyDialog::backdrop{background:#08080866;backdrop-filter:blur(6px)}
+.copy-icon{display:grid;place-items:center;background:var(--ink);color:var(--layer);height:42px;width:42px;border-radius:14px;margin-bottom:22px}
+#copyDialog h2{font-size:21px;letter-spacing:-.03em;margin:0}
+#copyDescription{font-size:14px;line-height:1.5;color:var(--ink-2);margin:10px 0 18px}
+.copy-file{padding:14px;background:var(--layer);border:1px solid var(--line);border-radius:14px;font-size:13px}
+.copy-file code{display:block;font-size:11px;margin-top:6px;overflow-wrap:anywhere}
+.copy-buttons{margin-top:22px;justify-content:flex-end}
+#copyConfirm{background:var(--ink);color:var(--layer)}
+@keyframes copy-in{from{opacity:0;transform:translateY(8px)}}
+@media(prefers-reduced-motion:reduce){#copyDialog[open]{animation:none}}

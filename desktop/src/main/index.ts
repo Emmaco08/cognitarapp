@@ -111,6 +111,7 @@ function applyStartupLoginItem(): void {
   }
 }
 
+let backupWarning = false;
 function configureAutoBackupTimer(): void {
   if (autoBackupTimer) {
     clearInterval(autoBackupTimer);
@@ -127,15 +128,16 @@ function configureAutoBackupTimer(): void {
       : 24 * 60 * 60 * 1000;
 
   autoBackupTimer = setInterval(async () => {
-    if (!engine || updater?.isInstalling()) return;
+    if (maintenance || !engine || updater?.isInstalling()) return;
     if (mode === "30m") {
       // Only run 30-min backups while server is running or exams are active
       if (engine.getLanState() !== "running") return;
     }
     try {
-      await engine.callInternal("POST", "/hot-backup", { type: "auto" });
+      const saved = await engine.callInternal("POST", "/hot-backup", { type: "auto" });
+      backupWarning = !saved.data?.backup?.verified;
     } catch {
-      // Keep running quietly
+      backupWarning = true;
     }
   }, intervalMs);
 }
@@ -410,10 +412,9 @@ function setWindowMode(mode: "boot" | "studio"): void {
 function registerIpcHandlers(): void {
   ipcMain.handle("studio:bootstrap", async () => {
     const engineReady = await engine!.ensureControlEngine();
-    const [setupRes, telRes, bkRes] = await Promise.all([
+    const [setupRes, telRes] = await Promise.all([
       engine!.callInternal("GET", "/setup/status"),
       engine!.callInternal("GET", "/telemetry"),
-      engine!.callInternal("GET", "/backups"),
     ]);
 
     const [adapters, firewall] = await Promise.all([
@@ -467,8 +468,8 @@ function registerIpcHandlers(): void {
       telemetry: telRes.data?.telemetry || {},
       live: telRes.data?.live || { active_exams: [], attention: [], total_writing: 0 },
       license,
-      backups: bkRes.data?.backups || [],
-      backupDir: bkRes.data?.backup_dir || settings.backupDir,
+      backups: [], // Verify snapshots on demand, off the startup path.
+      backupDir: settings.backupDir,
       cloudAccount: cloudAuth ? cloudAuth.getSession() : null,
       updateState: updater ? updater.getState() : null,
       updatePolicy: updater ? updater.getPolicy() : null,
@@ -482,9 +483,10 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle("studio:telemetry", async () => {
-    const [res, adapters] = await Promise.all([
+    const [res, adapters, activity] = await Promise.all([
       engine!.callInternal("GET", "/telemetry"),
       listNetworkAdaptersLive(false),
+      engine!.activity(),
     ]);
     const healedIp = resolveBestLanIp(settings.selectedLanIp, adapters);
     if (healedIp && healedIp !== settings.selectedLanIp) {
@@ -500,6 +502,8 @@ function registerIpcHandlers(): void {
         selectedLanIp: settings.selectedLanIp,
         hasRealNetwork: adapters.some((a) => !a.muted),
       },
+      activity,
+      backupWarning,
       telemetry: res.data?.telemetry || {},
       live: res.data?.live || { active_exams: [], attention: [], total_writing: 0 },
       license: res.data?.license || null,
@@ -701,6 +705,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle("server:start", async () => {
+    if (maintenance) return { ok: false, message: "Please wait for maintenance to finish." };
     if (updater?.isForceUpdateBlocking()) {
       return {
         ok: false,
@@ -745,19 +750,12 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("backups:create", async (_evt, kind: string) => {
     const res = await engine!.callInternal("POST", "/hot-backup", { type: kind || "manual" });
+    if (res.data?.backup?.verified) backupWarning = false;
     return res.data;
   });
 
   ipcMain.handle("backups:restore", async (_evt, filename: string) => {
-    const wasRunning = engine!.getLanState() === "running";
-    if (wasRunning) {
-      await engine!.stopLanServer();
-    }
-    const res = await engine!.callInternal("POST", "/backups/restore", { filename });
-    if (res.data?.ok && wasRunning) {
-      await engine!.startLanServer();
-    }
-    return res.data;
+    return restoreSchoolData("/backups/restore", { filename });
   });
 
   ipcMain.handle("backups:delete", async (_evt, filename: string) => {
@@ -775,9 +773,11 @@ function registerIpcHandlers(): void {
     if (picked.canceled || picked.filePaths.length === 0) {
       return { ok: false, canceled: true };
     }
+    const changed = await engine!.callInternal("POST", "/backups/set-dir", { backup_dir: picked.filePaths[0] }).catch(() => null);
+    if (!changed?.data?.ok) return {ok:false,message:"Choose a writable backup folder."};
     settings = saveSettings({ ...settings, backupDir: picked.filePaths[0] });
     engine!.updateSettings(settings);
-    await engine!.callInternal("POST", "/backups/set-dir", { backup_dir: settings.backupDir }).catch(() => {});
+
     return { ok: true, backupDir: settings.backupDir };
   });
 
@@ -825,18 +825,9 @@ function registerIpcHandlers(): void {
     if (!dl.ok || !dl.backup?.payload_b64) {
       return { ok: false, message: dl.message || "Could not download cloud backup." };
     }
-    const wasRunning = engine!.getLanState() === "running";
-    if (wasRunning) {
-      await engine!.stopLanServer();
-    }
-    const res = await engine!.callInternal("POST", "/backups/restore-cloud-snapshot", {
-      payload_b64: dl.backup.payload_b64,
-      sha256: dl.backup.sha256,
+    return restoreSchoolData("/backups/restore-cloud-snapshot", {
+      payload_b64: dl.backup.payload_b64, sha256: dl.backup.sha256,
     });
-    if (res.data?.ok && wasRunning) {
-      await engine!.startLanServer();
-    }
-    return res.data;
   });
 
   ipcMain.handle("cloudBackups:delete", async (_evt, backupId: string) => {
@@ -889,13 +880,21 @@ function registerIpcHandlers(): void {
     if (!deltaRes?.ok || !deltaRes?.delta) {
       return { ok: false, message: deltaRes?.message || "Could not download online portal changes." };
     }
-    // Always protect local exam.db with a quick hot safety copy before importing cloud updates
-    await engine!.callInternal("POST", "/hot-backup", { type: "pre_cloud_import" }).catch(() => {});
-    const mergeRes = await engine!.callInternal<any>("POST", "/portal/merge-online", {
-      delta: deltaRes.delta,
-    });
-    if (!mergeRes.data?.ok) {
-      return { ok: false, message: mergeRes.data?.message || "Could not merge online data into this PC's exam database." };
+    if (maintenance || updater?.isInstalling()) return {ok:false, message:"Maintenance is in progress. Retry in a moment."};
+    maintenance = "sync";
+    let mergeRes;
+    try {
+      // Always protect local exam.db with a quick hot safety copy before importing cloud updates
+      const safety = await engine!.callInternal("POST", "/hot-backup", { type: "pre_cloud_import" }).catch(() => null);
+      if (!safety?.data?.backup?.verified) return { ok:false, message:"Import paused. Verify your local backup folder and free space first." };
+      mergeRes = await engine!.callInternal<any>("POST", "/portal/merge-online", {
+        delta: deltaRes.delta,
+      });
+      if (!mergeRes.data?.ok) {
+        return { ok: false, message: mergeRes.data?.message || "Could not merge online data into this PC's exam database." };
+      }
+    } finally {
+      maintenance = null;
     }
     const ackAttemptIds: string[] = Array.isArray(mergeRes.data.acknowledged_attempt_ids)
       ? mergeRes.data.acknowledged_attempt_ids
@@ -964,26 +963,11 @@ function registerIpcHandlers(): void {
     if (!filePath) {
       return { ok: false, error: "missing_file_path", message: "No database file selected." };
     }
-    const wasRunning = engine!.getLanState() === "running";
-    if (wasRunning) {
-      await engine!.stopLanServer();
-    }
-    try {
-      const res = await engine!.callInternal<any>("POST", "/backups/import-legacy", {
-        file_path: filePath,
-        preserve_current_admin: payload?.preserve_current_admin !== false,
-        force: Boolean(payload?.force),
-      });
-      if (wasRunning) {
-        await engine!.startLanServer().catch(() => {});
-      }
-      return res.data || { ok: false, message: "Legacy database import did not return a response." };
-    } catch (err: any) {
-      if (wasRunning) {
-        await engine!.startLanServer().catch(() => {});
-      }
-      return { ok: false, error: "import_exception", message: err?.message || "Unexpected error during database import." };
-    }
+    return restoreSchoolData("/backups/import-legacy", {
+      file_path: filePath,
+      preserve_current_admin: payload?.preserve_current_admin !== false,
+      force: false,
+    });
   });
 
   ipcMain.handle("setup:school", async (_evt, payload) => {
@@ -1110,6 +1094,10 @@ function registerIpcHandlers(): void {
         ? Math.floor(partial.port)
         : settings.port;
 
+    if ((nextPort !== settings.port || (partial.lanOnly !== undefined && partial.lanOnly !== settings.lanOnly))
+        && ["starting","running","stopping"].includes(engine!.getLanState())) {
+      return {ok:false, message:"Stop the server before changing network settings."};
+    }
     settings = saveSettings({
       ...settings,
       ...partial,
@@ -1117,7 +1105,7 @@ function registerIpcHandlers(): void {
     });
     engine!.updateSettings(settings);
     applyStartupLoginItem();
-    configureAutoBackupTimer();
+    if (partial.backupSchedule !== undefined) configureAutoBackupTimer();
     if (typeof partial.autoUpdate === "boolean") {
       updater?.syncAutoUpdateSetting();
     }
@@ -1499,37 +1487,76 @@ function broadcastUpdateState(nextState: UpdateStatusState): void {
   }
 }
 
-async function confirmBeforeUpdateInstall(): Promise<boolean> {
-  if (engine && engine.getLanState() === "running") {
-    try {
-      const tel = await engine.callInternal<{ ok: boolean; live?: { total_writing?: number } }>(
-        "GET",
-        "/telemetry"
-      );
-      const writing = tel.data?.live?.total_writing || 0;
-      if (writing > 0 && mainWindow) {
-        const res = await dialog.showMessageBox(mainWindow, {
-          type: "warning",
-          buttons: ["Wait until exams finish", "Stop server and install update"],
-          defaultId: 0,
-          cancelId: 0,
-          title: "Students are currently writing",
-          message: `${writing} student${writing === 1 ? " is" : "s are"} currently writing an exam.`,
-          detail:
-            "Installing the CogniTara Studio update will safely stop the exam server first (every answer is saved) and restart CogniTara Studio.",
-        });
-        if (res.response !== 1) return false;
-      }
-    } catch {
-      // Proceed cleanly
-    }
+// Database swaps and installer handoff share one maintenance lock. A busy
+// or unreachable control process is never interpreted as an empty exam hall.
+let maintenance: "restore" | "update" | "sync" | null = null;
+let restartAfterUpdate = false;
+
+async function checkExamActivity(): Promise<void> {
+  if (!engine || ["starting","stopping"].includes(engine.getLanState())) {
+    throw new Error("Wait for the exam server to finish starting or stopping.");
   }
+  const status = await engine.callInternal("GET", "/maintenance-status").catch(() => null);
+  if (!status?.data?.ok || !Number.isInteger(status.data.attempts)) {
+    throw new Error("Studio could not verify exam activity. Reconnect to the server and retry.");
+  }
+  const n = status.data.attempts;
+  if (n > 0) throw new Error(`${n} unfinished exam attempt${n === 1 ? "" : "s"}. Finish or submit all attempts, including paused exams, before continuing.`);
+}
+
+async function restoreSchoolData(route: string, payload: object) {
+  if (!engine || maintenance || updater?.isInstalling()) return {ok:false, message:"Maintenance is already in progress."};
+  maintenance = "restore";
+  let resume = false;
+  let result;
+  try {
+    await checkExamActivity();
+    resume = engine.getLanState() === "running";
+    if (resume) await engine.stopLanServer();
+    await checkExamActivity();
+    result = (await engine.callInternal("POST", route, payload)).data;
+  } catch (err) {
+    result = {ok:false, message: err instanceof Error ? err.message : "Could not restore this database."};
+  } finally {
+    try {
+      if (resume && !(await engine.startLanServer().catch(() => null))?.ok) {
+        result = {...result, restartRequired:true};
+      }
+    } finally { maintenance = null; }
+  }
+  return result;
+}
+
+async function confirmBeforeUpdateInstall(): Promise<boolean> {
+  if (maintenance) throw new Error("Wait for the current maintenance operation to finish.");
+  await checkExamActivity();
   return true;
 }
 
 async function shutdownServicesForUpdate(): Promise<void> {
-  if (engine) {
-    await engine.shutdownAll();
+  if (!engine || maintenance) throw new Error("Wait for school maintenance to finish.");
+  maintenance = "update";
+  restartAfterUpdate = false;
+  await checkExamActivity();
+  restartAfterUpdate = engine.getLanState() === "running";
+  if (restartAfterUpdate) await engine.stopLanServer();
+  await checkExamActivity();
+  const copy = await engine.callInternal("POST", "/hot-backup", {type:"pre_update"});
+  if (!copy.data?.ok || !copy.data.backup?.verified) {
+    throw new Error("The safety backup failed. Check the backup folder and free space before updating.");
+  }
+  await engine.shutdownAll();
+}
+
+async function recoverAfterUpdateFailure(): Promise<void> {
+  if (!engine || maintenance !== "update") return;
+  try {
+    if (!await engine.resumeControl() || (restartAfterUpdate && !(await engine.startLanServer()).ok)) {
+      throw new Error("Reopen Studio to restart the exam server.");
+    }
+  } finally {
+    restartAfterUpdate = false;
+    maintenance = null;
   }
 }
 
@@ -1556,7 +1583,8 @@ app.whenReady().then(async () => {
   updater = new StudioUpdater({
     onStatusChanged: (st) => broadcastUpdateState(st),
     onConfirmBeforeInstall: () => confirmBeforeUpdateInstall(),
-    onShutdownServicesForInstall: () => shutdownServicesForUpdate(),
+    onShutdownServicesForInstall: shutdownServicesForUpdate,
+    onInstallFailed: recoverAfterUpdateFailure,
     onFinalizeExitForInstall: () => finalizeExitForUpdate(),
     getAutoUpdateEnabled: () => settings.autoUpdate !== false,
     getCloudUrl: () => cloudAuth?.getCloudUrl() || "https://cognitara-cloud.vercel.app",
@@ -1578,7 +1606,7 @@ app.whenReady().then(async () => {
       if (!engine) return;
       if (engine.getLanState() === "running") {
         engine.stopLanServer().catch(() => {});
-      } else if (!updater?.isForceUpdateBlocking()) {
+      } else if (!maintenance && !updater?.isForceUpdateBlocking()) {
         engine.startLanServer().catch(() => {});
       } else if (mainWindow) {
         if (mainWindow.isMinimized()) mainWindow.restore();
