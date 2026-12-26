@@ -3067,9 +3067,14 @@
 
   $("#bkDirBtn").addEventListener("click", async function () {
     if (!bridge) return;
-    var res = await bridge.chooseBackupDir();
+    var res = await bridge.chooseBackupDir().catch(function(){return null;});
+    if (!res || (!res.ok && !res.canceled)) {
+      toast(res && res.message || "Could not change backup folder.");
+      return;
+    }
     if (res && res.ok && res.backupDir) {
       state.backupDir = res.backupDir;
+      state.backups = [];
       renderBackups();
       await refreshBackups();
       toast("Backup folder updated");

@@ -38,13 +38,19 @@ def test_unfinished_and_unavailable(studio):
 
 def test_snapshot_inventory(studio):
     client, db = studio
-    create = lambda: client.post("/api/internal/hot-backup", json={"type":"pre_update"}).json["backup"]
+    with sqlite3.connect(db) as source:
+        source.execute("PRAGMA journal_mode=WAL")
+        source.execute("INSERT INTO students VALUES ('approved')")
+    source.close()
+    def create():
+        return client.post("/api/internal/hot-backup", json={"type":"pre_update"}).json["backup"]
     first, second = create(), create()
     assert first["filename"] != second["filename"]
     (db.parent / first["filename"]).write_bytes(b"corrupt")
     (db.parent / "other.db").write_bytes(b"unrelated")
     rows = client.get("/api/internal/backups").json["backups"]
     assert {r["filename"]:r["verified"] for r in rows} == {first["filename"]:False, second["filename"]:True}
+    assert not list(db.parent.glob("exam_pre_update*.db*[-.]*"))
     for name in [db.name, "other.db", "../exam_copy.db"]:
         assert client.post("/api/internal/backups/delete", json={"filename":name}).status_code >= 400
     assert db.exists()

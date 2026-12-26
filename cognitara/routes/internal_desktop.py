@@ -195,7 +195,7 @@ def _format_size(num_bytes: int) -> str:
 def _verify_sqlite_integrity(path: str) -> bool:
     conn = None
     try:
-        conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=10.0)
+        conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro&immutable=1", uri=True, timeout=10.0)
         row = conn.execute("PRAGMA integrity_check").fetchone()
         return bool(row and str(row[0]).strip().lower() == "ok")
     except Exception:
@@ -583,7 +583,7 @@ def _verified_snapshot(path, size, modified_ns, changed_ns):
     if not size or not _verify_sqlite_integrity(path):
         return False
     try:
-        conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+        conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro&immutable=1", uri=True, timeout=2)
         try:
             tables = {x[0] for x in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             return {"exams", "students"}.issubset(tables)
@@ -639,7 +639,10 @@ def api_internal_hot_backup():
     data = request.get_json(silent=True) or {}
     kind = re.sub(r"[^a-z_]", "", str(data.get("type") or "manual").lower()) or "manual"
     src_path = _resolve_active_db_path()
-    backup_dir = _resolve_backup_dir()
+    try:
+        backup_dir = _resolve_backup_dir()
+    except OSError:
+        return jsonify(ok=False, message="Cannot open the backup folder. Choose a writable folder."), 503
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     filename = f"exam_{kind}_{stamp}_{os.urandom(3).hex()}.db"
     dst_path = os.path.join(backup_dir, filename)
@@ -652,6 +655,8 @@ def api_internal_hot_backup():
             dest = sqlite3.connect(temp_path, timeout=10)
             try:
                 src.backup(dest, pages=256)
+                # A standalone snapshot must not require adjacent WAL/SHM files.
+                dest.execute("PRAGMA journal_mode=DELETE").fetchone()
             finally:
                 dest.close()
         finally:
@@ -674,7 +679,7 @@ def api_internal_hot_backup():
         "backup": {
             "filename": filename,
             "path": dst_path,
-            "type": "Automatic" if kind == "auto" else "Manual",
+            "type": {"auto": "Automatic", "pre_update": "Before update", "pre_cloud_import": "Pre-import"}.get(kind, "Manual"),
             "size_bytes": st.st_size,
             "size_label": _format_size(st.st_size),
             "created_at_utc": int(st.st_mtime),
@@ -693,6 +698,9 @@ def api_internal_set_backup_dir():
     try:
         os.makedirs(new_dir, exist_ok=True)
         abs_dir = os.path.abspath(new_dir)
+        with tempfile.NamedTemporaryFile(dir=abs_dir, prefix=".studio-write-test-") as probe:
+            probe.write(b"ok")
+            probe.flush()
         os.environ["COGNITARA_BACKUP_DIR"] = abs_dir
         current_app.config["BACKUP_DIR"] = abs_dir
         return jsonify({"ok": True, "backup_dir": abs_dir}), 200
