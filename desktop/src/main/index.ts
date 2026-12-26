@@ -1219,6 +1219,11 @@ function registerIpcHandlers(): void {
     return res;
   });
 
+  ipcMain.handle("cloud:requestReset", (_event, email) =>
+    cloudAuth?.resetPassword(email) ?? { ok: false, message: "Cloud is unavailable." });
+  ipcMain.handle("cloud:confirmReset", (_event, { email, code, new_password }) =>
+    cloudAuth?.resetPassword(email, { code, new_password }) ?? { ok: false, message: "Cloud is unavailable." });
+
   ipcMain.handle("cloud:signIn", async (_evt, payload) => {
     if (!cloudAuth) return { ok: false, error: "cloud_unavailable" };
     const lic = await engine?.getLicenseStatus().catch(() => null);

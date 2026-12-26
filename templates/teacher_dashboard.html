@@ -83,7 +83,7 @@
     <div class="tc-head__left">
       {{ person_avatar(photo, username or 'Teacher', 'lg', '', 'static') }}
       <div class="tc-head__txt">
-        <h1>Welcome, {{ (teacher.full_name or username).split()[0] if teacher else username }}</h1>
+        <span class="role-label">Teacher</span><h1>Welcome, {{ (teacher.full_name or username).split()[0] if teacher else username }}</h1>
         <div class="tc-head__tags">
           {% for class_name in teaching_classes %}
           <span class="tc-pill">
@@ -101,8 +101,8 @@
       <a class="tc-btn tc-btn--secondary" href="/teacher/add-student">{{ ico('i-users', 'ct-ico--sm') }}Register Student</a>
       {% endif %}
       <a class="tc-btn tc-btn--secondary" href="{{ url_for('import_exam') }}" target="_blank">{{ ico('i-upload', 'ct-ico--sm') }}Import</a>
-      <a class="tc-btn tc-btn--secondary" href="/teacher/technical_support">{{ ico('i-activity', 'ct-ico--sm') }}Live Support</a>
-      <a class="tc-btn tc-btn--primary" href="/teacher/create_exam">{{ ico('i-plus', 'ct-ico--sm') }}Create Exam</a>
+      <a class="tc-btn tc-btn--secondary" href="/teacher/technical_support">{{ ico('i-activity', 'ct-ico--sm') }}Live support</a>
+      <a class="tc-btn tc-btn--primary" href="/teacher/create_exam">{{ ico('i-plus', 'ct-ico--sm') }}Create exam</a>
     </div>
   </header>
 
@@ -118,26 +118,26 @@
       </div>
   <section class="tc-kpi-strip" data-ct-stagger aria-label="Workspace summary">
     <div class="tc-kpi">
-      <span class="tc-kpi__label">My Exams</span>
+      <span class="tc-kpi__label">My exams</span>
       <strong class="tc-kpi__val" data-ct-count>{{ my_exams|length }}</strong>
       <span class="tc-kpi__meta">
         <span class="tc-pill tc-pill--ok"><i class="tc-dot"></i>{{ active_exams.value }} active</span>
       </span>
     </div>
     <div class="tc-kpi">
-      <span class="tc-kpi__label">My Students</span>
+      <span class="tc-kpi__label">Students</span>
       <strong class="tc-kpi__val" data-ct-count>{{ my_students|length }}</strong>
       <span class="tc-kpi__meta">Across {{ teaching_classes|length }} assigned {{ 'class' if teaching_classes|length == 1 else 'classes' }}</span>
     </div>
     <div class="tc-kpi">
-      <span class="tc-kpi__label">Class Average</span>
+      <span class="tc-kpi__label">Average</span>
       <strong class="tc-kpi__val" data-ct-count data-ct-decimals="1" data-ct-suffix="%">{{ class_avg }}%</strong>
       <span class="tc-kpi__meta">
         <a href="/teacher/analytics">Open analytics {{ ico('i-arrow-right', 'ct-ico--xs') }}</a>
       </span>
     </div>
     <div class="tc-kpi">
-      <span class="tc-kpi__label">Total Attempts</span>
+      <span class="tc-kpi__label">Attempts</span>
       <strong class="tc-kpi__val" data-ct-count>{{ total_attempts.value }}</strong>
       <span class="tc-kpi__meta">Graded submissions recorded</span>
     </div>
@@ -171,11 +171,11 @@
     <a href="/teacher/technical_support">{{ ico('i-activity') }} Live monitor</a>
     <a href="/teacher/analytics">{{ ico('i-arrow-up-right') }} Analytics</a>
   </nav>
-  <!-- My Exams by Class (Unified Filterable & Paginated Table) -->
+  <!-- My exams by Class (Unified Filterable & Paginated Table) -->
   <section id="papers" class="tc-card" data-ct-reveal>
     <div class="tc-card__head">
       <div class="tc-card__title">
-        <h2>My Exams by Class</h2>
+        <h2>My exams by Class</h2>
         <p>Filter by class, start or pause papers, manage questions, or inspect analytics</p>
       </div>
       <div class="tc-card__tools">

@@ -52,7 +52,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.24.2",
+    version: "2.25.0",
     activeView: "home",
     cloudAccount: null,
     onlinePortal: null,
@@ -288,7 +288,34 @@
 
   /* ------------------------------------------------------------------ boot */
   var bootTimers = [];
+  function animateDust() {
+    const el = $("#bootDust");
+    if (!el || REDUCED) return;
+    const ctx = el.getContext("2d");
+    if (!ctx) return;
+    const start = performance.now();
+    const w = el.width = 1080, h = el.height = 680;
+    function frame(now) {
+      const t = Math.min(1, (now - start) / 1420);
+      ctx.clearRect(0,0,w,h);
+      ctx.fillStyle = getComputedStyle(el).color;
+      ctx.globalAlpha = Math.sin(Math.PI*t)*.56;
+      for (let j=0; j<12; j++) {
+        const a = j * .26 + t * 1.65;
+        for (let i=0; i<64; i++) {
+          const phase = i * Math.PI/32 + t * (j+1)*.055;
+          const r = (390 + 6*j) * (1 - .55*t);
+          const x = r * Math.cos(phase), y = r * .54 * Math.sin(phase);
+          ctx.fillRect(w/2 + x*Math.cos(a)-y*Math.sin(a),h/2 + .78*(x*Math.sin(a)+y*Math.cos(a)),3,3);
+        }
+      }
+      if (t < 1 && el.isConnected) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
   function playBoot(next) {
+    animateDust();
     bootTimers.forEach(clearTimeout); bootTimers = [];
     setMode("boot");
     var boot = $("#boot");
@@ -461,6 +488,99 @@
     timerRefSetter(id);
   }
 
+  // Only the existing Cloud sign-in path can establish a session after a reset.
+  (function bindRecovery() {
+    const dialog = $("#recoverCloud");
+    if (!dialog) return;
+    const form = $("#recoverForm"), address = $("#recoverEmail"), fields = $("#recoverFields");
+    const submit = $("#recoverSubmit"), resend = $("#recoverResend"), change = $("#recoverChange");
+    const code = $("#recoverCode"), password = $("#recoverNew"), confirm = $("#recoverAgain");
+    const error = $("#recoverError");
+    let owner, generation = 0, busy = false, interval, nextSend = 0;
+    function update() {
+      const seconds = Math.max(0, Math.ceil((nextSend - Date.now()) / 1000));
+      resend.textContent = seconds ? "Resend in " + seconds + "s" : "Resend code";
+      resend.disabled = busy || seconds > 0;
+      change.disabled = submit.disabled = busy;
+      submit.textContent = busy ? "Please wait…" : fields.hidden ? "Send code" : "Reset password";
+      address.readOnly = busy || !fields.hidden;
+      fields.disabled = busy || fields.hidden;
+    }
+    function stage(verify) {
+      fields.hidden = $("#recoverLinks").hidden = !verify;
+      password.value = confirm.value = code.value = "";
+      $("#recoverInfo").textContent = verify
+        ? "If this email matches a school account, check your inbox for a six-digit code."
+        : "Enter the email you use for your school’s cloud account.";
+      error.hidden = true;
+      update();
+    }
+    function fail(text) {
+      error.textContent = text;
+      error.hidden = false;
+    }
+    async function send(verify) {
+      if (busy || !address.reportValidity()) return;
+      if (verify && password.value !== confirm.value) {
+        fail("The two passwords don’t match.");
+        confirm.focus();
+        return;
+      }
+      const ticket = ++generation;
+      busy = true;
+      error.hidden = true;
+      const email = address.value.trim();
+      update();
+      try {
+        const result = verify
+          ? await bridge.cloudConfirmReset({ email, code: code.value.trim(), new_password: password.value })
+          : await bridge.cloudRequestReset(email);
+        if (ticket !== generation || !dialog.open) return;
+        busy = false;
+        update();
+        if (!result?.ok) return fail(result?.message || "Couldn’t complete the request. Please try again.");
+        if (verify) {
+          const prefix = owner;
+          dialog.close();
+          $("#" + prefix + "Email").value = email;
+          const input = $("#" + prefix + "Pass");
+          input.value = "";
+          (prefix === "oci" ? setOnbCloudMsg : setCloudMsg)("", "Password updated. Sign in with your new password.");
+          input.focus();
+        } else {
+          nextSend = Date.now() + 45000;
+          if (fields.hidden) stage(true);
+          code.value = "";
+          update();
+          code.focus();
+        }
+      } catch {
+        if (ticket === generation) fail("Cloud is unavailable. Check your connection and try again.");
+      } finally {
+        if (ticket === generation) { busy = false; update(); }
+      }
+    }
+    $$("[data-recover]").forEach(button => button.addEventListener("click", () => {
+      owner = button.dataset.recover;
+      address.value = $("#" + owner + "Email").value.trim();
+      busy = false;
+      stage(false);
+      dialog.showModal();
+      address.focus();
+      interval = setInterval(update, 1000);
+    }));
+    form.addEventListener("submit", event => { event.preventDefault(); send(!fields.hidden); });
+    resend.onclick = () => send(false);
+    change.onclick = () => { stage(false); address.focus(); };
+    $("#recoverClose").onclick = () => dialog.close();
+    dialog.addEventListener("close", () => {
+      generation++;
+      clearInterval(interval);
+      form.reset();
+      stage(false);
+    });
+  })();
+
   function switchOnbCloudTab(tab) {
     onbPendingOtp = null;
     if (onbResendTimer) { clearInterval(onbResendTimer); onbResendTimer = null; }
@@ -602,7 +722,7 @@
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = "Create school account & send OTP";
+        btn.textContent = "Create account";
       }
     });
   }
@@ -633,7 +753,7 @@
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = "Sign in & send OTP";
+        btn.textContent = "Sign in";
       }
     });
   }
@@ -4302,8 +4422,8 @@
     if (!bridge) {
       var base = state.updateState || {
         currentVersion: "2.10.3",
-        availableVersion: "2.24.2",
-        releaseTitle: "CogniTara Studio 2.24.2",
+        availableVersion: "2.25.0",
+        releaseTitle: "CogniTara Studio 2.25.0",
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024
       };
@@ -4351,7 +4471,7 @@
     uinstDemoTimers = [];
     var base = Object.assign({
       currentVersion: "2.10.3",
-      availableVersion: "2.24.2",
+      availableVersion: "2.25.0",
       updateMode: "delta",
       patchSizeBytes: 5.1 * 1024 * 1024
     }, state.updateState || {});
@@ -4376,7 +4496,7 @@
     uinstDemoTimers.push(setTimeout(function () {
       showRecentUpdateFinishCard({
         fromVersion: base.currentVersion || "2.10.3",
-        toVersion: base.availableVersion || "2.24.2",
+        toVersion: base.availableVersion || "2.25.0",
         installDir: "C:\\Program Files\\CogniTara Studio",
         dataDir: "C:\\ProgramData\\CogniTara",
         updateMode: base.updateMode || "delta",
@@ -4800,7 +4920,7 @@
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = "Sign in & cache offline";
+        btn.textContent = "Sign in";
       }
     });
   }
@@ -4838,7 +4958,7 @@
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = "Create school account & send OTP";
+        btn.textContent = "Create account";
       }
     });
   }
@@ -5861,8 +5981,8 @@
       var customPct = parseFloat(params.get("pct") || "");
       var baseDelta = {
         currentVersion: "2.10.3",
-        availableVersion: "2.24.2",
-        releaseTitle: "CogniTara Studio 2.24.2",
+        availableVersion: "2.25.0",
+        releaseTitle: "CogniTara Studio 2.25.0",
         releaseHighlights: sampleHighlights,
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024,
@@ -5921,10 +6041,10 @@
         var isForcedDl = updParam === "forced-downloading";
         renderUpdateState(Object.assign({}, baseDelta, {
           status: isForcedDl ? "downloading" : "available",
-          minRequiredVersion: "2.24.2",
-          releaseTitle: "CogniTara Studio 2.24.2 Delta Update",
+          minRequiredVersion: "2.25.0",
+          releaseTitle: "CogniTara Studio 2.25.0 Delta Update",
           forced: true,
-          forceReason: "Mandatory v2.24.2 update required by CogniTara HQ before hosting exams.",
+          forceReason: "Mandatory v2.25.0 update required by CogniTara HQ before hosting exams.",
           percent: isForcedDl ? (isNaN(customPct) ? 52.5 : customPct) : 0,
           bytesPerSecond: isForcedDl ? 2.1 * 1024 * 1024 : 0,
           transferred: isForcedDl ? 2.7 * 1024 * 1024 : 0,
@@ -5961,7 +6081,7 @@
       } else if (updParam === "install-finish") {
         showRecentUpdateFinishCard({
           fromVersion: "2.10.3",
-          toVersion: "2.24.2",
+          toVersion: "2.25.0",
           installDir: "C:\\Program Files\\CogniTara Studio",
           dataDir: "C:\\ProgramData\\CogniTara",
           updateMode: "delta",

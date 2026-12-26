@@ -93,7 +93,7 @@
             {% endif %}
           </div>
           <div class="st-greeting">
-            <h1>Welcome back, {{ display_name }}</h1>
+            <span class="role-label">Student</span><h1>Welcome back, {{ display_name }}</h1>
             <div class="st-meta-row">
               <span>{{ session.class }}</span>
               <span class="st-meta-dot" aria-hidden="true"></span>
@@ -126,7 +126,7 @@
           </div>
         </div>
         <section class="focus-side st-card">
-          <h2>My performance</h2>
+          <h2>This term</h2>
         <div class="st-kpi-rail" aria-label="Performance summary">
           <div class="st-kpi">
             <span class="st-kpi__label">Available</span>
@@ -138,14 +138,14 @@
           </div>
           <div class="st-kpi">
             <span class="st-kpi__label">Average</span>
-            <strong class="st-kpi__val" data-ct-count data-ct-decimals="1" data-ct-suffix="%">{{ avg_score }}%</strong>
+            <strong class="st-kpi__val" {% if has_released.value %}data-ct-count data-ct-decimals="1" data-ct-suffix="%">{{ avg_score }}%{% else %}aria-label="No released scores">—{% endif %}</strong>
           </div>
           <div class="st-kpi">
-            <span class="st-kpi__label">Best Score</span>
-            <strong class="st-kpi__val" data-ct-count data-ct-suffix="%">{{ highest.value if has_released.value else 0 }}%</strong>
+            <span class="st-kpi__label">Best score</span>
+            <strong class="st-kpi__val" {% if has_released.value %}data-ct-count data-ct-suffix="%">{{ highest.value }}%{% else %}aria-label="No released scores">—{% endif %}</strong>
           </div>
         </div>
-          <a href="#transcript">View transcript {{ ico('i-arrow-right','ct-ico--sm') }}</a>
+          <a href="#transcript">View results {{ ico('i-arrow-right','ct-ico--sm') }}</a>
         </section>
       </div>
       <!-- Asymmetric Two-Column Editorial Workspace -->
@@ -156,7 +156,7 @@
           <section class="st-card st-card--spotlight" aria-label="In-progress examinations">
             <div class="st-card__head">
               <div>
-                <h2>Resume In-Progress Examination</h2>
+                <h2>Continue your exam</h2>
                 <p>Answers and remaining time are auto-saved on your local school server.</p>
               </div>
               <span class="st-pill st-pill--warn">{{ in_progress|length }} active</span>
@@ -189,11 +189,11 @@
           </section>
           {% endif %}
 
-          <!-- Scheduled Examinations -->
+          <!-- My exams -->
           <section class="st-card" aria-label="Available examinations">
             <div class="st-card__head">
               <div>
-                <h2>Scheduled Examinations</h2>
+                <h2>My exams</h2>
                 <p>Active papers assigned to {{ session.class }}</p>
               </div>
               <span class="st-pill">{{ exams|length }} ready</span>
@@ -219,7 +219,7 @@
                   </div>
                 </div>
                 <button type="button" class="st-btn {% if not in_progress and loop.first %}st-btn--primary{% else %}st-btn--secondary{% endif %}" onclick="showStartPopup({{ exam.id }}, {{ exam.name|tojson|forceescape }}, {{ exam.duration }})">
-                  <span>{% if exam.exam_body == 'jamb' %}Start JAMB CBT{% else %}Start Exam{% endif %}</span>
+                  <span>{% if exam.exam_body == 'jamb' %}Start JAMB CBT{% else %}Start exam{% endif %}</span>
                   {{ ico('i-arrow-right', 'ct-ico--sm st-arrow') }}
                 </button>
               </div>
@@ -238,7 +238,7 @@
           <section id="transcript" class="st-card" aria-label="Completed examinations">
             <div class="st-card__head">
               <div>
-                <h2>Academic Transcript</h2>
+                <h2>Results</h2>
                 <p>Completed papers and released grades for this session</p>
               </div>
               <span class="st-pill">{{ completed|length }} recorded</span>
@@ -297,14 +297,14 @@
           </section>
         </div>
 
-        <!-- Right Contextual Rail: Integrity Standing & Concise Guidelines -->
+        <!-- Right Contextual Rail: Exam conduct & Concise Guidelines -->
         <aside class="st-col" aria-label="Exam integrity and guidelines">
           <section class="st-card">
             <div class="st-standing">
               <div class="st-standing__top">
                 <span class="st-standing__title">
                   {{ ico('i-shield', 'ct-ico--sm') }}
-                  <span>Integrity Standing</span>
+                  <span>Exam conduct</span>
                 </span>
                 {% if warning_count > 0 %}
                 <span class="st-pill st-pill--warn">{{ warning_count }} warning{{ 's' if warning_count != 1 else '' }}</span>
@@ -323,7 +323,7 @@
           <section class="st-card">
             <div class="st-card__head">
               <div>
-                <h2>Before You Begin</h2>
+                <h2>Before you start</h2>
                 <p>How examinations operate on this network</p>
               </div>
             </div>

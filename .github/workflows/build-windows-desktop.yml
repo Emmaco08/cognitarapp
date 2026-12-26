@@ -190,6 +190,7 @@ jobs:
           npm run typecheck
           npm run build
           node scripts/test-release-integrity.cjs
+          node scripts/test-cloud-recovery.cjs
 
       - name: Verify cross-runtime Python <-> Electron Ed25519 signature verification
         shell: pwsh
@@ -592,12 +593,11 @@ jobs:
 
           Download **CogniTara-Studio-Setup-__VER__-x64.exe** for Windows. Back up your school data before upgrading. The other files are for Studio's built-in updater.
 
-          - Save progress on refresh and time expiry with the active exam session, including Common Entrance.
-          - Use the same 90-second disconnect threshold for the exam page and live monitor.
-          - Check unfinished exams and save a verified local backup before installing updates.
-          - Recover the exam server after an interrupted installation or restore.
-          - Search backups, see verification failures and confirm exactly which copy to restore.
-          - Show network activity measured over the last minute and prevent conflicting network changes.
+          - Recover a forgotten Cloud password from setup or Cloud sign-in using the emailed code.
+          - Get started with simpler setup, navigation, update status and support.
+          - Open a new school homepage and refreshed student, teacher and administrator workspaces.
+          - Jump to unanswered questions in regular, Common Entrance and JAMB exams.
+          - Preview formulas as students see them, with more templates and inline validation.
           - Compatible installations can use the __PATCH_MB__ MB patch.
           '@.Replace("__VER__", $pkgVer).Replace("__PATCH_MB__", "$patchMb")
           gh release view $tag 2>$null

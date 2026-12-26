@@ -10,7 +10,7 @@
     <script src="{{ url_for('static', filename='vendor/katex/contrib/mhchem.min.js') }}"></script>
     <script src="{{ url_for('static', filename='vendor/katex/contrib/auto-render.min.js') }}"></script>
     <script src="{{ url_for('static', filename='vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/cognitara-katex-editor.js') }}?v=20261125_v9"></script>
+    <script src="{{ url_for('static', filename='js/cognitara-katex-editor.js') }}?v=225"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <style>
         :root {
@@ -209,7 +209,7 @@
 
         <div class="top-bar">
             <a href="/admin/ce_exam/{{ section.exam_id }}/settings" class="btn-back"><i class="fas fa-arrow-left"></i> Back to Settings</a>
-            <button class="btn-add" onclick="openAddQuestionModal()"><i class="fas fa-plus"></i> Add Question</button>
+            <button class="btn-add" onclick="openAddQuestionModal()"><i class="fas fa-plus"></i> Add question</button>
         </div>
 
         {% if questions and questions|length > 0 %}
@@ -234,11 +234,11 @@
             </div>
             {% endfor %}
         {% else %}
-            <div class="question-card"><div class="empty-state"><i class="fas fa-inbox"></i><h3>No Questions Yet</h3><p>Click "Add Question" to get started</p></div></div>
+            <div class="question-card"><div class="empty-state"><i class="fas fa-inbox"></i><h3>No Questions Yet</h3><p>Click "Add question" to get started</p></div></div>
         {% endif %}
     </div>
 
-    <!-- Add Question Modal -->
+    <!-- Add question Modal -->
     <div id="addQuestionModal" class="modal fade" tabindex="-1">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
             <div class="modal-content" style="border-radius: 16px; overflow: hidden;">

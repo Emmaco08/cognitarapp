@@ -769,7 +769,7 @@
                 </div>
 
                 <div class="timer-box" id="timerContainer">
-                    <div class="timer-label">Time Remaining</div>
+                    <div class="timer-label">Time left</div>
                     <div class="timer-value" id="timer">00:00</div>
                 </div>
             </div>
@@ -885,11 +885,11 @@
             </form>
         </div>
 
-        <!-- Sticky Right-Hand Command Rail: Previous/Next ABOVE Question Navigator + Submit -->
+        <!-- Sticky Right-Hand Command Rail: Previous/Next ABOVE Questions + Submit -->
         <aside class="exam-rail" aria-label="Question navigation and overview">
             <div class="nav-buttons">
                 <div class="nav-rail-head">
-                    <span class="nav-rail-eyebrow">Question Controls</span>
+                    <span class="nav-rail-eyebrow">Navigate</span>
                     <span class="nav-rail-pos" id="railQuestionPos">Q 1 / {{ questions|length }}</span>
                 </div>
                 <div class="nav-rail-grid">
@@ -909,7 +909,7 @@
 
             <div class="palette-container">
                 <div class="palette-title">
-                    <span>Question Navigator</span>
+                    <span>Questions</span>
                     <span class="palette-count-pill"><span id="answeredCount">0</span> / {{ questions|length }}</span>
                 </div>
                 <div class="palette-legend" aria-hidden="true">
@@ -918,6 +918,7 @@
                     <span class="palette-legend-item"><i class="palette-swatch palette-swatch--unanswered"></i>Blank</span>
                 </div>
                 <div class="palette-buttons" id="questionPalette"></div>
+                <button type="button" class="next-blank" id="nextBlank">Next unanswered</button>
             </div>
 
             <button type="button" class="submit-btn" id="mainSubmitBtn" onclick="showBeautifulSubmitModal()">
@@ -2051,6 +2052,14 @@
         }
     }
 
+    document.getElementById('nextBlank').addEventListener('click', () => {
+        const buttons = [...document.querySelectorAll('#questionPalette .palette-btn')];
+        const current = buttons.findIndex(btn => btn.classList.contains('current'));
+        const next = buttons.slice(current + 1).concat(buttons.slice(0,current + 1))
+          .find(btn => !btn.classList.contains('answered'));
+        if (next) next.click();
+    });
+
     function buildPalette() {
         const palette = document.getElementById('questionPalette');
         palette.innerHTML = '';
@@ -2078,6 +2087,9 @@
         });
         const answered = document.querySelectorAll('.palette-btn.answered').length;
         document.getElementById('answeredCount').textContent = answered;
+        const jump = document.getElementById('nextBlank');
+        jump.disabled = answered >= totalQuestions;
+        jump.textContent = jump.disabled ? 'All answered' : 'Next unanswered';
         const percentage = totalQuestions > 0 ? (answered / totalQuestions) * 100 : 0;
         document.getElementById('miniProgressFill').style.width = percentage + '%';
         document.getElementById('miniProgressText').textContent = `${answered}/${totalQuestions}`;
@@ -2473,7 +2485,7 @@ document.addEventListener('keydown', function(event) {
         }
         var miniProgEl = document.querySelector('.mini-progress');
         if (miniProgEl) {
-            miniProgEl.setAttribute('title', 'Jump to Question Navigator');
+            miniProgEl.setAttribute('title', 'Jump to Questions');
             miniProgEl.addEventListener('click', function () {
                 var pal = document.querySelector('.palette-container');
                 if (pal) pal.scrollIntoView({ behavior: 'smooth', block: 'center' });

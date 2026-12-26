@@ -10,7 +10,7 @@
     <script src="{{ url_for('static', filename='vendor/katex/contrib/mhchem.min.js') }}"></script>
     <script src="{{ url_for('static', filename='vendor/katex/contrib/auto-render.min.js') }}"></script>
     <script src="{{ url_for('static', filename='vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/cognitara-katex-editor.js') }}?v=20261020_v8"></script>
+    <script src="{{ url_for('static', filename='js/cognitara-katex-editor.js') }}?v=225"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <style>
         :root {
@@ -225,7 +225,7 @@
 
         <div class="top-bar">
             <a href="/teacher/exam/{{ section.exam_id }}/settings" class="btn-back"><i class="fas fa-arrow-left"></i> Back to Settings</a>
-            <button type="button" class="btn-add" onclick="openAddGroupModal()"><i class="fas fa-plus"></i> Add Question Group</button>
+            <button type="button" class="btn-add" onclick="openAddGroupModal()"><i class="fas fa-plus"></i> Add question Group</button>
         </div>
 
         {% if groups and groups|length > 0 %}
@@ -265,14 +265,14 @@
                 </div>
                 
                 <div class="g-actions-bar">
-                    <button type="button" class="btn-g-act btn-g-addq" onclick="openAddQuestionToGroupModal({{ group.id }})"><i class="fas fa-plus-circle"></i> Add Question</button>
+                    <button type="button" class="btn-g-act btn-g-addq" onclick="openAddQuestionToGroupModal({{ group.id }})"><i class="fas fa-plus-circle"></i> Add question</button>
                     <button type="button" class="btn-g-act btn-g-edit" onclick="editGroup({{ group.id }})"><i class="fas fa-edit"></i> Edit Group</button>
                     <button type="button" class="btn-g-act btn-g-delete" onclick="deleteGroup({{ group.id }})"><i class="fas fa-trash"></i> Delete Group</button>
                 </div>
             </div>
             {% endfor %}
         {% else %}
-            <div class="group-card"><div class="empty-state"><i class="fas fa-inbox"></i><h3>No Groups Yet</h3><p>Click "Add Question Group" to create one</p></div></div>
+            <div class="group-card"><div class="empty-state"><i class="fas fa-inbox"></i><h3>No Groups Yet</h3><p>Click "Add question Group" to create one</p></div></div>
         {% endif %}
     </div>
 
@@ -281,7 +281,7 @@
         <div class="modal-dialog modal-lg">
             <div class="modal-content" style="border-radius:18px;overflow:hidden;border:none;box-shadow:0 25px 50px -12px rgba(0,0,0,0.2);">
                 <div class="modal-header" style="background:linear-gradient(135deg,#575551,#2B2926);color:white;border:none;padding:16px 22px;">
-                    <h5 class="modal-title"><i class="fas fa-plus-circle"></i> Add Question Group</h5>
+                    <h5 class="modal-title"><i class="fas fa-plus-circle"></i> Add question Group</h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                 </div>
                 <form method="POST" action="/teacher/exam_section/{{ section.id }}/groups" enctype="multipart/form-data">
@@ -304,7 +304,7 @@
         <div class="modal-dialog modal-lg">
             <div class="modal-content" style="border-radius:18px;overflow:hidden;border:none;box-shadow:0 25px 50px -12px rgba(0,0,0,0.2);">
                 <div class="modal-header" style="background:linear-gradient(135deg,#2B2926,#171614);color:white;border:none;padding:16px 22px;">
-                    <h5><i class="fas fa-plus-circle"></i> Add Question to Group</h5>
+                    <h5><i class="fas fa-plus-circle"></i> Add question to Group</h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                 </div>
                 <form method="POST" action="" id="addQForm" enctype="multipart/form-data" onsubmit="return saveGroupQuestion()">

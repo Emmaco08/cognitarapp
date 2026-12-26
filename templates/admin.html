@@ -123,7 +123,7 @@
       <!-- ================= OVERVIEW HEADER ================= -->
       <header class="tc-head ct-animate-rise" id="sec-overview">
         <div class="tc-head__txt">
-          <h1>{{ school_branding.school_name }}</h1>
+          <span class="role-label">Administrator</span><h1>{{ school_branding.school_name }}</h1>
           <div class="tc-head__tags">
             <span class="tc-pill" id="greetHello">Welcome back, {{ admin_display_name or session.get('full_name') or username }}</span>
             <span class="tc-pill">{{ ico('i-calendar', 'ct-ico--xs') }}{{ school_branding.current_term }} · {{ school_branding.academic_session }}</span>
@@ -131,9 +131,9 @@
           </div>
         </div>
         <div class="tc-head__actions">
-          <a class="tc-btn tc-btn--secondary" href="/admin/exam_technical_support">{{ ico('i-activity', 'ct-ico--sm') }}Live Support</a>
-          <a class="tc-btn tc-btn--secondary" href="{{ url_for('add_teacher') }}">{{ ico('i-teacher', 'ct-ico--sm') }}Add Teacher</a>
-          <a class="tc-btn tc-btn--primary" href="{{ url_for('add_student') }}">{{ ico('i-users', 'ct-ico--sm') }}Add Student</a>
+          <a class="tc-btn tc-btn--secondary" href="/admin/exam_technical_support">{{ ico('i-activity', 'ct-ico--sm') }}Live support</a>
+          <a class="tc-btn tc-btn--secondary" href="{{ url_for('add_teacher') }}">{{ ico('i-teacher', 'ct-ico--sm') }}Add teacher</a>
+          <a class="tc-btn tc-btn--primary" href="{{ url_for('add_student') }}">{{ ico('i-users', 'ct-ico--sm') }}Add student</a>
         </div>
       </header>
 
@@ -144,7 +144,7 @@
           <div class="focus-copy">
             <span>Exam control</span>
             <h2>{{ ns.active if ns.active else 'No' }} active exam{{ 's' if ns.active != 1 }}</h2>
-            <p>{{ school_branding.school_name }}</p>
+            <p>Monitor sessions and help students.</p>
             <a href="/admin/exam_technical_support">Live monitor {{ ico('i-arrow-right','ct-ico--sm') }}</a>
           </div>
 <section class="tc-kpi-strip" data-ct-stagger aria-label="School overview numbers">
@@ -386,7 +386,7 @@
               <span class="tc-empty__ico">{{ ico('i-teacher') }}</span>
               <strong>No teachers added yet</strong>
               <p>Teachers author papers and inspect class analytics for their assigned classes.</p>
-              <a class="tc-btn tc-btn--secondary tc-btn--sm" href="{{ url_for('add_teacher') }}">Add Teacher</a>
+              <a class="tc-btn tc-btn--secondary tc-btn--sm" href="{{ url_for('add_teacher') }}">Add teacher</a>
             </div>
             {% endif %}
           </div>
@@ -412,7 +412,7 @@
               {% endfor %}
             </select>
             <a class="tc-btn tc-btn--ghost tc-btn--sm" href="/admin/students">All Students</a>
-            <a class="tc-btn tc-btn--secondary tc-btn--sm" href="{{ url_for('add_student') }}">{{ ico('i-plus', 'ct-ico--xs') }}Add Student</a>
+            <a class="tc-btn tc-btn--secondary tc-btn--sm" href="{{ url_for('add_student') }}">{{ ico('i-plus', 'ct-ico--xs') }}Add student</a>
           </div>
         </div>
 

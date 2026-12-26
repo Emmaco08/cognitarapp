@@ -41,7 +41,7 @@
       <section class="sc-min-card" aria-label="Exam start">
         <div class="sc-min-card__emblem" aria-hidden="true">
           {% if is_jamb %}
-          <img src="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}" alt="JAMB Official Crest" style="width:68px;height:68px;border-radius:50%;object-fit:contain;background:#fff;padding:4px;border:2px solid #0b6b3a;">
+          <img src="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}" alt="JAMB Official Crest" style="width:68px;height:68px;border-radius:50%;object-fit:contain;background:#fff;padding:4px;filter:grayscale(1);border:1px solid var(--desk-edge);">
           {% else %}
           <div class="sc-min-card__core">
             <svg viewBox="0 0 24 24">
@@ -53,7 +53,7 @@
         </div>
 
         {% if is_jamb %}
-        <span style="display:inline-block;padding:3px 10px;border-radius:99px;background:#e9f5ee;color:#074f2a;font-size:11px;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;margin-bottom:6px;">JAMB UTME CBT</span>
+        <span style="display:inline-block;padding:3px 10px;border-radius:99px;background:var(--desk-bg);color:var(--desk-fg);font-size:11px;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;margin-bottom:6px;">JAMB UTME CBT</span>
         {% endif %}
         <h1 class="sc-min-card__title">{{ exam.name }}</h1>
 
@@ -75,7 +75,7 @@
         {% if is_jamb and std_config and std_config.subjects %}
         <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:-4px 0 12px;">
           {% for s in std_config.subjects %}
-          <span style="font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:6px;background:#f4f7f5;border:1px solid #d5dfd9;color:#074f2a;">{{ s.name }} ({{ s.count }} Qs)</span>
+          <span style="font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:6px;background:var(--desk-bg);border:1px solid var(--desk-edge);color:var(--desk-fg);">{{ s.name }} ({{ s.count }} Qs)</span>
           {% endfor %}
         </div>
         <p style="margin:0 0 14px;font-size:12px;color:var(--st-ink-2);text-align:center;">
@@ -90,8 +90,8 @@
         </div>
         {% else %}
         <div class="sc-min-card__stack">
-          <button type="button" class="st-btn st-btn--primary st-btn--lg st-btn--block" {% if is_jamb %}style="background:#0b6b3a;border-color:#074f2a;color:#fff;"{% endif %} onclick="openStartModal()">
-            <span>{% if is_jamb %}Enter JAMB CBT Room{% else %}Begin Exam{% endif %}</span>
+          <button type="button" class="st-btn st-btn--primary st-btn--lg st-btn--block" onclick="openStartModal()">
+            <span>{% if is_jamb %}Start JAMB exam{% else %}Start exam{% endif %}</span>
             {{ ico('i-arrow-right', 'ct-ico--sm st-arrow') }}
           </button>
           <a href="/dashboard" class="st-btn st-btn--ghost st-btn--block">Back</a>

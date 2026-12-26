@@ -91,6 +91,8 @@ export interface CogniTaraDesktopBridge {
     password: string;
     phone?: string;
   }) => Promise<any>;
+  cloudRequestReset: (email: string) => Promise<{ok: boolean; message: string}>;
+  cloudConfirmReset: (payload: {email: string; code: string; new_password: string}) => Promise<{ok: boolean; message: string}>;
   cloudSignIn: (payload: { email: string; password: string }) => Promise<any>;
   cloudSync: () => Promise<any>;
   cloudSignOut: () => Promise<any>;
@@ -188,6 +190,8 @@ const api: CogniTaraDesktopBridge = {
   submitErrorReport: (payload) => ipcRenderer.invoke("support:reportError", payload),
   getCloudSession: () => ipcRenderer.invoke("cloud:getSession"),
   cloudSignUp: (payload) => ipcRenderer.invoke("cloud:signUp", payload),
+  cloudRequestReset: (email) => ipcRenderer.invoke("cloud:requestReset", email),
+  cloudConfirmReset: (payload) => ipcRenderer.invoke("cloud:confirmReset", payload),
   cloudSignIn: (payload) => ipcRenderer.invoke("cloud:signIn", payload),
   cloudVerifyOtp: (payload) => ipcRenderer.invoke("cloud:verifyOtp", payload),
   cloudResendOtp: (payload) => ipcRenderer.invoke("cloud:resendOtp", payload),

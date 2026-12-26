@@ -10,7 +10,7 @@
     <script src="{{ url_for('static', filename='vendor/katex/contrib/mhchem.min.js') }}"></script>
     <script src="{{ url_for('static', filename='vendor/katex/contrib/auto-render.min.js') }}"></script>
     <script src="{{ url_for('static', filename='vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/cognitara-katex-editor.js') }}?v=20261020_v8"></script>
+    <script src="{{ url_for('static', filename='js/cognitara-katex-editor.js') }}?v=225"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -240,7 +240,7 @@
 
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 15px;">
             <a href="/admin/ce_exam/{{ section.exam_id }}/settings" class="btn-back"><i class="fas fa-arrow-left"></i> Back to Settings</a>
-            <button class="btn-add" onclick="openAddGroupModal()"><i class="fas fa-plus"></i> Add Question Group</button>
+            <button class="btn-add" onclick="openAddGroupModal()"><i class="fas fa-plus"></i> Add question Group</button>
         </div>
 
         {% if groups and groups|length > 0 %}
@@ -324,7 +324,7 @@
                 
                 <div class="group-actions">
                     <button class="btn-add-question" onclick="openAddQuestionToGroupModal({{ group.id }})">
-                        <i class="fas fa-plus-circle"></i> Add Question to Group
+                        <i class="fas fa-plus-circle"></i> Add question to Group
                     </button>
                     <button class="btn-edit-group" onclick="editGroup({{ group.id }})"><i class="fas fa-edit"></i> Edit Group</button>
                     <button class="btn-delete-group" onclick="deleteGroup({{ group.id }})"><i class="fas fa-trash"></i> Delete Group</button>
@@ -350,7 +350,7 @@
                 <form method="POST" action="/admin/ce_section/{{ section.id }}/groups" enctype="multipart/form-data" id="addGroupForm">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="modal-header">
-                        <h5 class="modal-title"><i class="fas fa-plus-circle"></i> Add Question Group</h5>
+                        <h5 class="modal-title"><i class="fas fa-plus-circle"></i> Add question Group</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body">
@@ -393,14 +393,14 @@
         </div>
     </div>
 
-    <!-- Add Question to Group Modal -->
+    <!-- Add question to Group Modal -->
     <div id="addQuestionToGroupModal" class="modal fade" tabindex="-1">
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
                 <form method="POST" action="" id="addQuestionToGroupForm" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="modal-header">
-                        <h5 class="modal-title"><i class="fas fa-plus-circle"></i> Add Question to Group</h5>
+                        <h5 class="modal-title"><i class="fas fa-plus-circle"></i> Add question to Group</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body">

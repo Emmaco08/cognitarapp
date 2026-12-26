@@ -119,3 +119,68 @@
 #copyConfirm{background:var(--ink);color:var(--layer)}
 @keyframes copy-in{from{opacity:0;transform:translateY(8px)}}
 @media(prefers-reduced-motion:reduce){#copyDialog[open]{animation:none}}
+
+/* Studio 2.25 – compact touch targets, consistent surface and motion. */
+#bootDust{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(76vw,540px);height:auto;pointer-events:none;mask-image:radial-gradient(ellipse,transparent 27%,#000 55%)}
+#railNav{display:grid;gap:5px;padding:8px 11px;align-content:start}
+#railNav li{min-width:0}
+#railNav button{position:relative;padding:0 14px;height:43px;border-radius:13px;gap:13px;font-weight:570;transition:background .22s,color .22s,transform .22s}
+#railNav button:is(:hover,:focus-visible) svg{transform:translateY(-1px) scale(1.09)}
+#railNav svg{transition:transform .25s var(--spring-soft)}
+#railNav button.is-active{background:var(--ink);color:var(--layer);box-shadow:none;font-weight:700}
+#railNav button.is-active svg{color:inherit}
+#railNav button.is-active:before{display:none}
+#railNav button:active{transform:scale(.97)}
+#railNav button.is-active .rail__badge{background:var(--layer);color:var(--ink)}
+#onbSteps li:before{height:3px}
+#onbSteps .is-current strong{font-weight:800}
+#onb .pane .kinetic{letter-spacing:-.055em}
+#onb .welcome h1{max-width:10ch;font-size:clamp(55px,6vw,84px);line-height:1.04}
+#onb .welcome .lede{max-width:37ch;line-height:1.6}
+#onb .stage--hall{border:none;box-shadow:none;background:radial-gradient(ellipse closest-side,var(--nav-hover),transparent)}
+#onb .stage--hall .orbit{border-style:solid}
+#onb .pane[data-pane="1"]{max-width:556px}
+#onb .onb-auth-card,#cloudAuthPane .cloud-auth-box{border-radius:24px;background:var(--card-solid);border:1px solid var(--line);box-shadow:0 12px 48px #00000006;padding:clamp(18px,2.1vw,30px)}
+#cloudAuthPane .cloud-auth-box{max-width:466px}
+#cloudView .cloud-import-card{border-radius:22px}
+#cloudView .cloud-delta-grid{gap:10px}
+#cloudView .cloud-delta-cell{display:flex;flex-direction:column;gap:6px;border-radius:14px;padding:18px;background:var(--layer)}
+#cloudView .cloud-delta-cell strong{font:680 27px var(--font);letter-spacing:-.05em}
+#cloudView .cloud-delta-cell__lbl{font-size:12px;text-transform:none;letter-spacing:0}
+#cloudView .cloud-import-card__head h2{font-size:23px;letter-spacing:-.05em}
+.cloud-title,.settings :is(#settingsUpdatesSection,#settingsReportErrorSection) h2{display:flex;align-items:center;gap:12px;margin-bottom:18px;font-size:21px}
+.cloud-title h2{margin:0;font-size:21px;letter-spacing:-.045em}
+.cloud-title svg,.settings h2 svg,.recover-tools svg{width:40px;height:40px;padding:10px;border-radius:13px;background:var(--ink);color:var(--layer);fill:none;stroke:currentColor;stroke-width:1.7}
+#settingsUpdatesSection .update-line{gap:12px;margin-bottom:8px}
+#settingsUpdatesSection .set-row{gap:18px;padding-block:18px}
+#settingsUpdatesSection #aboutVersion{font-size:17px;letter-spacing:-.035em}
+#setCheckUpdateBtn{background:var(--ink);color:var(--layer);border-radius:24px;min-height:38px;padding:0 20px}
+#settingsUpdatesSection .studio-notice{background:var(--nav-hover);border:none;border-radius:16px;padding:16px}
+#settingsUpdatesSection .upd-meter__track{height:6px;border-radius:12px}
+#settingsReportErrorSection .err-report-card{border:none;padding:0;box-shadow:none;background:none}
+#settingsReportErrorSection .err-report-intro{color:var(--ink-2);font-size:14px;margin:0 0 21px}
+#errReportForm{gap:18px}
+#errReportForm .field-row{grid-template-columns:minmax(200px,.7fr) 1.4fr;gap:16px}
+#errReportForm textarea{min-height:106px;line-height:1.55}
+#errReportForm :is(input,select,textarea),#recoverCloud input{border-radius:12px}
+#errReportForm .check{line-height:1.4}
+#recoverCloud{color:var(--ink);background:var(--card-solid);border:1px solid var(--line);border-radius:24px;width:min(444px,90vw);padding:28px;max-height:90vh;overflow:auto;margin:auto;box-shadow:0 24px 85px #0003}
+#recoverCloud::backdrop{background:#10101263;backdrop-filter:blur(9px)}
+#recoverCloud h2{font-size:24px;letter-spacing:-.05em;margin:0}
+#recoverCloud p{line-height:1.55;color:var(--ink-2);font-size:14px;margin:0}
+#recoverCloud fieldset{padding:0;min-width:0;border:none;display:grid;gap:13px}
+#recoverCloud [hidden]{display:none!important}
+.recover-tools,#recoverLinks{display:flex;align-items:center;justify-content:space-between}
+#recoverClose{background:var(--nav-hover);width:34px;height:34px;font-size:21px;border-radius:50%}
+#recoverCode{font:600 18px var(--mono);letter-spacing:.15em}
+#recoverSubmit{height:44px}
+.reset-link{align-self:flex-end;color:var(--ink);font:650 13px var(--font);text-decoration:underline;text-underline-offset:4px;cursor:pointer;justify-self:end}
+.reset-link:disabled{color:var(--ink-2);text-decoration:none}
+#cloudSignInForm .cloud-modal__actions .btn,#onbSignInForm #ociSubmitBtn{width:100%;height:42px}
+@media(prefers-reduced-motion:no-preference){
+ #recoverCloud[open],.settings>section:not(.is-away),#cloudView .card,#onb .pane.is-active .rv{animation:studioOpen .36s cubic-bezier(.17,.72,.24,1) backwards}
+ #onb .pane.is-active .rv{animation-delay:calc(min(4,var(--i,0))*40ms)}
+ #railNav button.is-active svg{animation:studioSelect .45s ease-out}
+ @keyframes studioOpen{from{transform:translateY(8px);opacity:0}}
+ @keyframes studioSelect{45%{transform:scale(1.17) rotate(-6deg)}}
+}

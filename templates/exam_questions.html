@@ -11,7 +11,7 @@
     <script src="{{ url_for('static', filename='vendor/katex/contrib/mhchem.min.js') }}"></script>
     <script src="{{ url_for('static', filename='vendor/katex/contrib/auto-render.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/cognitara-actions.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/cognitara-katex-editor.js') }}?v=20261125_v9"></script>
+    <script src="{{ url_for('static', filename='js/cognitara-katex-editor.js') }}?v=225"></script>
     <script src="{{ url_for('static', filename='js/cognitara-doc-importer.js') }}"></script>
     <script src="{{ url_for('static', filename='js/cognitara-ai-copilot.js') }}?v=2.19.0"></script>
     <meta name="csrf-token" content="{{ csrf_token() }}">
@@ -805,7 +805,7 @@
                     <span class="eq-count-pill" id="liveQuestionCount">{{ questions|length if questions else 0 }} {% if questions and questions|length == 1 %}question{% else %}questions{% endif %}</span>
                 </span>
                 <h1>{{ section.section_name }}</h1>
-                <p>Author questions with live KaTeX math preview, diagrams, or Smart Document Import (PDF, Word, Excel, CSV, Photo).</p>
+
             </div>
             <div class="eq-head__actions">
                 <a href="/teacher/exam/{{ section.exam_id }}/settings" class="btn-back"><i class="fas fa-arrow-left"></i> Back to Settings</a>
@@ -813,9 +813,9 @@
                     <svg class="ct-cop-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.3L19 10.2l-5.1 1.9L12 17.4l-1.9-5.3L5 10.2l5.1-1.9L12 3z"/><path d="M19 3l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z"/></svg> Copilot
                 </button>
                 <button type="button" class="btn-secondary-eq" onclick="openCsvModal()">
-                    <i class="fas fa-file-import"></i> Smart Import (PDF / Word / CSV)
+                    <i class="fas fa-file-import"></i> Import questions
                 </button>
-                <button type="button" class="btn-add" onclick="openAddQuestionModal()"><i class="fas fa-plus"></i> Add Question</button>
+                <button type="button" class="btn-add" onclick="openAddQuestionModal()"><i class="fas fa-plus"></i> Add question</button>
             </div>
         </header>
 
@@ -871,12 +871,12 @@
             </div>
             {% endfor %}
         {% else %}
-            <div class="question-card" id="emptyQuestionsCard"><div class="empty-state"><i class="fas fa-inbox"></i><h3>No Questions Yet</h3><p>Click "Add Question" to author your first question or import from CSV.</p></div></div>
+            <div class="question-card" id="emptyQuestionsCard"><div class="empty-state"><i class="fas fa-inbox"></i><h3>No Questions Yet</h3><p>Click "Add question" to author your first question or import from CSV.</p></div></div>
         {% endif %}
         </div>
     </div>
 
-    <!-- Add Question Modal -->
+    <!-- Add question Modal -->
     <div id="addQuestionModal" class="modal fade" tabindex="-1">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
             <div class="modal-content" style="border-radius: 16px; overflow: hidden;">
@@ -1296,7 +1296,7 @@
             if (cards.length === 0) {
                 const list = document.getElementById('questionsList');
                 if (list && !document.getElementById('emptyQuestionsCard')) {
-                    list.innerHTML = '<div class="question-card" id="emptyQuestionsCard"><div class="empty-state"><i class="fas fa-inbox"></i><h3>No Questions Yet</h3><p>Click "Add Question" to author your first question or import from CSV.</p></div></div>';
+                    list.innerHTML = '<div class="question-card" id="emptyQuestionsCard"><div class="empty-state"><i class="fas fa-inbox"></i><h3>No Questions Yet</h3><p>Click "Add question" to author your first question or import from CSV.</p></div></div>';
                 }
             }
         }
@@ -1871,7 +1871,7 @@
                     '<div class="imp-preview-meta">' +
                         '<span>Q' + (idx + 1) + (q.mandatory ? ' · Mandatory' : '') + (q.answer_detected ? ' · Ans: ' + q.answer : ' · Confirm answer') + '</span>' +
                         '<div style="display:flex;gap:4px;flex-wrap:wrap;">' +
-                            '<button type="button" class="imp-mini-btn" onclick="loadParsedIntoQuestionBox(' + idx + ')" title="Load this question straight into the Add Question box">Load into Box</button>' +
+                            '<button type="button" class="imp-mini-btn" onclick="loadParsedIntoQuestionBox(' + idx + ')" title="Load this question straight into the Add question box">Load into Box</button>' +
                             '<button type="button" class="imp-mini-btn" onclick="toggleSecEditParsed(' + idx + ')">' + (isEd ? 'Done' : 'Edit') + '</button>' +
                             '<button type="button" class="imp-mini-btn" onclick="removeSecParsedQuestion(' + idx + ')">Remove</button>' +
                         '</div>' +

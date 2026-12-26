@@ -819,8 +819,9 @@
       .jb-result-screen { display: block !important; margin: 0; max-width: 100%; }
     }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
 </head>
-<body>
+<body class="jamb-paper">
   <!-- OFFICIAL JAMB CBT HEADER -->
   <header class="jb-header" id="jbHeader">
     <div class="jb-header__top">
@@ -917,6 +918,7 @@
           <div class="jb-progress-fill" id="jbProgressFill" style="width:0%"></div>
         </div>
         <div class="jb-palette" id="jbPalette"></div>
+        <button type="button" id="jbNextBlank" class="next-blank">Next unanswered</button>
         <div class="jb-legend">
           <div class="jb-leg-item"><span class="jb-dot jb-dot--ans"></span>Answered</div>
           <div class="jb-leg-item"><span class="jb-dot jb-dot--cur"></span>Current</div>
@@ -1158,9 +1160,25 @@
       else if (remainingSec <= 900) elTimer.classList.add("is-warn");
     }
 
+    const blankBtn = document.getElementById("jbNextBlank");
+    blankBtn.addEventListener("click", () => {
+      for (let step=1;step<=QUESTIONS.length;step++) {
+        const idx = (currentIdx + step) % QUESTIONS.length;
+        if (!answers[QUESTIONS[idx].question_id]) {
+          currentIdx=idx;
+          renderAll();
+          elTabs.querySelector(".is-active")?.scrollIntoView({block:"nearest",inline:"nearest"});
+          break;
+        }
+      }
+    });
+
     function renderTabs() {
+      blankBtn.disabled = QUESTIONS.every(q => answers[q.question_id]);
+      blankBtn.textContent = blankBtn.disabled ? "All answered" : "Next unanswered";
       const activeQ = QUESTIONS[currentIdx];
       const activeSubjId = activeQ ? activeQ.subject_id : (SUBJECTS[0] && SUBJECTS[0].subject_id);
+      const previousScroll = elTabs.scrollLeft;
       elTabs.innerHTML = "";
       SUBJECTS.forEach((s) => {
         const idxs = indicesBySubj[s.subject_id] || [];
@@ -1171,7 +1189,12 @@
         btn.className = "jb-subj-tab" + (s.subject_id === activeSubjId ? " is-active" : "");
         btn.setAttribute("role", "tab");
         btn.setAttribute("aria-selected", s.subject_id === activeSubjId ? "true" : "false");
-        btn.innerHTML = '<span>' + s.name + '</span><span class="jb-subj-tab__cnt">' + ansCnt + '/' + idxs.length + '</span>';
+        const title = document.createElement("span");
+        title.textContent = s.name;
+        const count = document.createElement("span");
+        count.className = "jb-subj-tab__cnt";
+        count.textContent = ansCnt + "/" + idxs.length;
+        btn.append(title, count);
         btn.addEventListener("click", () => {
           if (idxs.length > 0) {
             currentIdx = idxs[0];
@@ -1180,6 +1203,7 @@
         });
         elTabs.appendChild(btn);
       });
+      elTabs.scrollLeft = previousScroll;
     }
 
     function renderPalette() {
@@ -1209,6 +1233,7 @@
       });
     }
 
+    let lastDisplayedIndex = -1;
     function renderQuestion() {
       const q = QUESTIONS[currentIdx];
       if (!q) return;
@@ -1234,6 +1259,10 @@
 
       elQBody.textContent = q.body || "";
       renderMathIn(elQBody);
+      if (lastDisplayedIndex !== currentIdx && elQBody.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        elQBody.animate([{opacity:0,transform:"translateY(6px)"},{opacity:1,transform:"none"}], {duration:210,easing:"ease-out"});
+      }
+      lastDisplayedIndex = currentIdx;
 
       if (q.image_url) {
         elQImgWrap.style.display = "block";

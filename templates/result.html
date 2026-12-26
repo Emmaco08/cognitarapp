@@ -62,7 +62,8 @@
             </svg>
           </div>
         </div>
-        <h1 class="sc-min-card__title">Score Withheld</h1>
+        <h1 class="sc-min-card__title">Paper submitted</h1>
+        <p class="result-note">Your school has not released this score.</p>
         <div class="sc-min-card__stack">
           <button type="button" class="st-btn st-btn--primary st-btn--lg st-btn--block" onclick="backToDashboard()">
             <span>Dashboard</span>
@@ -72,6 +73,7 @@
       </section>
       {% else %}
       <section class="sc-min-card" aria-label="Exam score">
+        <h1 class="result-heading">Paper submitted</h1>
         <p class="sc-min-card__label">{{ exam_name }}</p>
 
         <div class="studio-score">

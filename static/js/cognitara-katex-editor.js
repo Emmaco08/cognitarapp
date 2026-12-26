@@ -667,7 +667,7 @@
         /**
          * Switch visual template tab in the popover
          */
-        switchTab: function(tabName) {
+        switchTab: function(tabName, keepFocus = false) {
             this.activeTab = tabName;
             const modal = this.modalEl;
             if (!modal) return;
@@ -680,7 +680,10 @@
 
             // Update tab buttons if present
             modal.querySelectorAll('.fb-tab-btn').forEach(btn => {
-                btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
+                const active = btn.dataset.tab === tabName;
+                btn.classList.toggle('active', active);
+                btn.setAttribute('aria-selected', String(active));
+                btn.tabIndex = active ? 0 : -1;
             });
 
             // Update tab panels
@@ -690,6 +693,7 @@
 
             // Focus first relevant input
             setTimeout(() => {
+                if (keepFocus || this.activeTab !== tabName) return;
                 let targetInput = null;
                 if (tabName === 'fraction') targetInput = document.getElementById('fbFracNum');
                 else if (tabName === 'root') targetInput = document.getElementById('fbRootRadicand');
@@ -763,7 +767,7 @@
             const titleEl = document.getElementById('katexModalActionTitle');
             if (titleEl) titleEl.textContent = 'Formulas';
             const applyBtnText = document.getElementById('katexApplyBtnText');
-            if (applyBtnText) applyBtnText.textContent = 'Insert into Question';
+            if (applyBtnText) applyBtnText.textContent = 'Insert formula';
         },
 
         /**
@@ -921,11 +925,13 @@
             const displayCheck = document.getElementById('katexPopoverDisplayCheck');
             if (!input || !previewEl) return;
 
+            const apply = document.getElementById('katexPopoverApplyBtn');
+            apply.disabled = true;
             const latex = input.value.trim();
             const isDisplay = displayCheck ? displayCheck.checked : false;
 
             if (!latex) {
-                previewEl.innerHTML = '<span style="color:#83807B;font-style:italic;font-size:13px;"><i class="fas fa-pencil-alt" style="margin-right:5px;"></i> Type values in the boxes above to preview student view...</span>';
+                previewEl.innerHTML = '<span style="color:#83807B;font-style:italic;font-size:13px;"><i class="fas fa-pencil-alt" style="margin-right:5px;"></i> Enter values to see your formula.</span>';
                 return;
             }
 
@@ -933,13 +939,14 @@
                 if (typeof window.katex !== 'undefined' && window.katex.renderToString) {
                     previewEl.innerHTML = window.katex.renderToString(latex, {
                         displayMode: isDisplay,
-                        throwOnError: false
+                        throwOnError: true, trust: false, maxSize: 30
                     });
                 } else {
                     previewEl.textContent = latex;
                 }
+                apply.disabled = false;
             } catch (err) {
-                previewEl.innerHTML = `<span style="color:#171614;font-size:12px;"><i class="fas fa-exclamation-triangle"></i> Syntax Error: ${err.message}</span>`;
+                previewEl.textContent = 'Check the symbols and matching brackets before inserting.';
             }
         },
 
@@ -986,10 +993,7 @@
             if (!input) return;
 
             const latex = input.value.trim();
-            if (!latex) {
-                alert('Please enter formula values.');
-                return;
-            }
+            if (!latex || document.getElementById('katexPopoverApplyBtn').disabled) return;
 
             const isDisplay = displayCheck ? displayCheck.checked : false;
 
@@ -1076,7 +1080,7 @@
                             <span class="katex-popover-header-icon"><i class="fas fa-square-root-alt"></i></span>
                             <div>
                                 <h6 id="katexModalActionTitle">Formulas</h6>
-                                <p class="katex-popover-sub">Select a formula type and enter values below</p>
+                                <p class="katex-popover-sub">Choose a type, then fill in the boxes.</p>
                             </div>
                         </div>
                         <button type="button" class="katex-popover-close" id="katexPopoverCloseBtn" title="Close">&times;</button>
@@ -1091,7 +1095,7 @@
                             <button type="button" class="fb-tab-btn" data-tab="power" role="tab"><strong>x&#8319;</strong><span>Power</span></button>
                             <button type="button" class="fb-tab-btn" data-tab="subscript" role="tab"><strong>x&#8345;</strong><span>Sub</span></button>
                             <button type="button" class="fb-tab-btn" data-tab="chemistry" role="tab"><strong>H&#8322;O</strong><span>Chem</span></button>
-                            <button type="button" class="fb-tab-btn" data-tab="general" role="tab"><strong>TeX</strong><span>Custom</span></button>
+                            <button type="button" class="fb-tab-btn" data-tab="general" role="tab"><strong>∑</strong><span>More</span></button>
                         </div>
                         <select id="fbFormulaTypeSelect" class="fb-type-select" style="display:none;" aria-hidden="true">
                             <option value="fraction" selected>Fraction</option>
@@ -1299,7 +1303,7 @@
                         <!-- LIVE PREVIEW CARD -->
                         <div class="katex-popover-preview-container mt-2">
                             <span class="katex-popover-preview-label">
-                                Live preview (student view)
+                                Student view
                             </span>
                             <div class="katex-popover-preview-math" id="katexPopoverPreviewContent"></div>
                         </div>
@@ -1308,7 +1312,7 @@
                         <div class="mt-2 d-flex align-items-center">
                             <label style="font-size:12.5px; color:var(--ct-ink-2, #9e9e9e); cursor:pointer; user-select:none; margin:0; display:flex; align-items:center; gap:7px;">
                                 <input type="checkbox" id="katexPopoverDisplayCheck" style="accent-color:var(--ct-accent, #171614); width:15px; height:15px;">
-                                Center formula on its own line (block display)
+                                Place on a separate line
                             </label>
                         </div>
                     </div>
@@ -1320,13 +1324,65 @@
                         </button>
                         <button type="button" class="btn btn-sm btn-cancel-builder" id="katexPopoverCancelBtn">Cancel</button>
                         <button type="button" class="btn btn-sm btn-apply-formula" id="katexPopoverApplyBtn">
-                            <i class="fas fa-check"></i> <span id="katexApplyBtnText">Insert into Question</span>
+                            <i class="fas fa-check"></i> <span id="katexApplyBtnText">Insert formula</span>
                         </button>
                     </div>
                 </div>
             `;
 
             document.body.appendChild(modal);
+            modal.setAttribute('role', 'dialog');
+            modal.setAttribute('aria-labelledby', 'katexModalActionTitle');
+            const preview = modal.querySelector('.katex-popover-preview-container');
+            modal.querySelector('.katex-popover-footer').before(preview);
+            const keypad = modal.querySelector('.fb-symbol-palette-container');
+            const disclosure = document.createElement('details');
+            disclosure.className = 'fb-keypad';
+            const summary = document.createElement('summary');
+            summary.textContent = 'Math symbols';
+            keypad.before(disclosure);
+            keypad.firstElementChild.remove();
+            disclosure.append(summary, keypad);
+
+            const tabs = [...modal.querySelectorAll('.fb-tab-btn')];
+            tabs.forEach((tab, i) => {
+                tab.addEventListener('keydown', event => {
+                    if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+                    event.preventDefault();
+                    const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
+                        (i + tabs.length + (event.key === 'ArrowLeft' ? -1 : 1)) % tabs.length;
+                    self.switchTab(tabs[index].dataset.tab, true);
+                    tabs[index].focus();
+                });
+            });
+
+            const examples = [
+                ['Derivative', String.raw`\frac{d}{dx}(x^2)`],
+                ['Integral', String.raw`\int_{0}^{1} x^2\,dx`],
+                ['Sum', String.raw`\sum_{i=1}^{n} i`],
+                ['Matrix', String.raw`\begin{pmatrix}a&b\\c&d\end{pmatrix}`],
+                ['Quadratic', String.raw`\frac{-b\pm\sqrt{b^2-4ac}}{2a}`],
+                ['Limit', String.raw`\lim_{x\to 0}\frac{\sin x}{x}`]
+            ];
+            const tray = document.createElement('div');
+            tray.className = 'fb-examples';
+            modal.querySelector('[data-tab-content="general"]').prepend(tray);
+            examples.forEach(([name, tex]) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.setAttribute('aria-label', 'Insert ' + name.toLowerCase());
+                const sample = document.createElement('span');
+                if (window.katex) window.katex.render(tex, sample, {throwOnError:false});
+                button.append(sample, name);
+                button.addEventListener('click', () => {
+                    const field = modal.querySelector('#katexPopoverInput');
+                    field.setRangeText(tex, field.selectionStart, field.selectionEnd, 'end');
+                    field.focus();
+                    self.syncFromTemplateToLatex();
+                });
+                tray.append(button);
+            });
+
             this.modalEl = modal;
 
             // Close on backdrop

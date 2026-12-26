@@ -258,6 +258,22 @@ export class CloudAuthManager {
     return { ok: true, session: this.getSession() };
   }
 
+  public async resetPassword(email: string, confirmation?: { code: string; new_password: string }) {
+    const address = String(email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return { ok: false, message: "Enter your school email." };
+    const body: Record<string, string> = { email: address };
+    if (confirmation) {
+      if (!/^\d{6}$/.test(confirmation.code) || typeof confirmation.new_password !== "string" || confirmation.new_password.length < 8) {
+        return { ok: false, message: "Check the six-digit code and use at least 8 characters for your password." };
+      }
+      body.code = confirmation.code;
+      body.new_password = confirmation.new_password;
+    }
+    const endpoint = confirmation ? "confirm" : "request";
+    const res = await this.requestJson("/api/v1/auth/password-reset/" + endpoint, "POST", body);
+    return { ok: res.ok && res.data?.ok === true, message: typeof res.data?.message === "string" ? res.data.message : "" };
+  }
+
   public async signIn(payload: {
     email: string;
     password: string;

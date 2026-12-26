@@ -22,9 +22,9 @@
   <!-- Clean Editorial Header -->
   <header class="tc-head">
     <div class="tc-head__txt">
-      <span class="tc-eyebrow">Assessment Authoring</span>
-      <h1>Create New Exam</h1>
-      <p>Configure audience visibility, timing, and tools. You will add sections and questions right after saving.</p>
+      <span class="tc-eyebrow">New paper</span>
+      <h1>Create exam</h1>
+      <p>Add questions after you save the paper.</p>
     </div>
     <div class="tc-head__actions">
       <a href="/teacher" class="tc-btn tc-btn--secondary">{{ ico('i-arrow-left', 'ct-ico--sm') }}Back to Dashboard</a>
@@ -37,8 +37,8 @@
     <section class="tc-card">
       <div class="tc-card__head">
         <div class="tc-card__title">
-          <h2>Exam Configuration</h2>
-          <p>Core metadata, class targeting, and student tool permissions</p>
+          <h2>Paper details</h2>
+
         </div>
         <span class="tc-pill">Step 1 of 3</span>
       </div>
@@ -47,13 +47,13 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
           <div class="tc-field">
-            <label class="tc-label" for="examNameInput">Examination Title</label>
+            <label class="tc-label" for="examNameInput">Exam title</label>
             <input id="examNameInput" type="text" name="name" class="tc-input tc-input--lg" placeholder="e.g., Mathematics Mid-Term Assessment" required>
           </div>
 
           <div class="tc-form-row2">
             <div class="tc-field">
-              <label class="tc-label" for="targetClass">Target Class</label>
+              <label class="tc-label" for="targetClass">Class</label>
               <select name="target_class" id="targetClass" class="tc-select tc-select--lg" required onchange="updateSpecialisationOptions()">
                 <option value="">Select class…</option>
                 {% for class_name in teaching_classes %}
@@ -62,7 +62,7 @@
               </select>
             </div>
             <div class="tc-field">
-              <label class="tc-label" for="specialisationTag">Specialisation Scope</label>
+              <label class="tc-label" for="specialisationTag">Specialisation</label>
               <select name="specialisation_tag" id="specialisationTag" class="tc-select tc-select--lg" required onchange="updateSmartOverrideHint()">
                 <option value="General">General (All students in class)</option>
               </select>
@@ -71,7 +71,7 @@
 
           <div class="tc-form-row2">
             <div class="tc-field">
-              <label class="tc-label" for="subjectTagInput">Registered Subject / Course</label>
+              <label class="tc-label" for="subjectTagInput">Subject</label>
               <select id="subjectTagInput" name="subject_tag" class="tc-select tc-select--lg" required>
                 {% if subjects %}
                   {% for s in subjects %}
@@ -89,9 +89,10 @@
             </div>
           </div>
 
+          <h3 class="paper-rules">Exam rules</h3>
           <div class="tc-form-row2">
             <div class="tc-field">
-              <label class="tc-label" for="calculatorTypeSelect">On-Screen Calculator</label>
+              <label class="tc-label" for="calculatorTypeSelect">Calculator</label>
               <select id="calculatorTypeSelect" name="calculator_type" class="tc-select tc-select--lg">
                 <option value="none">Disabled (No calculator)</option>
                 <option value="simple">Simple Calculator</option>
@@ -99,7 +100,7 @@
               </select>
             </div>
             <div class="tc-field">
-              <label class="tc-label">Integrity &amp; Proctoring Policy</label>
+              <label class="tc-label">Exam supervision</label>
               <div class="tc-input tc-input--lg" style="display:flex;align-items:center;gap:9px;color:var(--tc-ink-2);cursor:default" aria-readonly="true">
                 {{ ico('i-lock', 'ct-ico--sm') }}
                 <span>Governed by School Settings</span>
@@ -131,7 +132,7 @@
       <section class="tc-card">
         <div class="tc-card__head">
           <div class="tc-card__title">
-            <h3>Audience Visibility</h3>
+            <h3>Who can take it</h3>
             <p>Class and stream visibility preview</p>
           </div>
           <span class="tc-pill tc-pill--ok" id="hintBadge">General</span>
@@ -150,7 +151,7 @@
       <section class="tc-card">
         <div class="tc-card__head">
           <div class="tc-card__title">
-            <h3>Authoring Workflow</h3>
+            <h3>Next steps</h3>
             <p>What happens next</p>
           </div>
         </div>
@@ -221,7 +222,7 @@
       hintBox.className = "tc-callout";
       hintBadge.className = "tc-pill";
       hintBadge.textContent = "Pending";
-      hintTitle.textContent = "Select a Target Class";
+      hintTitle.textContent = "Select a Class";
       hintText.textContent = "Choose a class to preview student visibility rules for this examination.";
       return;
     }

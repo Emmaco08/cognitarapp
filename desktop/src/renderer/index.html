@@ -75,7 +75,7 @@
         <span class="boot__beam"></span>
         <svg class="wordmark boot__word" aria-label="CogniTara"><use href="#ct-word" width="100%" height="100%"/></svg>
       </div>
-      <div class="boot__foot">
+      <canvas id="bootDust" aria-hidden="true"></canvas><div class="boot__foot">
         <div class="boot__status"><span id="bootText">Starting CogniTara</span><span class="boot__pct" id="bootPct">0%</span></div>
         <div class="boot__track"><i id="bootBar"></i></div>
       </div>
@@ -159,7 +159,7 @@
           <ol aria-label="Setup progress" class="onb__steps" id="onbSteps">
             <li data-step="0"><b><span>1</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Welcome</strong><em>What CogniTara does</em></span></li>
             <li data-step="1"><b><span>2</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>School account</strong><em>Register &amp; verify email</em></span></li>
-            <li data-step="2"><b><span>3</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Branding &amp; term</strong><em>Logo, session &amp; exam.db</em></span></li>
+            <li data-step="2"><b><span>3</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>School details</strong><em>Logo, session &amp; exam.db</em></span></li>
             <li data-step="3"><b><span>4</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Licence</strong><em>Activate this computer</em></span></li>
             <li data-step="4"><b><span>5</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>School network</strong><em>How students connect</em></span></li>
             <li data-step="5"><b><span>6</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Admin login</strong><em>Portal username &amp; recovery</em></span></li>
@@ -177,15 +177,15 @@
           <article class="pane" data-pane="0">
             <div class="welcome">
               <div class="welcome__copy">
-                <p class="onb-version-note rv">CogniTara Studio 2.24.2</p>
-                <h1 class="kinetic">Run exams from this computer</h1>
-                <p class="lede rv">Students join on the school network. Exams keep running even if the internet drops.</p>
-                <ul class="welcome__facts">
+                <p class="onb-version-note rv">CogniTara Studio 2.25.0</p>
+                <h1 class="kinetic">Your exam studio.</h1>
+                <p class="lede rv">Set up this computer once. Students can then take exams on your school network, even offline.</p>
+                <ul class="welcome__facts" hidden>
                   <li class="rv"><svg><use href="#i-cloud"/></svg>Connect your school account</li>
                   <li class="rv"><svg><use href="#i-shield"/></svg>Activate Studio and secure admin access</li>
                 </ul>
               </div>
-              <div class="stage stage--hall rv" aria-hidden="true"><span class="server-caption">One server · School network</span>
+              <div class="stage stage--hall rv" aria-hidden="true"><span class="server-caption"></span>
                 <div class="orbit orbit--1"></div><div class="orbit orbit--2"></div>
                 <div class="hub">
                   <svg viewBox="0 0 200 200"><g clip-path="url(#ct-c-clip)"><path class="hub__arc" d="M 141.01 58.99 A 58 58 0 1 0 141.01 141.01" pathLength="100"/></g><use class="hub__star" href="#ct-star"/></svg>
@@ -205,7 +205,7 @@
           <!-- Step 2: Real Cloud Account Sign-Up / Sign-In + Brevo 6-Digit Email OTP -->
           <article class="pane" data-pane="1">
             <h1 class="kinetic">Connect your school</h1>
-            <p class="lede rv">Sign in or register with your school email. Check your inbox for the verification code.</p>
+            <p class="lede rv">Use your school email for verification.</p>
             <div class="split2">
               <div class="onb-auth-card rv">
                 <div class="cloud-modal__err" id="onbCloudErr" hidden></div>
@@ -244,15 +244,16 @@
                     </div>
                     <label class="field"><span>Password</span><input id="ocuPass" type="password" required minlength="8" placeholder="At least 8 characters" autocomplete="new-password"></label>
                     <div style="display:flex;justify-content:flex-end;margin-top:4px">
-                      <button type="submit" class="btn btn--primary" id="ocuSubmitBtn">Create school account &amp; send OTP</button>
+                      <button type="submit" class="btn btn--primary" id="ocuSubmitBtn">Create account</button>
                     </div>
                   </form>
 
                   <form class="form" id="onbSignInForm" hidden>
                     <label class="field"><span>School email</span><input id="ociEmail" type="email" required placeholder="principal@school.edu.ng" autocomplete="email"></label>
                     <label class="field"><span>Password</span><input id="ociPass" type="password" required placeholder="Your password" autocomplete="current-password"></label>
+<button type="button" class="reset-link" data-recover="oci">Forgot password?</button>
                     <div style="display:flex;justify-content:flex-end;margin-top:4px">
-                      <button type="submit" class="btn btn--primary" id="ociSubmitBtn">Sign in &amp; send OTP</button>
+                      <button type="submit" class="btn btn--primary" id="ociSubmitBtn">Sign in</button>
                     </div>
                   </form>
 
@@ -289,7 +290,7 @@
           <!-- Step 3: School branding + Optional Merge Existing exam.db -->
           <article class="pane" data-pane="2">
             <h1 class="kinetic">School details</h1>
-            <p class="lede rv">Check the school name, academic session and term.</p>
+            <p class="lede rv">Confirm the name and term students will see.</p>
             <div class="split2">
               <div class="onb-school-col rv">
                 <form class="form" id="schoolForm">
@@ -363,7 +364,7 @@
           <!-- Step 4: Licence (Licence Key, Redeem Code, .cgnlic File, Admin-Controlled Single-Use Trial) -->
           <article class="pane" data-pane="3">
             <h1 class="kinetic">Activate Studio</h1>
-            <p class="lede rv">Choose an activation method for this computer.</p>
+            <p class="lede rv">Choose how to activate this computer.</p>
             <div class="lic-act">
               <div class="keybox rv" id="keybox">
                 <div class="seg seg--sm onb-lic-tabs" id="onbLicTabs">
@@ -444,7 +445,7 @@
           <!-- Step 5: Network -->
           <article class="pane" data-pane="4">
             <h1 class="kinetic">Choose your network</h1>
-            <p class="lede rv">Connect student devices to this network. They can scan the code or open the address below.</p>
+            <p class="lede rv">Students can scan the code or enter the address on this network.</p>
             <div class="net">
               <div class="net__list rv" id="netList" role="radiogroup" aria-label="Network adapters"></div>
               <div class="net__connect stage rv">
@@ -465,7 +466,7 @@
           <!-- Step 6: Super admin -->
           <article class="pane" data-pane="5">
             <h1 class="kinetic">Create your admin login</h1>
-            <p class="lede rv">Choose a password and save your recovery codes somewhere safe.</p>
+            <p class="lede rv">Save the recovery codes before continuing.</p>
             <div class="split2">
               <form class="form rv" id="adminForm">
                 <label class="field"><span>Admin username</span><input id="fUser" value="superadmin" autocomplete="off"><em class="field-sub">Used to sign in to the school Admin Portal</em></label>
@@ -957,11 +958,11 @@
               </div>
             </section>
             <section id="settingsUpdatesSection">
-              <h2>Software Updates &amp; About</h2>
+              <h2><svg aria-hidden="true"><use href="#i-download"/></svg>Studio updates</h2>
               <div class="update-line" role="status"><strong id="updateBadge" hidden>Studio</strong><span id="updateTime"></span></div>
               <div class="set-row">
                 <span>
-                  <strong id="aboutVersion">CogniTara Studio 2.24.2</strong>
+                  <strong id="aboutVersion">CogniTara Studio 2.25.0</strong>
                   <em id="updSubtitle">Check for a new version of Studio on this computer.</em>
                 </span>
                 <button type="button" class="btn btn--ghost btn--sm" id="setCheckUpdateBtn">Check for updates</button>
@@ -987,7 +988,7 @@
                     <div class="upd-card__titles">
                       <div class="upd-card__title-row">
                         <strong id="updStateTitle">Update available</strong>
-                        <span class="upd-pill mono" id="updVersionPill">v2.24.2 → v2.24.2</span>
+                        <span class="upd-pill mono" id="updVersionPill">v2.25.0 → v2.25.0</span>
                       </div>
                       <span class="upd-card__sub" id="updModeDesc">Fast delta patch. Only changed app files are downloaded.</span>
                     </div>
@@ -1023,9 +1024,9 @@
               </div>
             </section>
             <section id="settingsReportErrorSection">
-              <h2>Report an Error</h2>
+              <h2><svg aria-hidden="true"><use href="#i-help"/></svg>Contact support</h2>
               <div class="err-report-card">
-                <p class="err-report-intro">Found a bug or unexpected issue? Send a report straight to CogniTara HQ with optional diagnostic metadata so our engineers can fix it quickly.</p>
+                <p class="err-report-intro">Tell us what went wrong. Leave out passwords and student details.</p>
                 <form class="form" id="errReportForm">
                   <div class="field-row">
                     <label class="field">
@@ -1046,16 +1047,16 @@
                   </div>
                   <label class="field">
                     <span>What happened?</span>
-                    <textarea id="errReportDesc" rows="3" required minlength="8" maxlength="3000" placeholder="Describe the steps that caused the error and what you expected to happen."></textarea>
+                    <textarea id="errReportDesc" rows="5" required minlength="8" maxlength="3000" placeholder="Describe the steps that caused the error and what you expected to happen."></textarea>
                   </label>
                   <label class="check">
                     <input type="checkbox" id="errReportDiag" checked>
-                    <span>Attach diagnostics (app version, Windows info, network state &amp; licence status)</span>
+                    <span>Include app, Windows, connection and licence details</span>
                   </label>
                   <div class="cloud-modal__err" id="errReportErr" hidden style="margin:0"></div>
                   <div class="cloud-modal__ok" id="errReportOk" hidden style="margin:0"></div>
                   <div class="err-report-foot">
-                    <span class="hint">Delivered directly to CogniTara HQ Engineering.</span>
+                    <span class="hint">Sent to CogniTara support.</span>
                     <button type="submit" class="btn btn--primary btn--sm" id="errReportSubmitBtn">Send error report</button>
                   </div>
                 </form>
@@ -1073,7 +1074,7 @@
               </button>
               <div>
                 <h1 id="cloudModalTitle">Cloud</h1>
-                <p id="cloudModalSub">Control your online exam session on portal.cognitara.net and import cloud changes into this computer.</p>
+                <p id="cloudModalSub">Connect your school and bring online work to this computer.</p>
               </div>
             </div>
             <div class="vhead__actions cloud-head-actions" id="cloudHeaderActions" hidden>
@@ -1119,8 +1120,8 @@
               <div class="cloud-import-card__head">
                 <div>
                   <span class="cloud-kicker">Cloud to this PC</span>
-                  <h2>Import cloud changes into your local session</h2>
-                  <p>When teachers set exams or questions from home, or students finish exams on portal.cognitara.net, pull those updates down into this PC.</p>
+                  <h2>Sync this computer</h2>
+                  <p>Bring in new exams, questions, results and accounts.</p>
                 </div>
                 <button type="button" class="btn btn--primary" id="opPullBtn">
                   <svg><use href="#i-download"/></svg>
@@ -1233,7 +1234,7 @@
 
           <!-- SIGNED-OUT CLOUD AUTH + BREVO 6-DIGIT OTP -->
           <div class="cloud-auth-stage" id="cloudAuthPane">
-            <div class="card cloud-auth-box">
+            <div class="card cloud-auth-box"><div class="cloud-title"><svg><use href="#i-cloud"/></svg><h2>School account</h2></div>
               <div class="seg seg--sm" id="cloudTabs" style="margin-bottom:4px">
                 <button type="button" class="is-active" data-ctab="signin">Sign in</button>
                 <button type="button" data-ctab="signup">Create school account</button>
@@ -1242,8 +1243,9 @@
               <form class="form" id="cloudSignInForm">
                 <label class="field"><span>School email</span><input id="ciEmail" type="email" required placeholder="principal@school.edu.ng" autocomplete="email"></label>
                 <label class="field"><span>Password</span><input id="ciPass" type="password" required placeholder="Your password" autocomplete="current-password"></label>
+<button type="button" class="reset-link" data-recover="ci">Forgot password?</button>
                 <div class="cloud-modal__actions">
-                  <button type="submit" class="btn btn--primary btn--lg" id="ciSubmitBtn">Sign in &amp; cache offline</button>
+                  <button type="submit" class="btn btn--primary btn--lg" id="ciSubmitBtn">Sign in</button>
                 </div>
               </form>
 
@@ -1255,7 +1257,7 @@
                 </div>
                 <label class="field"><span>Password</span><input id="cuPass" type="password" required minlength="8" placeholder="At least 8 characters" autocomplete="new-password"></label>
                 <div class="cloud-modal__actions">
-                  <button type="submit" class="btn btn--primary btn--lg" id="cuSubmitBtn">Create school account &amp; send OTP</button>
+                  <button type="submit" class="btn btn--primary btn--lg" id="cuSubmitBtn">Create account</button>
                 </div>
               </form>
 
@@ -1421,7 +1423,7 @@
         <div class="upd-dock__copy">
           <div class="upd-dock__head">
             <strong id="autoUpdTitle">Downloading update</strong>
-            <span class="upd-pill mono" id="autoUpdVerPill">v2.24.2</span>
+            <span class="upd-pill mono" id="autoUpdVerPill">v2.25.0</span>
             <span class="mono upd-dock__pct" id="autoUpdPct">0%</span>
           </div>
           <span class="upd-dock__sub" id="autoUpdSub">Small delta patch downloading in the background.</span>
@@ -1453,7 +1455,7 @@
           </span>
           <div class="upd-sheet__titles">
             <div class="upd-sheet__badges">
-              <span class="upd-pill mono" id="updRemKicker">v2.24.2 → v2.24.2</span>
+              <span class="upd-pill mono" id="updRemKicker">v2.25.0 → v2.25.0</span>
               <span class="upd-pill upd-pill--soft mono" id="updRemSizeBadge">4.3 MB fast patch</span>
             </div>
             <h2 id="updRemHeading">CogniTara Studio update</h2>
@@ -1510,7 +1512,7 @@
         <p class="upd-gate__reason" id="updGateReason">CogniTara HQ requires updating to the latest version of CogniTara Studio before running exams.</p>
         <div class="upd-gate__versions">
           <div><span>Installed version</span><strong class="mono" id="updGateCurVer">2.10.3</strong></div>
-          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.24.2</strong></div>
+          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.25.0</strong></div>
         </div>
         <div class="upd-notes-wrap" id="updGateHighlightsWrap" hidden>
           <span class="upd-notes-title">What's new in this release</span>
@@ -1551,7 +1553,7 @@
             <svg class="uinst-head__mark" viewBox="0 0 200 200" aria-hidden="true"><use class="appicon__c" href="#ct-c"/><use class="appicon__star" href="#ct-star"/></svg>
             <span id="uinstTitleLabel">CogniTara Studio Update</span>
           </div>
-          <span class="uinst-head__ver mono" id="uinstVerPill">v2.24.2 → v2.24.2</span>
+          <span class="uinst-head__ver mono" id="uinstVerPill">v2.25.0 → v2.25.0</span>
         </div>
 
         <div class="uinst-body">
@@ -1599,12 +1601,12 @@
             </div>
 
             <h2 class="uinst-finish-title">CogniTara Studio is ready</h2>
-            <p class="uinst-finish-sub" id="uinstFinishSub">Updated to version 2.24.2 successfully.</p>
+            <p class="uinst-finish-sub" id="uinstFinishSub">Updated to version 2.25.0 successfully.</p>
 
             <ul class="uinst-summary">
               <li>
                 <span class="uinst-summary__ok"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
-                <div><b>Version installed</b><span id="uinstSumVer">v2.24.2 (Delta patch)</span></div>
+                <div><b>Version installed</b><span id="uinstSumVer">v2.25.0 (Delta patch)</span></div>
               </li>
               <li>
                 <span class="uinst-summary__ok"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
@@ -1655,6 +1657,23 @@
 </div>
 
 <script src="./cognitara-qr.js"></script>
+<dialog id="recoverCloud" aria-labelledby="recoverTitle">
+  <form class="form" id="recoverForm">
+    <div class="recover-tools"><svg aria-hidden="true"><use href="#i-key"/></svg><button type="button" aria-label="Close password recovery" id="recoverClose">×</button></div>
+    <h2 id="recoverTitle">Reset cloud password</h2>
+    <p id="recoverInfo">Enter the email you use for your school’s cloud account.</p>
+    <label class="field"><span>School email</span><input required id="recoverEmail" type="email" autocomplete="email"></label>
+    <fieldset id="recoverFields" disabled hidden>
+      <label class="field"><span>Email code</span><input required id="recoverCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6 digits"></label>
+      <label class="field"><span>New password</span><input id="recoverNew" required type="password" minlength="8" placeholder="At least 8 characters" autocomplete="new-password"></label>
+      <label class="field"><span>Confirm password</span><input id="recoverAgain" required type="password" minlength="8" autocomplete="new-password"></label>
+    </fieldset>
+    <div id="recoverError" role="alert" hidden class="cloud-modal__err"></div>
+    <button class="btn btn--primary" id="recoverSubmit" type="submit">Send code</button>
+    <div id="recoverLinks" hidden><button class="reset-link" id="recoverChange" type="button">Change email</button><button type="button" class="reset-link" id="recoverResend">Resend code</button></div>
+  </form>
+</dialog>
 <script src="./studio-desktop.js"></script>
+
 </body>
 </html>
