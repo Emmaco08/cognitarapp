@@ -55,11 +55,12 @@
         {% if is_jamb %}
         <span style="display:inline-block;padding:3px 10px;border-radius:99px;background:var(--desk-bg);color:var(--desk-fg);font-size:11px;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;margin-bottom:6px;">JAMB UTME CBT</span>
         {% endif %}
+        <p class="sc-min-card__label">Before you start</p>
         <h1 class="sc-min-card__title">{{ exam.name }}</h1>
 
         <div class="sc-min-card__facts sc-min-card__facts--3">
           <div class="sc-min-card__fact">
-            <span>Time</span>
+            <span>Duration</span>
             <strong>{{ exam.duration }} min</strong>
           </div>
           <div class="sc-min-card__fact">
@@ -83,6 +84,7 @@
         </p>
         {% endif %}
 
+        {% if not error %}<p class="paper-note">The timer begins when you confirm.</p>{% endif %}
         {% if error %}
         <span class="sc-min-card__pill sc-min-card__pill--muted" role="alert">{{ error }}</span>
         <div class="sc-min-card__stack">
@@ -94,7 +96,6 @@
             <span>{% if is_jamb %}Start JAMB exam{% else %}Start exam{% endif %}</span>
             {{ ico('i-arrow-right', 'ct-ico--sm st-arrow') }}
           </button>
-          <a href="/dashboard" class="st-btn st-btn--ghost st-btn--block">Back</a>
         </div>
         {% endif %}
       </section>
@@ -108,7 +109,7 @@
         <div class="sc-min-card__core" style="width:54px;height:54px;" aria-hidden="true">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/></svg>
         </div>
-        <h3 style="margin:0;font-size:19px;font-weight:740;letter-spacing:-0.02em;color:var(--st-ink);">Start Exam?</h3>
+        <h3 style="margin:0;font-size:19px;font-weight:740;letter-spacing:-0.02em;color:var(--st-ink);">Start now?</h3>
         <p style="margin:-6px 0 0;font-family:var(--ct-mono);font-size:12.5px;color:var(--st-ink-2);">{{ exam.duration }} min timer starts now</p>
       </div>
       <div class="ct-m-foot" style="padding:0 26px 24px;border-top:0;background:transparent;display:flex;gap:10px;">

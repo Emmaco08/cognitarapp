@@ -820,47 +820,26 @@
     }
   </style>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/paper.css') }}">
+  <script defer src="{{ url_for('static', filename='js/paper.js') }}"></script>
 </head>
-<body class="jamb-paper">
-  <!-- OFFICIAL JAMB CBT HEADER -->
-  <header class="jb-header" id="jbHeader">
-    <div class="jb-header__top">
-      <div class="jb-brand">
-        <img class="jb-brand__logo" src="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}" alt="JAMB Official Crest">
-        <div class="jb-brand__titles">
-          <div class="jb-brand__org">Joint Admissions and Matriculation Board</div>
-          <div class="jb-brand__sub">Unified Tertiary Matriculation Examination (UTME) CBT · {{ exam.name }}</div>
-        </div>
-      </div>
-
-      <div class="jb-controls">
-        <div class="jb-cand">
-          <div class="jb-cand__avatar">{{ (student.full_name or student.username or 'C')[:2]|upper }}</div>
-          <div class="jb-cand__meta">
-            <div class="jb-cand__name">{{ student.full_name or student.username }}</div>
-            <div class="jb-cand__id">{{ student.username }} · {{ student.class or exam.class }}</div>
-          </div>
-        </div>
-
-        <div class="jb-timer" id="jbTimer" aria-live="polite">00:00:00</div>
-
-        {% if paper.allow_calculator %}
-        <button type="button" class="jb-hdr-btn" id="jbCalcToggle" title="Open JAMB Basic Calculator">Calculator</button>
-        {% endif %}
-        <button type="button" class="jb-hdr-btn jb-hdr-btn--submit" id="jbSubmitTopBtn">Submit (S)</button>
-      </div>
+{% from "_paper_tools.html" import dock, drawerHead %}
+<body id="paper" class="jamb-paper">
+  <header class="paper-header" id="jbHeader">
+    <div class="paper-top">
+      <strong class="paper-title"><img width="30" height="30" style="vertical-align:middle;margin-right:8px;border-radius:50%" src="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}" alt="Joint Admissions and Matriculation Board">{{ exam.name }}</strong>
+      <div class="paper-clock jb-timer" id="jbTimer" role="timer">00:00:00</div>
+      <button type="button" class="paper-submit" id="jbSubmitTopBtn">Submit</button>
     </div>
-
     <!-- 4-SUBJECT SWITCHING TABS -->
     <div class="jb-subj-bar">
       <div class="jb-subj-tabs" id="jbSubjTabs" role="tablist"></div>
-      <span class="jb-save-pill" id="jbSaveState">Saved locally</span>
     </div>
   </header>
 
   <!-- MAIN JAMB EXAM WORKSPACE -->
-  <main class="jb-workspace" id="jbWorkspace">
-    <section class="jb-card" aria-label="Active Examination Question">
+  <main id="jbWorkspace" class="paper-body">
+    <section class="paper-sheet" aria-label="Active Examination Question">
       <div class="jb-instr" id="jbInstrBar">
         <div>
           <div class="jb-instr__tag" id="jbSectionLabel">SECTION</div>
@@ -891,25 +870,20 @@
       </div>
 
       <div class="jb-options" id="jbOptions"></div>
+      <span class="jb-save-pill" id="jbSaveState">Saved locally</span>
 
-      <div class="jb-nav-bar">
-        <div class="jb-nav-btns">
-          <button type="button" class="jb-btn" id="jbPrevBtn">Previous (P)</button>
-          <button type="button" class="jb-btn jb-btn--primary" id="jbNextBtn">Next (N)</button>
-        </div>
-        <div class="jb-kbd-strip">
-          <span><span class="jb-kbd">A</span>-<span class="jb-kbd">D</span> Select</span>
-          <span><span class="jb-kbd">N</span> Next</span>
-          <span><span class="jb-kbd">P</span> Prev</span>
-          <span><span class="jb-kbd">R</span> Review</span>
-          <span><span class="jb-kbd">S</span> Submit</span>
-        </div>
-      </div>
     </section>
+  </main>
+  {{ dock(true, paper.allow_calculator) }}
+  {{ drawerHead() }}
+        <div class="jb-cand">
+          <div class="jb-cand__avatar">{{ (student.full_name or student.username or 'C')[:2]|upper }}</div>
+          <div class="jb-cand__meta">
+            <div class="jb-cand__name">{{ student.full_name or student.username }}</div>
+            <div class="jb-cand__id">{{ student.username }} · {{ student.class or exam.class }}</div>
+          </div>
+        </div>
 
-    <!-- RIGHT SIDEBAR: QUESTION PALETTE & 8-KEY GUIDE -->
-    <aside class="jb-side" aria-label="Question Navigation Palette">
-      <div class="jb-card">
         <div class="jb-side__head">
           <span class="jb-side__title" id="jbPaletteTitle">Question Grid</span>
           <span class="jb-side__stat" id="jbOverallStat">0 / 0</span>
@@ -925,22 +899,8 @@
           <div class="jb-leg-item"><span class="jb-dot jb-dot--flg"></span>Flagged</div>
           <div class="jb-leg-item"><span class="jb-dot jb-dot--un"></span>Unanswered</div>
         </div>
-      </div>
-
-      <div class="jb-card jb-keys-card">
-        <h4>JAMB 8-Key Navigation</h4>
-        <div class="jb-keys-grid">
-          <div><span class="jb-kbd">A</span> <span class="jb-kbd">B</span> <span class="jb-kbd">C</span> <span class="jb-kbd">D</span> Answer</div>
-          <div><span class="jb-kbd">N</span> Next Q</div>
-          <div><span class="jb-kbd">P</span> Previous Q</div>
-          <div><span class="jb-kbd">R</span> Flag / Reverse</div>
-          <div><span class="jb-kbd">S</span> Submit Modal</div>
-          <div><span class="jb-kbd">Y</span> Confirm Submit</div>
-        </div>
-      </div>
-    </aside>
-  </main>
-
+    <p class="map-help">A–D to answer · P or N to navigate · R to flag</p>
+  </aside>
   <!-- OFFICIAL JAMB UTME RESULT SLIP (POST-SUBMIT) -->
   <section class="jb-result-screen" id="jbResultScreen" aria-label="JAMB UTME Result Slip">
     <div class="jb-slip">
@@ -1024,11 +984,11 @@
   <div class="jb-modal-bg" id="jbSubmitModal" role="dialog" aria-modal="true">
     <div class="jb-modal">
       <div class="jb-modal__head">
-        <span>Confirm JAMB UTME Submission</span>
+        <span>Submit this paper?</span>
         <button type="button" class="jb-calc__close" id="jbCancelSubmitX">&times;</button>
       </div>
       <div class="jb-modal__body">
-        <p style="margin:0 0 10px;color:#374151;">Review your progress across all subjects before submitting. Press <strong>Y</strong> to submit now or <strong>R</strong> to return to the exam.</p>
+        <p style="margin:0 0 10px;color:#374151;">Check each subject. You can’t change answers after submitting.</p>
         <table class="jb-sum-table" id="jbSubmitSummary">
           <thead><tr><th>Subject</th><th>Answered</th><th>Unanswered</th></tr></thead>
           <tbody></tbody>
@@ -1255,13 +1215,14 @@
 
       const isFlagged = flaggedSet.has(q.question_id);
       elFlagBtn.classList.toggle("is-flagged", isFlagged);
-      elFlagBtn.textContent = isFlagged ? "Flagged for Review (R)" : "Flag for Review (R)";
+      elFlagBtn.textContent = isFlagged ? "Flagged" : "Flag";
 
       elQBody.textContent = q.body || "";
       renderMathIn(elQBody);
       if (lastDisplayedIndex !== currentIdx && elQBody.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         elQBody.animate([{opacity:0,transform:"translateY(6px)"},{opacity:1,transform:"none"}], {duration:210,easing:"ease-out"});
       }
+      if (lastDisplayedIndex !== currentIdx) document.getElementById("jbWorkspace").scrollTop = 0;
       lastDisplayedIndex = currentIdx;
 
       if (q.image_url) {
@@ -1294,7 +1255,7 @@
       renderMathIn(elOptions);
 
       elPrevBtn.disabled = currentIdx <= 0;
-      elNextBtn.textContent = currentIdx >= QUESTIONS.length - 1 ? "Review & Submit (S)" : "Next (N)";
+      elNextBtn.textContent = currentIdx >= QUESTIONS.length - 1 ? "Review" : "Next";
     }
 
     function renderAll() {
@@ -1532,7 +1493,7 @@
 
     // ===== OFFICIAL JAMB 8-KEY KEYBOARD SHORTCUTS =====
     document.addEventListener("keydown", (e) => {
-      if (submitted) return;
+      if (submitted || !document.getElementById("paperMap").hidden) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = (e.target && e.target.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") return;

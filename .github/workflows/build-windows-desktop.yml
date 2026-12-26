@@ -593,11 +593,10 @@ jobs:
 
           Download **CogniTara-Studio-Setup-__VER__-x64.exe** for Windows. Back up your school data before upgrading. The other files are for Studio's built-in updater.
 
-          - Recover a forgotten Cloud password from setup or Cloud sign-in using the emailed code.
-          - Get started with simpler setup, navigation, update status and support.
-          - Open a new school homepage and refreshed student, teacher and administrator workspaces.
-          - Jump to unanswered questions in regular, Common Entrance and JAMB exams.
-          - Preview formulas as students see them, with more templates and inline validation.
+          - Use the new question map, bottom controls and simpler review flow in standard, Common Entrance and JAMB exams.
+          - Follow a guided first setup and switch between Studio tools from the top bar.
+          - See Cloud verification and backup reminders without moving the rest of the page.
+          - Check submission results and use classroom dialogs on smaller displays.
           - Compatible installations can use the __PATCH_MB__ MB patch.
           '@.Replace("__VER__", $pkgVer).Replace("__PATCH_MB__", "$patchMb")
           gh release view $tag 2>$null

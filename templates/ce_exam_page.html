@@ -730,60 +730,30 @@
     </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
   <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/paper.css') }}">
+  <script defer src="{{ url_for('static', filename='js/paper.js') }}"></script>
 </head>
-<body class="ct-app ct-exam-studio">
-    <!-- Fixed Header -->
-    <div class="fixed-header">
-        <div class="header-top">
-            <div class="exam-title">
-                <span class="ct-appicon" style="width:28px;height:28px;border-radius:8px;flex:none"><svg viewBox="0 0 200 200"><use href="{{ url_for('static', filename='icons/cognitara-icons.svg') }}#ct-mark"/></svg></span>
-                <span>{{ exam.exam_name }}</span>
-            </div>
-            <div class="header-actions">
-                <button type="button" class="ct-iconbtn" data-ct-theme-toggle aria-label="Switch theme" title="Switch light or dark theme">
+{% from "_paper_tools.html" import dock, drawerHead %}
+<body id="paper" class="ct-app ct-exam-studio">
+    <header class="paper-header">
+      <div class="paper-top">
+        <strong class="paper-title">{{ exam.exam_name }}</strong>
+        <div class="paper-clock" id="timerContainer" role="timer" aria-label="Time left">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13V8m-3-6h6m-3 0v3m6 2 2-2"/></svg>
+          <span id="timer">00:00</span>
+        </div>
+        <div class="paper-end">
+          <button type="button" class="ct-iconbtn" data-ct-theme-toggle aria-label="Switch theme" title="Switch light or dark theme">
                     <span class="ct-theme-ico">
                         <svg class="ct-ico ct-theme-ico__moon" aria-hidden="true"><use href="{{ url_for('static', filename='icons/cognitara-icons.svg') }}#i-moon"/></svg>
                         <svg class="ct-ico ct-theme-ico__sun" aria-hidden="true"><use href="{{ url_for('static', filename='icons/cognitara-icons.svg') }}#i-sun"/></svg>
                     </span>
                 </button>
-                {% if exam.calculator_type and exam.calculator_type != 'none' %}
-                <button class="calculator-btn" id="calculatorBtn" title="Open Scientific Calculator">
-                    <svg class="ct-ico ct-ico--sm" aria-hidden="true"><use href="{{ url_for('static', filename='icons/cognitara-icons.svg') }}#i-calculator"/></svg>
-                    <span>Calculator</span>
-                </button>
-                {% endif %}
-                <div class="student-name-badge">
-                    {%- set _ce_name = student.full_name if (student and student.full_name) else session.get('ce_student_name', 'Candidate') -%}
-                    {%- set _ce_parts = _ce_name.split() -%}
-                    {%- set _ce_init = (_ce_parts[0][0] ~ (_ce_parts[1][0] if _ce_parts|length > 1 else ''))|upper -%}
-                    {% if student and student.photo and student.photo != 'default.png' and student.photo != 'None' %}
-                    <img src="{{ url_for('static', filename='images/' + student.photo) }}" 
-                         alt="{{ _ce_name }}" 
-                         style="width:24px; height:24px; border-radius:50%; object-fit:cover; flex-shrink:0;"
-                         onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-grid';">
-                    <span class="ex-avatar-initials" style="display:none;" aria-hidden="true">{{ _ce_init }}</span>
-                    {% else %}
-                    <span class="ex-avatar-initials" aria-hidden="true">{{ _ce_init }}</span>
-                    {% endif %}
-                    <span>{{ _ce_name }}{% if student and student.username %} · {{ student.username }}{% endif %}</span>
-                </div>
-
-                <div class="timer-box" id="timerContainer">
-                    <div class="timer-label">Time left</div>
-                    <div class="timer-value" id="timer">00:00</div>
-                </div>
-            </div>
+          <button type="button" class="paper-submit" id="mainSubmitBtn" onclick="showBeautifulSubmitModal()">Submit</button>
         </div>
-        <div class="nav-row">
-            <div class="section-tabs" id="sectionTabs"></div>
-            <div class="mini-progress">
-                <div class="mini-progress-bar">
-                    <div class="mini-progress-fill" id="miniProgressFill"></div>
-                </div>
-                <div class="mini-progress-text" id="miniProgressText">0/0</div>
-            </div>
-        </div>
-    </div>
+      </div>
+      <div class="section-tabs" id="sectionTabs"></div>
+    </header>
 
     <!-- Paused Overlay (admin pause) -->
     <div id="pausedOverlay" class="paused-overlay">
@@ -798,7 +768,8 @@
                     </svg>
                 </div>
             </div>
-            <h2>Exam Paused</h2>
+            <h2>Exam paused</h2>
+            <p class="paper-message">Your timer is paused. Wait here for your supervisor to resume the exam.</p>
             <div class="ex-auto-bar" aria-hidden="true"><i></i></div>
         </div>
     </div>
@@ -809,10 +780,7 @@
     </div>
 
     <!-- Save Status Indicator -->
-    <div id="saveStatusIndicator">
-        <i class="fas fa-cloud" id="saveStatusIcon"></i>
-        <span id="saveStatusText">Ready</span>
-    </div>
+
 
     <!-- Superseded Modal Overlay -->
     <div id="supersededModal" class="modal-overlay" style="display:none; z-index:99999; position:fixed; inset:0; align-items:center; justify-content:center;">
@@ -839,8 +807,8 @@
     </div>
 
     <!-- Main Content -->
-    <div class="main-content">
-        <div id="questionsContainer">
+    <main class="paper-body">
+        <div class="paper-sheet" id="questionsContainer">
             <form method="POST" id="examForm">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 {% for q in questions %}
@@ -885,48 +853,38 @@
             </form>
         </div>
 
-        <!-- Sticky Right-Hand Command Rail: Previous/Next ABOVE Questions + Submit -->
-        <aside class="exam-rail" aria-label="Question navigation and overview">
-            <div class="nav-buttons">
-                <div class="nav-rail-head">
-                    <span class="nav-rail-eyebrow">Navigate</span>
-                    <span class="nav-rail-pos" id="railQuestionPos">Q 1 / {{ questions|length }}</span>
+        <div id="saveStatusIndicator">
+        <i class="fas fa-cloud" id="saveStatusIcon"></i>
+        <span id="saveStatusText">Ready</span>
+    </div>
+    </main>
+    {{ dock(false, exam.calculator_type and exam.calculator_type != 'none') }}
+    {{ drawerHead() }}
+      <div class="student-name-badge">
+                    {%- set _ce_name = student.full_name if (student and student.full_name) else session.get('ce_student_name', 'Candidate') -%}
+                    {%- set _ce_parts = _ce_name.split() -%}
+                    {%- set _ce_init = (_ce_parts[0][0] ~ (_ce_parts[1][0] if _ce_parts|length > 1 else ''))|upper -%}
+                    {% if student and student.photo and student.photo != 'default.png' and student.photo != 'None' %}
+                    <img src="{{ url_for('static', filename='images/' + student.photo) }}"
+                         alt="{{ _ce_name }}"
+                         style="width:24px; height:24px; border-radius:50%; object-fit:cover; flex-shrink:0;"
+                         onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-grid';">
+                    <span class="ex-avatar-initials" style="display:none;" aria-hidden="true">{{ _ce_init }}</span>
+                    {% else %}
+                    <span class="ex-avatar-initials" aria-hidden="true">{{ _ce_init }}</span>
+                    {% endif %}
+                    <span>{{ _ce_name }}{% if student and student.username %} · {{ student.username }}{% endif %}</span>
                 </div>
-                <div class="nav-rail-grid">
-                    <button type="button" class="nav-btn nav-btn-secondary" id="prevBtn" onclick="prevQuestion()">
-                        <i class="fas fa-arrow-left"></i> Previous
-                    </button>
-                    <button type="button" class="nav-btn nav-btn-primary" id="nextBtn" onclick="nextQuestion()">
-                        Next <i class="fas fa-arrow-right"></i>
-                    </button>
-                </div>
-                <div class="nav-rail-hint">
-                    <span><kbd>←</kbd> <kbd>→</kbd> navigate</span>
-                    <span>·</span>
-                    <span><kbd>A</kbd>-<kbd>D</kbd> answer</span>
-                </div>
-            </div>
-
-            <div class="palette-container">
-                <div class="palette-title">
-                    <span>Questions</span>
-                    <span class="palette-count-pill"><span id="answeredCount">0</span> / {{ questions|length }}</span>
-                </div>
-                <div class="palette-legend" aria-hidden="true">
+      <p class="map-progress"><b id="answeredCount">0</b> of {{ questions|length }} answered</p>
+      <div class="palette-legend" aria-hidden="true">
                     <span class="palette-legend-item"><i class="palette-swatch palette-swatch--current"></i>Current</span>
                     <span class="palette-legend-item"><i class="palette-swatch palette-swatch--answered"></i>Answered</span>
                     <span class="palette-legend-item"><i class="palette-swatch palette-swatch--unanswered"></i>Blank</span>
                 </div>
                 <div class="palette-buttons" id="questionPalette"></div>
                 <button type="button" class="next-blank" id="nextBlank">Next unanswered</button>
-            </div>
-
-            <button type="button" class="submit-btn" id="mainSubmitBtn" onclick="showBeautifulSubmitModal()">
-                <span>Submit Exam</span>
-                <i class="fas fa-arrow-right"></i>
-            </button>
-        </aside>
-    </div>
+      <p class="map-help">A–D to answer · ← and → to navigate</p>
+    </aside>
     <div id="calculatorModal" class="calculator-modal">
         <div class="calculator-header" id="calculatorHeader">
             <div class="calc-header-title">
@@ -1052,7 +1010,7 @@
 
     <!-- Minimalist Submit Confirmation Modal -->
     <div id="beautifulSubmitModal" class="submit-premium-modal">
-        <div class="submit-premium-content">
+        <div class="submit-premium-content" role="dialog" aria-modal="true" aria-labelledby="submitModalTitle">
             <div class="submit-min-ring">
                 <svg width="88" height="88" viewBox="0 0 70 70" aria-hidden="true">
                     <circle class="ex-ring-track" cx="35" cy="35" r="30" fill="none" stroke-width="5.5"/>
@@ -1066,10 +1024,11 @@
             <div class="submit-min-copy">
                 <h3 id="submitModalTitle">Submit Exam?</h3>
                 <p id="submitModalSubtitle">0 unanswered</p>
+                <small>Answers are final once you submit.</small>
             </div>
             <div class="submit-premium-footer">
-                <button type="button" class="btn-cancel" id="cancelSubmitBtn">Review</button>
-                <button type="button" class="btn-submit" id="confirmSubmitBtn">Submit</button>
+                <button type="button" class="btn-cancel" id="cancelSubmitBtn">Go back</button>
+                <button type="button" class="btn-submit" id="confirmSubmitBtn">Submit paper</button>
             </div>
         </div>
     </div>
@@ -2021,15 +1980,14 @@
         saveExamState();
         if (!isRestoring) autoSaveToBackend(); // persist navigation + any answered question to DB
         document.getElementById('prevBtn').disabled = (currentIndex === 0);
-        document.getElementById('nextBtn').disabled = (currentIndex === totalQuestions - 1);
-        const railPos = document.getElementById('railQuestionPos');
-        if (railPos) railPos.textContent = `Q ${currentIndex + 1} / ${totalQuestions}`;
+        document.querySelector('.paper-body').scrollTop = 0;
+        document.getElementById('nextBtn').textContent = index === totalQuestions - 1 ? 'Review' : 'Next';
     }
 
     function nextQuestion() {
         if (examLocked || isPaused) return;
         if (currentIndex < totalQuestions - 1) { loadQuestion(currentIndex + 1); }
-        else if (currentIndex === totalQuestions - 1) showToast("You've reached the end of the exam", 'info');
+        else if (currentIndex === totalQuestions - 1) showBeautifulSubmitModal();
     }
 
     function prevQuestion() {
@@ -2090,13 +2048,7 @@
         const jump = document.getElementById('nextBlank');
         jump.disabled = answered >= totalQuestions;
         jump.textContent = jump.disabled ? 'All answered' : 'Next unanswered';
-        const percentage = totalQuestions > 0 ? (answered / totalQuestions) * 100 : 0;
-        document.getElementById('miniProgressFill').style.width = percentage + '%';
-        document.getElementById('miniProgressText').textContent = `${answered}/${totalQuestions}`;
-        updateSectionProgress();
-        if (shouldScroll !== false) {
-            requestAnimationFrame(() => scrollActivePaletteIntoView(shouldScroll === true));
-        }
+
     }
 
     function updatePaletteHighlight(smooth) { updatePaletteColors(smooth === undefined ? true : smooth); }
@@ -2207,6 +2159,8 @@ function cleanUpOfflineBackup() {
 // ── KEYBOARD SHORTCUTS ────────────────────────────────────────────
 // ── BULLETPROOF KEYBOARD SHORTCUTS ────────────────────────────────
 document.addEventListener('keydown', function(event) {
+    if (!document.getElementById('paperMap').hidden || document.querySelector('.modal-overlay.show,.submit-premium-modal.show,.paused-overlay.show,.loading-modal.show,.calculator-modal.show,.passage-modal-overlay.show,.image-lightbox-modal.show')) return;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') event.preventDefault();
     // Prevent shortcuts from firing if typing in a text box (like the calculator)
     if ((event.target.tagName === 'INPUT' && event.target.type !== 'radio') || event.target.tagName === 'TEXTAREA') return;
 
@@ -2269,7 +2223,7 @@ document.addEventListener('keydown', function(event) {
         const subEl = document.getElementById('submitModalSubtitle');
 
         if (answeredEl) answeredEl.textContent = answered;
-        if (titleEl) titleEl.textContent = unanswered === 0 ? 'Ready to Submit?' : 'Submit Exam?';
+        if (titleEl) titleEl.textContent = unanswered === 0 ? 'Ready to submit?' : 'Submit this paper?';
         if (subEl) subEl.textContent = unanswered === 0 ? 'All answered' : `${unanswered} unanswered`;
 
         if (circle) {
@@ -2277,6 +2231,7 @@ document.addEventListener('keydown', function(event) {
             circle.style.strokeDashoffset = String(circumference);
         }
         if (modal) modal.classList.add('show');
+        document.getElementById('cancelSubmitBtn')?.focus();
         requestAnimationFrame(function () {
             requestAnimationFrame(function () {
                 if (circle) circle.style.strokeDashoffset = String(offset);
@@ -2476,36 +2431,6 @@ document.addEventListener('keydown', function(event) {
 
     // ============ SINGLE INITIALIZATION ============
     window.addEventListener('load', async function() {
-        function updateHeaderSpacing() {
-            var header = document.querySelector('.fixed-header');
-            if (header) {
-                var h = Math.ceil(header.getBoundingClientRect().height || header.offsetHeight || 0);
-                if (h > 40) {
-                    var gap = window.innerWidth <= 640 ? 20 : (window.innerHeight <= 680 ? 20 : 28);
-                    document.body.style.setProperty('--ex-top-offset', (h + gap) + 'px');
-                }
-            }
-        }
-        var miniProgEl = document.querySelector('.mini-progress');
-        if (miniProgEl) {
-            miniProgEl.setAttribute('title', 'Jump to Questions');
-            miniProgEl.addEventListener('click', function () {
-                var pal = document.querySelector('.palette-container');
-                if (pal) pal.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            });
-        }
-        window.addEventListener('resize', updateHeaderSpacing);
-        if (typeof ResizeObserver !== 'undefined') {
-            var hdrEl = document.querySelector('.fixed-header');
-            if (hdrEl) {
-                new ResizeObserver(updateHeaderSpacing).observe(hdrEl);
-            }
-        }
-        if (document.fonts && document.fonts.ready) {
-            document.fonts.ready.then(updateHeaderSpacing);
-        }
-        updateHeaderSpacing();
-
         // Detect page reload and show toast warning to student
         const perfEntries = performance.getEntriesByType && performance.getEntriesByType('navigation');
         const isReload = (perfEntries && perfEntries.length > 0 && perfEntries[0].type === 'reload') ||

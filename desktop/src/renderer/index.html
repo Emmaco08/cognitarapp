@@ -75,12 +75,13 @@
         <span class="boot__beam"></span>
         <svg class="wordmark boot__word" aria-label="CogniTara"><use href="#ct-word" width="100%" height="100%"/></svg>
       </div>
-      <canvas id="bootDust" aria-hidden="true"></canvas><div class="boot__foot">
+      <div class="launch-seal"><svg viewBox="0 0 200 200"><use href="#ct-c"/><use href="#ct-star"/></svg></div><canvas id="bootDust" aria-hidden="true"></canvas><div class="boot__foot">
         <div class="boot__status"><span id="bootText">Starting CogniTara</span><span class="boot__pct" id="bootPct">0%</span></div>
         <div class="boot__track"><i id="bootBar"></i></div>
       </div>
     </section>
 
+    <div id="launchMark" aria-hidden="true"><svg viewBox="0 0 200 200"><use href="#ct-c"/><use href="#ct-star"/></svg></div>
     <!-- ---------- TITLE BAR (shared by app/onboarding/lock) ---------- -->
     <header class="titlebar" id="titlebar">
       <div class="tb-brand tb-in" style="--n:0">
@@ -150,8 +151,8 @@
     <section class="onb" id="onb" aria-label="First-time setup" data-step="0">
       <aside class="onb__side">
         <div class="onb__intro">
-          <h2>Set up your exam server</h2>
-          <p>Six short steps. You only do this once on this computer.</p>
+          <h2>Set up Studio</h2>
+          <p></p>
         </div>
         <div class="onb__track">
           <span class="onb__rail"><i id="onbRailFill"></i></span>
@@ -166,7 +167,7 @@
           </ol>
         </div>
         <div class="onb__eta"><span class="onb__eta-ring"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15"/><circle class="onb__eta-val" id="onbEta" cx="18" cy="18" r="15" pathLength="100"/></svg></span><span><strong id="onbEtaText">About 3 minutes left</strong><em>Your progress is saved as you go</em></span></div>
-        <a aria-label="Email support" title="support@cognitara.net" class="onb__help" id="supportLink" href="mailto:support@cognitara.net"><svg><use href="#i-help"/></svg>Need help? support@cognitara.net</a>
+        <a aria-label="Email support" title="support@cognitara.net" class="onb__help" id="supportLink" href="mailto:support@cognitara.net"><svg><use href="#i-help"/></svg>Email support</a>
       </aside>
 
       <div class="onb__main">
@@ -177,9 +178,9 @@
           <article class="pane" data-pane="0">
             <div class="welcome">
               <div class="welcome__copy">
-                <p class="onb-version-note rv">CogniTara Studio 2.25.0</p>
-                <h1 class="kinetic">Your exam studio.</h1>
-                <p class="lede rv">Set up this computer once. Students can then take exams on your school network, even offline.</p>
+                <p class="onb-version-note rv">CogniTara Studio 2.26.0</p>
+                <h1 class="kinetic">Welcome to Studio</h1>
+                <p class="lede rv">Set up this computer to run exams on your school network.</p>
                 <ul class="welcome__facts" hidden>
                   <li class="rv"><svg><use href="#i-cloud"/></svg>Connect your school account</li>
                   <li class="rv"><svg><use href="#i-shield"/></svg>Activate Studio and secure admin access</li>
@@ -261,13 +262,13 @@
                     <p style="margin:0;font-size:13px;color:var(--ink-2)">Enter the 6-digit verification code sent to <strong id="onbOtpEmailLabel">-</strong>.</p>
                     <label class="field">
                       <span>6-Digit Email Verification Code</span>
-                      <input id="onbOtpCode" class="mono onb-otp-input" inputmode="numeric" maxlength="6" required placeholder="000000" autocomplete="one-time-code">
+                      <input id="onbOtpCode" class="mono onb-otp-input" inputmode="numeric" maxlength="6" required placeholder="······" autocomplete="one-time-code">
                     </label>
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                      <button type="button" class="btn btn--ghost btn--sm" id="onbOtpBackBtn">← Change email</button>
+                      <button type="button" class="btn btn--ghost btn--sm" id="onbOtpBackBtn">Change email</button>
                       <div style="display:flex;gap:8px">
                         <button type="button" class="btn btn--ghost btn--sm" id="onbOtpResendBtn">Resend code</button>
-                        <button type="submit" class="btn btn--primary" id="onbOtpVerifyBtn">Verify Email &amp; Continue</button>
+                        <button type="submit" class="btn btn--primary" id="onbOtpVerifyBtn">Verify email</button>
                       </div>
                     </div>
                   </form>
@@ -540,9 +541,9 @@
         <div class="view is-active" data-view="home">
           <div id="backupWarning" class="studio-notice" role="alert" hidden>Scheduled backup failed. Check the folder and save a local backup.<button class="btn btn--sm btn--ghost" id="reviewBackup">Backups</button></div>
           <div id="activityWarning" class="studio-notice" role="status" hidden>Live data is unavailable. Reconnecting… <button id="retryActivity" class="btn btn--sm btn--ghost">Retry</button></div>
-          <div class="hq-banner" id="homeBackupReminder" data-level="warning" hidden style="margin:0 0 16px;position:static">
+          <div class="hq-banner" id="homeBackupReminder" role="status" data-level="warning" hidden style="margin:0 0 16px;position:static">
             <div class="hq-banner__body">
-              <strong>Exam Database Backup Reminder</strong>
+              <strong>Cloud backup due</strong>
               <span id="homeBackupReminderText">Back up your exam database to CogniTara Cloud so your questions and results stay safe.</span>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-shrink:0">
@@ -650,7 +651,7 @@
             <div class="empty" id="liveEmpty">
               <svg><use href="#i-live"/></svg>
               <strong>No exams in progress</strong>
-              <p>When students start writing, each exam appears here with live progress.</p>
+              <p>Exams appear here when students begin.</p>
             </div>
           </div>
           <h2 class="subhead">Needs attention</h2>
@@ -660,7 +661,7 @@
         <!-- ===== LICENCE ===== -->
         <div class="view" data-view="licence">
           <header class="vhead">
-            <div><h1>Licence</h1><p>Activate or renew this computer using your Ed25519 licence key or redeem code from cognitara.net.</p></div>
+            <div><h1>Licence</h1><p>Activate or renew your school licence key or redeem code from cognitara.net.</p></div>
           </header>
           <div class="lic">
             <section class="lic__gauge">
@@ -801,7 +802,7 @@
         <!-- ===== ACTIVITY ===== -->
         <div class="view" data-view="activity">
           <header class="vhead">
-            <div><h1>Activity</h1><p>Everything the server has done today, in plain language.</p></div>
+            <div><h1>Activity</h1><p>Today’s server and exam events.</p></div>
           </header>
           <div class="seg" id="actFilter" role="tablist">
             <button class="is-active" data-f="all">All</button><button data-f="server">Server</button><button data-f="exam">Exams</button><button data-f="licence">Licence</button><button data-f="backup">Backups</button>
@@ -962,7 +963,7 @@
               <div class="update-line" role="status"><strong id="updateBadge" hidden>Studio</strong><span id="updateTime"></span></div>
               <div class="set-row">
                 <span>
-                  <strong id="aboutVersion">CogniTara Studio 2.25.0</strong>
+                  <strong id="aboutVersion">CogniTara Studio 2.26.0</strong>
                   <em id="updSubtitle">Check for a new version of Studio on this computer.</em>
                 </span>
                 <button type="button" class="btn btn--ghost btn--sm" id="setCheckUpdateBtn">Check for updates</button>
@@ -988,7 +989,7 @@
                     <div class="upd-card__titles">
                       <div class="upd-card__title-row">
                         <strong id="updStateTitle">Update available</strong>
-                        <span class="upd-pill mono" id="updVersionPill">v2.25.0 → v2.25.0</span>
+                        <span class="upd-pill mono" id="updVersionPill">v2.26.0 → v2.26.0</span>
                       </div>
                       <span class="upd-card__sub" id="updModeDesc">Fast delta patch. Only changed app files are downloaded.</span>
                     </div>
@@ -1047,7 +1048,7 @@
                   </div>
                   <label class="field">
                     <span>What happened?</span>
-                    <textarea id="errReportDesc" rows="5" required minlength="8" maxlength="3000" placeholder="Describe the steps that caused the error and what you expected to happen."></textarea>
+                    <textarea id="errReportDesc" aria-describedby="reportLength" rows="5" required minlength="8" maxlength="3000" placeholder="Describe the steps that caused the error and what you expected to happen."></textarea><small id="reportLength">0 / 3000</small>
                   </label>
                   <label class="check">
                     <input type="checkbox" id="errReportDiag" checked>
@@ -1265,10 +1266,10 @@
                 <p style="margin:0;font-size:13.5px;color:var(--ink-2)">Enter the 6-digit verification code sent to <strong id="coEmailLabel">-</strong>.</p>
                 <label class="field">
                   <span>6-digit verification code</span>
-                  <input id="coCode" class="mono onb-otp-input" inputmode="numeric" maxlength="6" required placeholder="000000" autocomplete="one-time-code">
+                  <input id="coCode" class="mono onb-otp-input" inputmode="numeric" maxlength="6" required placeholder="······" autocomplete="one-time-code">
                 </label>
                 <div class="cloud-modal__actions" style="justify-content:space-between">
-                  <button type="button" class="btn btn--ghost btn--sm" id="coBackBtn">← Back</button>
+                  <button type="button" class="btn btn--ghost btn--sm" id="coBackBtn">Back</button>
                   <div style="display:flex;gap:8px">
                     <button type="button" class="btn btn--ghost btn--sm" id="coResendBtn">Resend code</button>
                     <button type="submit" class="btn btn--primary" id="coSubmitBtn">Verify &amp; continue</button>
@@ -1277,15 +1278,7 @@
               </form>
             </div>
 
-            <aside class="stage onb-stage-cloud">
-              <h3>Online exam session, offline independence</h3>
-              <p>Sign in once with your 6-digit email code to manage portal.cognitara.net, import teacher-authored cloud exams, and restore snapshots on any school PC.</p>
-              <ul>
-                <li><svg><use href="#i-download"/></svg><span><strong>Import cloud exams to this PC.</strong> Pull questions teachers prepared from home straight into your local server.</span></li>
-                <li><svg><use href="#i-cloud"/></svg><span><strong>Control online access anytime.</strong> Switch portal.cognitara.net on or off for teachers and students.</span></li>
-                <li><svg><use href="#i-wifi"/></svg><span><strong>Zero internet required on exam day.</strong> Your session caches locally and stays ready offline.</span></li>
-              </ul>
-            </aside>
+
           </div>
         </div>
       </main>
@@ -1423,7 +1416,7 @@
         <div class="upd-dock__copy">
           <div class="upd-dock__head">
             <strong id="autoUpdTitle">Downloading update</strong>
-            <span class="upd-pill mono" id="autoUpdVerPill">v2.25.0</span>
+            <span class="upd-pill mono" id="autoUpdVerPill">v2.26.0</span>
             <span class="mono upd-dock__pct" id="autoUpdPct">0%</span>
           </div>
           <span class="upd-dock__sub" id="autoUpdSub">Small delta patch downloading in the background.</span>
@@ -1455,7 +1448,7 @@
           </span>
           <div class="upd-sheet__titles">
             <div class="upd-sheet__badges">
-              <span class="upd-pill mono" id="updRemKicker">v2.25.0 → v2.25.0</span>
+              <span class="upd-pill mono" id="updRemKicker">v2.26.0 → v2.26.0</span>
               <span class="upd-pill upd-pill--soft mono" id="updRemSizeBadge">4.3 MB fast patch</span>
             </div>
             <h2 id="updRemHeading">CogniTara Studio update</h2>
@@ -1512,7 +1505,7 @@
         <p class="upd-gate__reason" id="updGateReason">CogniTara HQ requires updating to the latest version of CogniTara Studio before running exams.</p>
         <div class="upd-gate__versions">
           <div><span>Installed version</span><strong class="mono" id="updGateCurVer">2.10.3</strong></div>
-          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.25.0</strong></div>
+          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.26.0</strong></div>
         </div>
         <div class="upd-notes-wrap" id="updGateHighlightsWrap" hidden>
           <span class="upd-notes-title">What's new in this release</span>
@@ -1553,7 +1546,7 @@
             <svg class="uinst-head__mark" viewBox="0 0 200 200" aria-hidden="true"><use class="appicon__c" href="#ct-c"/><use class="appicon__star" href="#ct-star"/></svg>
             <span id="uinstTitleLabel">CogniTara Studio Update</span>
           </div>
-          <span class="uinst-head__ver mono" id="uinstVerPill">v2.25.0 → v2.25.0</span>
+          <span class="uinst-head__ver mono" id="uinstVerPill">v2.26.0 → v2.26.0</span>
         </div>
 
         <div class="uinst-body">
@@ -1601,19 +1594,19 @@
             </div>
 
             <h2 class="uinst-finish-title">CogniTara Studio is ready</h2>
-            <p class="uinst-finish-sub" id="uinstFinishSub">Updated to version 2.25.0 successfully.</p>
+            <p class="uinst-finish-sub" id="uinstFinishSub">Updated to version 2.26.0 successfully.</p>
 
             <ul class="uinst-summary">
               <li>
-                <span class="uinst-summary__ok"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
-                <div><b>Version installed</b><span id="uinstSumVer">v2.25.0 (Delta patch)</span></div>
+
+                <div><b>Version installed</b><span id="uinstSumVer">v2.26.0 (Delta patch)</span></div>
               </li>
               <li>
-                <span class="uinst-summary__ok"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
+
                 <div><b>Installed to</b><span class="mono" id="uinstSumDir">C:\Program Files\CogniTara Studio</span></div>
               </li>
               <li>
-                <span class="uinst-summary__ok"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span>
+
                 <div><b>Exam data folder</b><span class="mono" id="uinstSumData">C:\ProgramData\CogniTara (preserved)</span></div>
               </li>
             </ul>
@@ -1652,7 +1645,9 @@
     </div>
 
     <!-- Toast -->
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="toast" id="toast" role="status" aria-live="polite" inert>
+      <svg aria-hidden="true"><use href="#i-check"/></svg><span></span><button type="button" aria-label="Dismiss notification">×</button>
+    </div>
   </div>
 </div>
 

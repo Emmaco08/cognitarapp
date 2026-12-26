@@ -118,7 +118,7 @@
             <a href="/exam/{{ current.id }}">Resume exam {{ ico('i-arrow-right','ct-ico--sm') }}</a>
             {% elif current %}
             <p>{{ current.duration }} minutes</p>
-            <button type="button" onclick="showStartPopup({{ current.id }}, {{ current.name|tojson|forceescape }}, {{ current.duration }})">View instructions {{ ico('i-arrow-right','ct-ico--sm') }}</button>
+            <button type="button" onclick="showStartPopup(this, {{ current.id }})">Review exam {{ ico('i-arrow-right','ct-ico--sm') }}</button>
             {% else %}
             <p>No exams are waiting for you.</p>
             <a href="#transcript">View results {{ ico('i-arrow-right','ct-ico--sm') }}</a>
@@ -218,8 +218,8 @@
                     <span>{{ ico('i-shield', 'ct-ico--xs') }}Auto-save &amp; integrity monitoring</span>
                   </div>
                 </div>
-                <button type="button" class="st-btn {% if not in_progress and loop.first %}st-btn--primary{% else %}st-btn--secondary{% endif %}" onclick="showStartPopup({{ exam.id }}, {{ exam.name|tojson|forceescape }}, {{ exam.duration }})">
-                  <span>{% if exam.exam_body == 'jamb' %}Start JAMB CBT{% else %}Start exam{% endif %}</span>
+                <button type="button" class="st-btn {% if not in_progress and loop.first %}st-btn--primary{% else %}st-btn--secondary{% endif %}" onclick="showStartPopup(this, {{ exam.id }})">
+                  <span>{% if exam.exam_body == 'jamb' %}Review JAMB CBT{% else %}Review exam{% endif %}</span>
                   {{ ico('i-arrow-right', 'ct-ico--sm st-arrow') }}
                 </button>
               </div>
@@ -380,40 +380,18 @@
     </footer>
   </div>
 
-  <!-- Minimalist Exam Launch Overlay -->
-  <div class="st-overlay" id="loadingOverlay" aria-hidden="true">
-    <div class="sc-min-card sc-min-card--compact" role="status" aria-live="polite">
-      <div class="sc-min-card__emblem" aria-hidden="true">
-        <div class="sc-min-card__core">
-          <svg viewBox="0 0 24 24">
-            <path d="M12 3l7.5 3.2v5.4c0 4.6-3.1 8.1-7.5 9.6-4.4-1.5-7.5-5-7.5-9.6V6.2L12 3z"/>
-            <path d="M9.2 12.2l2 2 3.8-4"/>
-          </svg>
-        </div>
-      </div>
-      <h3 id="loadingLabel" class="sc-min-card__title">Opening Exam</h3>
-      <div class="sc-sweep-track" aria-hidden="true"><i></i></div>
-    </div>
-  </div>
-
   <script src="{{ url_for('static', filename='js/cognitara-web.js') }}"></script>
   <script>
-    function showLoading(examId, examName) {
-      var overlay = document.getElementById("loadingOverlay");
-      var label = document.getElementById("loadingLabel");
-      if (label && examName) label.textContent = examName;
-      if (overlay) {
-        overlay.classList.add("is-open");
-        overlay.setAttribute("aria-hidden", "false");
-      }
-      setTimeout(function () {
-        window.location.href = "/exam_start/" + examId;
-      }, 650);
+    function showStartPopup(button, examId) {
+      const item = button.closest(".studio-focus, .st-exam-row");
+      item.querySelector("h2, .st-exam-row__title").style.viewTransitionName = "paper-name";
+      button.setAttribute("aria-busy", "true");
+      window.location.assign("/exam_start/" + examId);
     }
-
-    function showStartPopup(examId, examName, duration) {
-      showLoading(examId, examName);
-    }
+    window.addEventListener("pageshow", function () {
+      document.querySelectorAll(".studio-focus h2, .st-exam-row__title").forEach(el => el.style.removeProperty("view-transition-name"));
+      document.querySelectorAll("button[aria-busy=true]").forEach(el => el.removeAttribute("aria-busy"));
+    });
   </script>
 </body>
 </html>

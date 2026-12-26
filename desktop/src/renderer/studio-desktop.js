@@ -52,7 +52,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.25.0",
+    version: "2.26.0",
     activeView: "home",
     cloudAccount: null,
     onlinePortal: null,
@@ -131,14 +131,33 @@
       if (p < 1) requestAnimationFrame(tick); else if (done) done();
     })(t0);
   }
-  var toastTimer;
-  function toast(msg) {
-    var el = $("#toast");
-    if (!el) return;
-    el.textContent = msg;
-    el.classList.add("is-on");
+  let toastTimer, toastKey = "";
+  function toast(message, kind = "info") {
+    const host = $("#toast");
+    if (!host || !message) return;
+    const key = kind + message;
+    if (toastKey === key && host.classList.contains('is-on')) return;
+    toastKey = key;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.remove("is-on"); }, 3200);
+    host.dataset.kind = kind;
+    host.querySelector("span").textContent = String(message);
+    host.querySelector("use").setAttribute('href', kind === "success" ? "#i-check" : kind === "error" ? "#i-alert" : "#i-activity");
+    host.setAttribute("role",kind === "error" ? "alert" : "status");
+    const hide = () => {
+      host.classList.remove("is-on");
+      host.inert = true;
+      clearTimeout(toastTimer);
+    };
+    const schedule = () => {
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(hide, kind === "error" ? 8500 : 4900);
+    };
+    host.onmouseenter = host.onfocusin = () => clearTimeout(toastTimer);
+    host.onmouseleave = host.onfocusout = schedule;
+    host.querySelector("button").onclick = hide;
+    host.inert = false;
+    host.classList.add("is-on");
+    schedule();
   }
   function renderQr(host, text, draw) {
     if (!host || !window.CogniQR) return;
@@ -257,7 +276,21 @@
     if (bridge) {
       bridge.setWindowMode(mode === "boot" ? "boot" : "studio").catch(function () {});
     }
-    if (prev === "boot" && mode !== "boot") playHeaderIn();
+    if (prev === "boot" && mode !== "boot") {
+      playHeaderIn();
+      if (!REDUCED) {
+        const dest = $(".tb-brand .appicon").getBoundingClientRect();
+        const mark = $("#launchMark");
+        const size = 92;
+        mark.animate([
+          {transform:"translate(-50%, -50%)", opacity:1},
+          {transform:"translate(-50%, -50%) scale(.94)", offset:.14, opacity:1},
+          {transform:"translate(calc(-50% + "+ (dest.x + dest.width/2 - innerWidth/2) +"px), calc(-50% + "+(dest.y + dest.height/2 - innerHeight/2)+"px)) scale("+dest.width/size+")", opacity:0}
+        ],{duration:620,easing:"cubic-bezier(.55,0,.18,1)"});
+        const panel = mode === 'app' ? $('#app') : mode === 'onboarding' ? $('#onb') : null;
+        panel?.animate([{opacity:0,translate:"0 12px"},{opacity:1,translate:"0 0"}],{duration:460,delay:160,fill:"backwards",easing:"ease-out"});
+      }
+    }
     if (mode !== "onboarding") setProgress(null);
     if (mode === "app" && typeof checkBackupReminder === "function") checkBackupReminder();
     if (typeof renderAutoUpdateBanner === "function" && state.updateState) renderAutoUpdateBanner(state.updateState);
@@ -288,36 +321,44 @@
 
   /* ------------------------------------------------------------------ boot */
   var bootTimers = [];
+  // Gather particles on the actual brand paths, then hand off to the title bar.
   function animateDust() {
     const el = $("#bootDust");
     if (!el || REDUCED) return;
     const ctx = el.getContext("2d");
     if (!ctx) return;
+    const w = el.width = 900, h = el.height = 560;
     const start = performance.now();
-    const w = el.width = 1080, h = el.height = 680;
+    const paths = [$("#ct-c"), $("#ct-star")];
+    const lengths = paths.map(path => path.getTotalLength());
+    const dots = Array.from({length:660}, (_, i) => {
+      const j = i % 5 === 0 ? 1 : 0;
+      const dest = paths[j].getPointAtLength(lengths[j] * ((i * .618034) % 1));
+      return {x:(dest.x-100)*1.35,y:(dest.y-100)*1.35,a:i*2.39996,r:140+(i%47)*6,lag:(i%29)/115};
+    });
+    const color = getComputedStyle(el).color;
     function frame(now) {
-      const t = Math.min(1, (now - start) / 1420);
+      const t = Math.min(1,(now-start)/1500);
       ctx.clearRect(0,0,w,h);
-      ctx.fillStyle = getComputedStyle(el).color;
-      ctx.globalAlpha = Math.sin(Math.PI*t)*.56;
-      for (let j=0; j<12; j++) {
-        const a = j * .26 + t * 1.65;
-        for (let i=0; i<64; i++) {
-          const phase = i * Math.PI/32 + t * (j+1)*.055;
-          const r = (390 + 6*j) * (1 - .55*t);
-          const x = r * Math.cos(phase), y = r * .54 * Math.sin(phase);
-          ctx.fillRect(w/2 + x*Math.cos(a)-y*Math.sin(a),h/2 + .78*(x*Math.sin(a)+y*Math.cos(a)),3,3);
-        }
+      ctx.fillStyle = color;
+      for (const d of dots) {
+        const p = Math.min(1,Math.max(0,(t-d.lag)*2));
+        const mix = p*p*(3-2*p), a = d.a+mix*1.8;
+        const x = d.x*mix + Math.cos(a)*d.r*(1-mix);
+        const y = d.y*mix + Math.sin(a)*d.r*.63*(1-mix);
+        ctx.globalAlpha = Math.max(0,Math.min(1,(t-d.lag)*7,(1-t)*4))*(.42+.58*mix);
+        ctx.beginPath();
+        ctx.arc(w/2+x,h/2+y,1.6+.65*mix,0,Math.PI*2);
+        ctx.fill();
       }
-      if (t < 1 && el.isConnected) requestAnimationFrame(frame);
+      if(t < 1 && el.isConnected) requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
   }
-
   function playBoot(next) {
-    animateDust();
     bootTimers.forEach(clearTimeout); bootTimers = [];
     setMode("boot");
+    animateDust();
     var boot = $("#boot");
     var word = $(".boot__word");
     var shift = ((word ? word.getBoundingClientRect().width : 160) + 22) / 2;
@@ -326,7 +367,7 @@
 
     $("#bootText").textContent = "Opening Studio…";
     bootTimers.push(setTimeout(function () {
-      $("#bootText").textContent = "Loading your school workspace…";
+      $("#bootText").textContent = "Opening school data…";
     }, 2200));
 
     var bootstrapPromise = bridge
@@ -334,7 +375,7 @@
       : Promise.resolve(null);
 
     var minDelay = new Promise(function (resolve) {
-      bootTimers.push(setTimeout(resolve, REDUCED ? 0 : 1450));
+      bootTimers.push(setTimeout(resolve, REDUCED ? 0 : 1750));
     });
 
     Promise.all([bootstrapPromise, minDelay]).then(function (results) {
@@ -464,9 +505,7 @@
   var onbResendTimer = null;
 
   function setOnbCloudMsg(errText, okText) {
-    var errEl = $("#onbCloudErr"), okEl = $("#onbCloudOk");
-    if (errEl) { errEl.hidden = !errText; errEl.textContent = errText || ""; }
-    if (okEl) { okEl.hidden = !okText; okEl.textContent = okText || ""; }
+    if (errText || okText) toast(errText || okText, errText ? "error" : "success");
   }
 
   function startOtpCountdown(btn, seconds, timerRefSetter) {
@@ -648,7 +687,7 @@
       }
       var schoolName = (s.school && s.school.school_name) || state.school.school_name || "CogniTara School";
       if ($("#onbCvSchool")) $("#onbCvSchool").textContent = schoolName;
-      if ($("#onbCvEmail")) $("#onbCvEmail").textContent = (s.user.email || "") + " · Email OTP verified";
+      if ($("#onbCvEmail")) $("#onbCvEmail").textContent = (s.user.email || "");
       if ($("#onbCvCode")) $("#onbCvCode").textContent = (s.school && s.school.school_code) || "Assigned on sync";
 
       // Auto-populate Step 3 school name from Cloud account so the school never has to re-type it
@@ -808,7 +847,7 @@
           onbPendingOtp = null;
           if (onbResendTimer) { clearInterval(onbResendTimer); onbResendTimer = null; }
           renderCloudAccount(res.session);
-          setOnbCloudMsg("", "Email verified! You can continue to school setup.");
+          setOnbCloudMsg("", "Email verified.");
           toast("Email verified. CogniTara Cloud account active!");
           logEvent("licence", "ok", "i-shield", "<b>Cloud account verified via OTP</b> (" + esc(res.session.user.email) + ")");
         } else {
@@ -854,6 +893,11 @@
       li.classList.toggle("is-current", i === n);
       li.classList.toggle("is-done", i < n);
     });
+    if (!REDUCED && step !== n) {
+      const active = onb.querySelector(".pane.is-active");
+      active?.animate([{opacity:0,translate:(n < step ? "-22px" : "22px")+" 0"},{opacity:1,translate:"0 0"}],
+        {duration:390,easing:"cubic-bezier(.2,.78,.2,1)"});
+    }
     step = n;
     var items = $$("#onbSteps li"), cur = items[Math.min(n, TOTAL_ONB_STEPS - 1)];
     var fill = n >= TOTAL_ONB_STEPS ? 1 : n / (TOTAL_ONB_STEPS - 1);
@@ -1943,6 +1987,10 @@
   settingsPage("School");
   function showView(name) {
     state.activeView = name;
+    $$("#railNav button").forEach(b => {
+      if (b.dataset.view === name) b.setAttribute("aria-current","page");
+      else b.removeAttribute("aria-current");
+    });
     if (name === "settings" && state.updateState && ["downloading", "downloaded"].includes(state.updateState.status)) {
       settingsPage("Updates");
     }
@@ -1964,11 +2012,16 @@
   function moveIndicator() {
     var act = $("#railNav button.is-active"), ind = $("#railInd");
     if (!act || !ind) return;
-    var rail = act.closest(".rail").getBoundingClientRect(), r = act.getBoundingClientRect();
-    if (!r.height) return;
-    ind.style.transform = "translate3d(0, " + (r.top - rail.top + (r.height - 16) / 2) + "px, 0)";
+    const rail = act.closest(".rail");
+    if (!act.offsetWidth) return;
+    const box = act.getBoundingClientRect(), base = rail.getBoundingClientRect();
+    ind.style.width = box.width + "px";
+    ind.style.height = box.height + "px";
+    ind.style.transform = "translate(" + (box.x-base.x+rail.scrollLeft) + "px," + (box.y-base.y) + "px)";
+    if (box.left < base.left || box.right > base.right) act.scrollIntoView({block:"nearest",inline:"center",behavior:REDUCED?"instant":"smooth"});
   }
   window.addEventListener("resize", moveIndicator);
+  if (window.ResizeObserver) new ResizeObserver(moveIndicator).observe($("#railNav"));
   $$("[data-view]").forEach(function (b) {
     if (b.tagName === "BUTTON") b.addEventListener("click", function () { clearSubflow(); showView(b.dataset.view); });
   });
@@ -2549,8 +2602,11 @@
     }
 
     var arc = $("#licArc");
-    arc.style.transition = "none"; arc.style.strokeDashoffset = "100"; void arc.getBoundingClientRect();
-    arc.style.transition = ""; arc.style.strokeDashoffset = String(100 - frac * 100);
+    if (!arc.dataset.entered && state.activeView === "licence") {
+      arc.dataset.entered = "true";
+      if (!REDUCED) arc.animate([{strokeDashoffset:"100"},{strokeDashoffset:String(100-frac*100)}], {duration:840,easing:"ease-out"});
+    }
+    arc.style.strokeDashoffset = String(100 - frac * 100);
 
     $("#railPlan").textContent = lic.is_licensed ? (tier === "trial" ? "Evaluation Trial" : tier === "custom" ? "Custom Licence" : planName + " plan") : "Unactivated";
     $("#railRing").style.strokeDashoffset = String(100 - frac * 100);
@@ -2709,7 +2765,7 @@
       null;
     var msgEl = $("#homeBackupReminderText");
     if (!lastIso) {
-      if (msgEl) msgEl.textContent = "You haven't sent an exam database backup to CogniTara Cloud yet. Send a snapshot so your exams, questions, and results stay safe.";
+      if (msgEl) msgEl.textContent = "Save your first cloud backup.";
       banner.hidden = false;
       return;
     }
@@ -2717,7 +2773,7 @@
     if (isNaN(lastMs)) { banner.hidden = true; return; }
     var ageDays = Math.floor((Date.now() - lastMs) / 86400000);
     if (ageDays >= reminderDays) {
-      if (msgEl) msgEl.textContent = "Your last cloud exam backup was " + ageDays + " day" + (ageDays === 1 ? "" : "s") + " ago (reminder every " + reminderDays + " days). Send a fresh backup now.";
+      if (msgEl) msgEl.textContent = "Your last cloud exam backup was " + ageDays + " day" + (ageDays === 1 ? "" : "s") + " ago.";
       banner.hidden = false;
     } else {
       banner.hidden = true;
@@ -4422,8 +4478,8 @@
     if (!bridge) {
       var base = state.updateState || {
         currentVersion: "2.10.3",
-        availableVersion: "2.25.0",
-        releaseTitle: "CogniTara Studio 2.25.0",
+        availableVersion: "2.26.0",
+        releaseTitle: "CogniTara Studio 2.26.0",
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024
       };
@@ -4471,7 +4527,7 @@
     uinstDemoTimers = [];
     var base = Object.assign({
       currentVersion: "2.10.3",
-      availableVersion: "2.25.0",
+      availableVersion: "2.26.0",
       updateMode: "delta",
       patchSizeBytes: 5.1 * 1024 * 1024
     }, state.updateState || {});
@@ -4496,7 +4552,7 @@
     uinstDemoTimers.push(setTimeout(function () {
       showRecentUpdateFinishCard({
         fromVersion: base.currentVersion || "2.10.3",
-        toVersion: base.availableVersion || "2.25.0",
+        toVersion: base.availableVersion || "2.26.0",
         installDir: "C:\\Program Files\\CogniTara Studio",
         dataDir: "C:\\ProgramData\\CogniTara",
         updateMode: base.updateMode || "delta",
@@ -4683,6 +4739,10 @@
   });
 
   /* ------------------------------------------------------------------ Settings: Report an Error -> CogniTara HQ */
+  const reportText = $("#errReportDesc");
+  reportText.addEventListener("input", () => {
+    $("#reportLength").textContent = reportText.value.length + " / 3000";
+  });
   if ($("#errReportForm")) {
     $("#errReportForm").addEventListener("submit", async function (e) {
       e.preventDefault();
@@ -4720,11 +4780,8 @@
         if (res && res.ok) {
           if ($("#errReportSubject")) $("#errReportSubject").value = "";
           if ($("#errReportDesc")) $("#errReportDesc").value = "";
-          if (okEl) {
-            okEl.textContent = (res.message || "Error report sent to CogniTara HQ.") + (res.report_id ? (" Reference: " + res.report_id) : "");
-            okEl.hidden = false;
-          }
-          toast("Error report sent to CogniTara HQ.");
+          $("#reportLength").textContent = "0 / 3000";
+          toast("Report sent" + (res.report_id ? " · " + res.report_id : ""), "success");
           logEvent("server", "ok", "i-alert", "<b>Error report submitted</b> to CogniTara HQ");
         } else {
           if (errEl) {
@@ -4741,9 +4798,7 @@
 
   /* ------------------------------------------------------------------ CogniTara Cloud Account */
   function setCloudMsg(errText, okText) {
-    var errEl = $("#cloudErr"), okEl = $("#cloudOk");
-    if (errEl) { errEl.hidden = !errText; errEl.textContent = errText || ""; }
-    if (okEl) { okEl.hidden = !okText; okEl.textContent = okText || ""; }
+    if (errText || okText) toast(errText || okText, errText ? "error" : "success");
   }
 
   function renderCloudAccount(session) {
@@ -4849,7 +4904,7 @@
     if ($("#cloudOtpForm")) $("#cloudOtpForm").hidden = false;
     if ($("#coEmailLabel")) $("#coEmailLabel").textContent = email;
     if ($("#coCode")) $("#coCode").value = "";
-    setCloudMsg("", msg || ("Enter the 6-digit code sent to " + email + "."));
+    setCloudMsg("", "Verification code sent.");
     if (modalOtpResendTimer) clearInterval(modalOtpResendTimer);
     startOtpCountdown($("#coResendBtn"), 45, function (id) { modalOtpResendTimer = id; });
     setTimeout(function () { if ($("#coCode")) $("#coCode").focus(); }, 60);
@@ -4909,7 +4964,7 @@
           showCloudOtpStep(res.email || $("#ciEmail").value.trim(), res.purpose || "signin_otp", res.message, res.challenge_token);
         } else if (res && res.ok && res.session) {
           renderCloudAccount(res.session);
-          setCloudMsg("", "Signed in and cached locally for offline exam days.");
+          setCloudMsg("", "Signed in.");
           toast("Signed in to CogniTara Cloud");
           logEvent("licence", "ok", "i-shield", "<b>Cloud account synced</b> (" + esc(res.session.user.email) + ")");
           refreshOnlinePortalStatus();
@@ -4947,7 +5002,7 @@
           showCloudOtpStep(res.email || $("#cuEmail").value.trim(), res.purpose || "signup_verify", res.message, res.challenge_token);
         } else if (res && res.ok && res.session) {
           renderCloudAccount(res.session);
-          setCloudMsg("", "School account created on Neon Cloud and cached offline.");
+          setCloudMsg("", "School account created.");
           toast("CogniTara Cloud account created!");
           logEvent("licence", "ok", "i-shield", "<b>Cloud school registered</b> (" + esc(res.session.school ? res.session.school.school_name : res.session.user.email) + ")");
           refreshOnlinePortalStatus();
@@ -5013,7 +5068,7 @@
           if ($("#cloudTabs")) $("#cloudTabs").hidden = false;
           if ($("#cloudOtpForm")) $("#cloudOtpForm").hidden = true;
           renderCloudAccount(res.session);
-          setCloudMsg("", "Email verified & cached locally for offline exam days.");
+          setCloudMsg("", "Email verified. You’re signed in.");
           toast("Email verified. Signed in to CogniTara Cloud.");
           logEvent("licence", "ok", "i-shield", "<b>Cloud account verified via OTP</b> (" + esc(res.session.user.email) + ")");
           refreshOnlinePortalStatus();
@@ -5981,8 +6036,8 @@
       var customPct = parseFloat(params.get("pct") || "");
       var baseDelta = {
         currentVersion: "2.10.3",
-        availableVersion: "2.25.0",
-        releaseTitle: "CogniTara Studio 2.25.0",
+        availableVersion: "2.26.0",
+        releaseTitle: "CogniTara Studio 2.26.0",
         releaseHighlights: sampleHighlights,
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024,
@@ -6041,10 +6096,10 @@
         var isForcedDl = updParam === "forced-downloading";
         renderUpdateState(Object.assign({}, baseDelta, {
           status: isForcedDl ? "downloading" : "available",
-          minRequiredVersion: "2.25.0",
-          releaseTitle: "CogniTara Studio 2.25.0 Delta Update",
+          minRequiredVersion: "2.26.0",
+          releaseTitle: "CogniTara Studio 2.26.0 Delta Update",
           forced: true,
-          forceReason: "Mandatory v2.25.0 update required by CogniTara HQ before hosting exams.",
+          forceReason: "Mandatory v2.26.0 update required by CogniTara HQ before hosting exams.",
           percent: isForcedDl ? (isNaN(customPct) ? 52.5 : customPct) : 0,
           bytesPerSecond: isForcedDl ? 2.1 * 1024 * 1024 : 0,
           transferred: isForcedDl ? 2.7 * 1024 * 1024 : 0,
@@ -6081,7 +6136,7 @@
       } else if (updParam === "install-finish") {
         showRecentUpdateFinishCard({
           fromVersion: "2.10.3",
-          toVersion: "2.25.0",
+          toVersion: "2.26.0",
           installDir: "C:\\Program Files\\CogniTara Studio",
           dataDir: "C:\\ProgramData\\CogniTara",
           updateMode: "delta",
@@ -6117,7 +6172,7 @@
     } else if (screenParam === "onboarding") {
       var st = parseInt(params.get("step") || "0", 10);
       startOnboarding(isNaN(st) ? 0 : st);
-      if (params.get("otp") === "1") showOnbOtpStep("principal@cedarhills.edu.ng", "signup_verify", "6-digit Brevo OTP sent to principal@cedarhills.edu.ng");
+      if (params.get("otp") === "1") showOnbOtpStep("principal@cedarhills.edu.ng", "signup_verify", "Verification code sent to principal@cedarhills.edu.ng");
       var onbLicTab = params.get("lictab");
       if (onbLicTab) switchOnbLicTab(onbLicTab);
       applyPreviewUpdateParam();

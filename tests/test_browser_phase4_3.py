@@ -148,6 +148,14 @@ def test_browser_phase4_3():
         page.goto(f"{BASE_URL}/exam_begin/{exam_id}")
         page.wait_for_url(f"**/exam/{exam_id}**", timeout=10000)
         page.wait_for_selector(".question-card.active", timeout=10000)
+        # Opening and dismissing the question map must leave the same paper active.
+        page.click("#paperBrowse")
+        assert page.locator("#paperMap").is_visible()
+        assert page.locator(".paper-body").evaluate("el => el.inert")
+        page.keyboard.press("Escape")
+        assert page.locator("#paperMap").is_hidden()
+        assert page.locator("#paperBrowse").evaluate("el => document.activeElement === el")
+        assert not page.locator(".paper-body").evaluate("el => el.inert")
         # Retrieve attempt ID from page JS
         attempt_id = page.evaluate("() => window.ATTEMPT_ID || (typeof ATTEMPT_ID !== 'undefined' ? ATTEMPT_ID : null)")
         print(f"  -> Verified Active Attempt ID: {attempt_id}")

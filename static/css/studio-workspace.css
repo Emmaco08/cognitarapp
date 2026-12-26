@@ -389,3 +389,67 @@ body.ct-bs .form-label{font-weight:600;line-height:1.45}
  .st-body .studio-score circle:last-child{animation:scoreIn .96s cubic-bezier(.2,.75,.25,1) both}
  @keyframes scoreIn{from{stroke-dasharray:0 100}}
 }
+
+/* Student portal and shared classroom dialogs */
+.st-body .studio-focus.student{border-radius:26px;min-height:clamp(214px,32vh,350px);padding:clamp(24px,3vw,54px)}
+.st-body .studio-focus.student .focus-copy h2{font-size:clamp(28px,3vw,50px);letter-spacing:-.05em;text-wrap:balance;overflow-wrap:anywhere}
+.st-body .focus-copy :is(a,button),.st-body .st-exam-row .st-btn{border-radius:14px;min-height:42px;transition:translate .18s,opacity .18s}
+.st-body button[aria-busy=true]{opacity:.6;cursor:progress}
+.st-body .st-exam-row{gap:14px;padding-block:18px}
+.st-body .st-exam-row__info,.st-body .st-exam-row__title{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.st-body .st-exam-row__meta{flex-wrap:wrap}
+.st-body .st-folio-stage{padding:clamp(18px,5vh,64px) 16px;align-items:safe center}
+.st-body .st-folio-stage .sc-min-card{border-radius:30px;padding:clamp(22px,3vw,42px);gap:16px;width:min(528px,100%);box-shadow:0 12px 50px #00000007,0 2px 3px #00000004}
+.st-body .sc-min-card :is(h1,.sc-min-card__label,strong){text-wrap:balance;overflow-wrap:anywhere}
+.st-body .sc-min-card:is([aria-label="Exam start"],[aria-label="Entrance exam"]) h1{view-transition-name:paper-name;font-size:clamp(27px,3.2vw,46px);line-height:1.1}
+.st-body .sc-min-card[aria-label="Exam start"] .sc-min-card__label{margin-bottom:-8px}
+.st-body .sc-min-card .paper-note{font:500 14px/1.55 var(--ct-font,sans-serif);margin:0;text-align:center;color:var(--desk-text)}
+.st-body .sc-min-card__fact{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}
+.st-body .sc-min-card .sc-min-card__fact strong{font-size:clamp(16px,1.35vw,21px);white-space:normal}
+.st-body .sc-min-card .st-btn--lg{border-radius:15px}
+.st-body .sc-min-card .studio-score{width:clamp(134px,24vh,222px);height:auto;aspect-ratio:1}
+.st-body .studio-score .sc-min-card__pct{font-size:clamp(34px,5vh,50px);font-variant-numeric:tabular-nums}
+.st-body .sc-pause-emblem{margin-block:10px}
+.st-body .st-table-wrap,.ct-app .table-responsive{overflow:auto;max-width:100%;overscroll-behavior-x:contain}
+:is(.ct-app,.st-body,.ct-bs) .ct-modal-backdrop,.ct-bs .modal-backdrop.show{backdrop-filter:blur(7px)}
+:is(.ct-app,.st-body,.ct-bs) .ct-modal,.ct-bs .modal-dialog .modal-content{
+ border:1px solid var(--desk-edge);border-radius:22px!important;box-shadow:0 22px 84px #0003,0 4px 14px #0001;
+ max-width:100%;max-height:calc(100dvh - 40px);overflow:auto;overscroll-behavior:contain;
+}
+:is(.ct-app,.st-body) .ct-modal :is(.ct-m-body,.ct-m-foot),.ct-bs .modal :is(.modal-body,.modal-footer){overflow-wrap:anywhere;min-width:0}
+:is(.ct-app,.st-body) .ct-modal .ct-m-foot,.ct-bs .modal .modal-footer{gap:10px;flex-wrap:wrap;align-items:center;border-color:var(--desk-edge)}
+.ct-bs .modal .modal-header{padding:20px 24px;border-color:var(--desk-edge)}
+.ct-bs .modal .modal-footer{padding:16px 22px}
+.ct-bs .modal .modal-footer .btn,.ct-app .ct-m-foot .ct-btn{margin:0;min-height:40px;border-radius:12px}
+.ct-bs .modal .btn-close{padding:12px;background-size:13px}
+.ct-bs .modal .modal-body{overflow-y:auto;min-height:0}
+@media(max-height:680px){
+ .st-body .st-folio-stage .sc-min-card{gap:12px;padding:22px}
+ .st-body .sc-min-card .sc-min-card__fact{padding-block:10px}
+ .st-body .sc-min-card .studio-score{width:130px}
+}
+@media(max-width:660px){
+ .st-body .st-exam-row{flex-wrap:wrap}
+ .st-body .st-exam-row .st-btn{width:100%}
+ .st-body .sc-min-card .sc-min-card__fact{padding-inline:4px}
+ .st-body .st-folio-stage .sc-min-card{padding:22px 15px}
+ .ct-bs .modal-dialog{margin:12px}
+ .ct-bs .modal .modal-header,.ct-bs .modal .modal-footer{padding:14px 16px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .st-body .sc-min-card>*{animation:folioReveal .44s cubic-bezier(.2,.74,.18,1) backwards}
+ .st-body .sc-min-card>:nth-child(n+3){animation-delay:75ms}
+ .st-body .sc-min-card>:nth-child(n+5){animation-delay:130ms}
+ .st-body .focus-copy :is(a,button):hover,.st-body .st-exam-row .st-btn:hover{translate:0 -2px}
+ .ct-bs .modal.show .modal-content,.ct-modal-backdrop.is-open .ct-modal{animation:folioReveal .28s cubic-bezier(.16,.78,.3,1)}
+ @keyframes folioReveal{from{opacity:0;translate:0 10px}}
+}
+@view-transition{navigation:auto}
+@media(prefers-reduced-motion:no-preference){
+ ::view-transition-group(paper-name){animation-duration:.38s;animation-timing-function:cubic-bezier(.24,.72,.22,1)}
+ ::view-transition-old(root){animation:portalOut .16s ease both}
+ ::view-transition-new(root){animation:portalIn .3s .06s ease-out both}
+ @keyframes portalOut{to{opacity:0}}
+ @keyframes portalIn{from{opacity:0;translate:0 7px}}
+}
+@media(prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
