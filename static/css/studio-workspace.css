@@ -414,7 +414,7 @@ body.ct-bs .form-label{font-weight:600;line-height:1.45}
 :is(.ct-app,.st-body,.ct-bs) .ct-modal-backdrop,.ct-bs .modal-backdrop.show{backdrop-filter:blur(7px)}
 :is(.ct-app,.st-body,.ct-bs) .ct-modal,.ct-bs .modal-dialog .modal-content{
  border:1px solid var(--desk-edge);border-radius:22px!important;box-shadow:0 22px 84px #0003,0 4px 14px #0001;
- max-width:100%;max-height:calc(100dvh - 40px);overflow:auto;overscroll-behavior:contain;
+ max-height:calc(100dvh - 40px);overflow:auto;overscroll-behavior:contain;
 }
 :is(.ct-app,.st-body) .ct-modal :is(.ct-m-body,.ct-m-foot),.ct-bs .modal :is(.modal-body,.modal-footer){overflow-wrap:anywhere;min-width:0}
 :is(.ct-app,.st-body) .ct-modal .ct-m-foot,.ct-bs .modal .modal-footer{gap:10px;flex-wrap:wrap;align-items:center;border-color:var(--desk-edge)}
