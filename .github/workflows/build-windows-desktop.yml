@@ -592,6 +592,8 @@ jobs:
 
           Download **CogniTara-Studio-Setup-__VER__-x64.exe** for Windows. Back up your school data before upgrading. The other files are for Studio's built-in updater.
 
+          - Save progress on refresh and time expiry with the active exam session, including Common Entrance.
+          - Use the same 90-second disconnect threshold for the exam page and live monitor.
           - Check unfinished exams and save a verified local backup before installing updates.
           - Recover the exam server after an interrupted installation or restore.
           - Search backups, see verification failures and confirm exactly which copy to restore.

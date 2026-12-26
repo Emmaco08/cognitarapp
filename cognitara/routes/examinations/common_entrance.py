@@ -27,6 +27,7 @@ from cognitara.services.grading_service import (
 )
 from cognitara.services.answer_service import save_regular_answer, save_ce_answer
 from cognitara.services.session_service import (
+    HEARTBEAT_TIMEOUT_SECONDS,
     process_regular_heartbeat, process_ce_heartbeat, resume_regular_attempt, resume_ce_attempt
 )
 from cognitara.services.violation_service import (
@@ -530,7 +531,7 @@ def ce_check_pause(attempt_id):
     if attempt['status'] == 'in_progress' and attempt['is_paused'] == 0:
         try:
             last_update = datetime.strptime(attempt['updated_at'], '%Y-%m-%d %H:%M:%S')
-            stale = (datetime.utcnow() - last_update) > timedelta(seconds=90)
+            stale = (datetime.utcnow() - last_update) > timedelta(seconds=HEARTBEAT_TIMEOUT_SECONDS)
         except Exception:
             stale = False
         if stale:

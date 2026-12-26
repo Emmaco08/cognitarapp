@@ -7,6 +7,8 @@ examination workloads (answer saves, heartbeats, pause checks) on Waitress WSGI.
 Target: Measure real latency, throughput, lock contention, and verify 0 lost updates.
 """
 
+import argparse
+import threading
 import os
 import sys
 import time
@@ -97,7 +99,7 @@ def setup_disposable_load_database():
     print(f"[+] Disposable database created and seeded: {DISPOSABLE_DB}")
 
 
-def simulate_student_session(student_num: int, num_questions_to_answer: int = 10):
+def simulate_student_session(student_num: int, num_questions_to_answer: int = 10, slots=None, ready=None):
     """
     Simulates a realistic student session:
     - Login & extract CSRF
@@ -115,7 +117,9 @@ def simulate_student_session(student_num: int, num_questions_to_answer: int = 10
     session = requests.Session()
     results = []
 
-    # 1. Login
+    # Limit sign-in concurrency only when explicitly measuring staggered entry.
+    if slots:
+        slots.acquire()
     t0 = time.perf_counter()
     try:
         login_page = session.get(f"{BASE_URL}/login", timeout=15)
@@ -138,6 +142,9 @@ def simulate_student_session(student_num: int, num_questions_to_answer: int = 10
         results.append(("login", t_login, 0, False))
         login_text = ""
         csrf_token = ""
+    finally:
+        if slots:
+            slots.release()
 
     # Re-extract CSRF if regenerated on dashboard
     match2 = re.search(r'name=["\']csrf_token["\']\s+value=["\']([^"\']+)["\']', login_text)
@@ -146,6 +153,8 @@ def simulate_student_session(student_num: int, num_questions_to_answer: int = 10
         match3 = re.search(r'CSRF_TOKEN\s*=\s*["\']([^"\']+)["\']', login_text)
         active_csrf = match3.group(1) if match3 else csrf_token
 
+    if ready:
+        ready.wait()
     # 2. Answer Saves (Realistic student interaction: answer 10 questions)
     for q_idx in range(1, num_questions_to_answer + 1):
         question_id = 9000 + q_idx
@@ -211,14 +220,16 @@ def simulate_student_session(student_num: int, num_questions_to_answer: int = 10
     return results
 
 
-def run_stage(concurrency: int):
+def run_stage(concurrency: int, login_batch: int = 0):
     """Executes a load test stage with `concurrency` parallel students."""
     print(f"\n>>> Running Stage: {concurrency} Concurrent Student(s)...")
     stage_start = time.perf_counter()
 
+    slots = threading.BoundedSemaphore(login_batch) if login_batch else None
+    ready = threading.Barrier(concurrency, timeout=120) if login_batch else None
     all_results = []
     with ThreadPoolExecutor(max_workers=concurrency) as executor:
-        futures = {executor.submit(simulate_student_session, i, 10): i for i in range(1, concurrency + 1)}
+        futures = {executor.submit(simulate_student_session, i, 10, slots, ready): i for i in range(1, concurrency + 1)}
         for future in as_completed(futures):
             res = future.result()
             all_results.extend(res)
@@ -253,12 +264,22 @@ def run_stage(concurrency: int):
         "max_latency_ms": max_lat
     }
 
+    for action in sorted({r[0] for r in all_results}):
+        rows = [r for r in all_results if r[0] == action]
+        times = sorted(r[1] for r in rows)
+        print(f"    {action} {sum(r[3] for r in rows)}/{len(rows)} passed, p50 {times[len(times)//2]:.0f} ms")
     print(f"    Completed {total_reqs} requests in {total_time:.2f}s ({throughput:.1f} req/s)")
     print(f"    Success: {success_rate:.1f}% | p50: {p50:.1f}ms | p95: {p95:.1f}ms | p99: {p99:.1f}ms | Max: {max_lat:.1f}ms")
     return stats
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Exercise Studio on a disposable local school database.")
+    parser.add_argument("--students", type=int, choices=range(1, 101), metavar="1..100",
+                        help="Run one fresh stage instead of the full sequence")
+    parser.add_argument("--login-batch", type=int, choices=range(1, 101), metavar="1..100",
+                        help="Limit simultaneous logins, then start all answer submissions together")
+    args = parser.parse_args()
     setup_disposable_load_database()
 
     # Launch Waitress production server in subprocess
@@ -267,6 +288,7 @@ def main():
     env["COGNITARA_PORT"] = str(SERVER_PORT)
     env["COGNITARA_DB_NAME"] = DISPOSABLE_DB
     env["COGNITARA_STRICT_TEST_ISOLATION"] = "1"
+    env["COGNITARA_DISABLE_SILENT_BANK_SYNC"] = "1"
     env["COGNITARA_THREADS"] = "24"
     env["COGNITARA_RATELIMIT_IP"] = "100000 per minute"
     env["COGNITARA_RATELIMIT_ACCOUNT"] = "100000 per minute"
@@ -277,7 +299,7 @@ def main():
         [sys.executable, "wsgi.py"],
         cwd=ROOT_DIR,
         env=env,
-        stdout=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,  # Never block Waitress on an undrained log pipe.
         stderr=subprocess.STDOUT,
         text=True
     )
@@ -300,11 +322,11 @@ def main():
 
         print("[+] Waitress server is UP and responding to health checks!")
 
-        stages = [1, 5, 10, 25, 50, 100]
+        stages = [args.students] if args.students else [1, 5, 10, 25, 50, 100]
         results_table = []
 
         for c in stages:
-            stats = run_stage(c)
+            stats = run_stage(c, args.login_batch or 0)
             results_table.append(stats)
             time.sleep(1)  # Brief pause between stages
 
@@ -336,9 +358,11 @@ def main():
         # Acceptance Criteria Assertions
         assert duplicate_rows == 0, "Duplicate rows detected!"
         assert is_valid, f"Database corruption detected: {msg}"
-        # For 50 students: success rate should be 100% and median latency under 200ms
-        stats_50 = next(s for s in results_table if s["concurrency"] == 50)
-        assert stats_50["success_rate"] == 100.0, f"50 student success rate was {stats_50['success_rate']}%"
+        # A unique subset of answers can still be incomplete. Verify all stages.
+        expected = max(stages) * 10
+        assert distinct_pairs == expected, f"Saved {distinct_pairs} of {expected} expected answers"
+        for stats in results_table:
+            assert stats["failed_requests"] == 0, f"{stats['concurrency']} students had {stats['failed_requests']} failed requests"
         print("\n[+] CONCURRENCY AND DISASTER RECOVERY LOAD TEST PASSED ALL ACCEPTANCE GATES!")
 
     finally:

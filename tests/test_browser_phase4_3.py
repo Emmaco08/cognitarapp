@@ -123,6 +123,9 @@ def test_browser_phase4_3():
             if not url.startswith(BASE_URL) and not url.startswith("data:"):
                 external_requests.append(url)
         page.on("request", on_request)
+        rejected_saves = []
+        page.on("response", lambda res: rejected_saves.append(res.status)
+                if res.url.endswith("/exam_auto_save") and res.status >= 400 else None)
         page.on("console", lambda msg: print(f"  [BROWSER CONSOLE {msg.type}] {msg.text}"))
         page.on("pageerror", lambda err: print(f"  [BROWSER PAGEERROR] {err}"))
 
@@ -133,7 +136,7 @@ def test_browser_phase4_3():
         page.goto(f"{BASE_URL}/login")
         page.fill('input[name="username"]', 'browser_student')
         page.fill('input[name="password"]', 'TestPassword123!')
-        page.select_option('select[name="role"]', 'student')
+        page.get_by_role('tab', name='Student', exact=True).click()
         page.click('button[type="submit"]')
         page.wait_for_url("**/dashboard**", timeout=10000)
         print("  -> Logged in successfully. Current URL:", page.url)
@@ -220,15 +223,17 @@ def test_browser_phase4_3():
             const target = inps.find(i => i.value === val);
             return target ? target.checked : false;
         }""", [first_q_name, second_opt_val])
+        assert not rejected_saves, f"Refresh rejected autosaves {rejected_saves}"
         assert is_checked, f"Option '{second_opt_val}' must remain checked after page reload"
         print(f"  -> PASSED: Option '{second_opt_val}' correctly restored and checked after full page reload")
 
         # ---------------------------------------------------------------------
-        # SCENARIO D: ACTIVE DISCONNECT DETECTION (>25s HEARTBEAT TIMEOUT)
+        # SCENARIO D: ACTIVE DISCONNECT DETECTION (configured heartbeat timeout)
         # ---------------------------------------------------------------------
-        print("\n[SCENARIO D] Active Disconnect Detection Check (>25s timeout)...")
+        print("\n[SCENARIO D] Active Disconnect Detection Check (configured timeout)...")
         from cognitara.utils.helpers import get_utc_now
-        stale_time = (get_utc_now() - timedelta(seconds=35)).strftime('%Y-%m-%d %H:%M:%S')
+        from cognitara.services.session_service import HEARTBEAT_TIMEOUT_SECONDS
+        stale_time = (get_utc_now() - timedelta(seconds=HEARTBEAT_TIMEOUT_SECONDS + 10)).strftime('%Y-%m-%d %H:%M:%S')
 
         conn = sqlite3.connect(TEST_DB_PATH)
         conn.row_factory = sqlite3.Row
@@ -287,7 +292,7 @@ def test_browser_phase4_3():
         page2.goto(f"{BASE_URL}/login")
         page2.fill('input[name="username"]', 'browser_student')
         page2.fill('input[name="password"]', 'TestPassword123!')
-        page2.select_option('select[name="role"]', 'student')
+        page2.get_by_role('tab', name='Student', exact=True).click()
         page2.click('button[type="submit"]')
         page2.wait_for_url("**/dashboard**", timeout=10000)
 
@@ -372,7 +377,7 @@ def test_browser_phase4_3():
         page_mobile.goto(f"{BASE_URL}/login")
         page_mobile.fill('input[name="username"]', 'browser_student')
         page_mobile.fill('input[name="password"]', 'TestPassword123!')
-        page_mobile.select_option('select[name="role"]', 'student')
+        page_mobile.get_by_role('tab', name='Student', exact=True).click()
         page_mobile.click('button[type="submit"]')
         page_mobile.wait_for_url("**/dashboard**", timeout=10000)
         page_mobile.goto(f"{BASE_URL}/exam/{exam_id}")

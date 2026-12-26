@@ -1752,6 +1752,7 @@
                         },
                         body: JSON.stringify({
                             attempt_id: ATTEMPT_ID,
+                            session_key: SESSION_KEY,
                             answers: answers,
                             time_data: timeData,
                             current_index: currentIndex,
@@ -2430,7 +2431,7 @@ document.addEventListener('keydown', function(event) {
         }
     });
 
-    // ============ BEFOREUNLOAD-LOCK THE EXAM ============
+    // ============ SAVE ON NAVIGATION ============
     window.addEventListener('beforeunload', function(e) {
         if (!isSubmitting && !autoSubmitTriggered && !examLocked) {
             // Store timestamp to detect reload vs close
@@ -2441,17 +2442,18 @@ document.addEventListener('keydown', function(event) {
             document.querySelectorAll('input[id^="time_"]').forEach(input => {
                 timeData[input.id] = input.value;
             });
-            // sendBeacon is the only reliable way to send data on tab/browser close.
-            // It works even during pause - we always want the last state saved.
+            // Reload and close both fire beforeunload. Save the same signed-in
+            // session here and let the server detect a genuinely lost heartbeat.
             navigator.sendBeacon('/ce_auto_save', JSON.stringify({
                 attempt_id: ATTEMPT_ID,
+                session_key: SESSION_KEY,
                 answers: answers,
                 time_data: timeData,
                 current_index: currentIndex,
                 current_section: currentSection,
                 warnings: warnings,
                 duration: duration,
-                is_closing: !isPaused,  // only lock if not already paused by admin
+                is_closing: false,
                 csrf_token: CSRF_TOKEN
             }));
         }

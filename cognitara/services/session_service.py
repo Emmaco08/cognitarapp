@@ -202,7 +202,7 @@ SWEEP_COOLDOWN_SECONDS = 10
 def sweep_disconnected_attempts(conn=None, force=False):
     """
     Authoritative active disconnect detection without background threads.
-    Scans active in-progress attempts whose last_heartbeat is older than HEARTBEAT_TIMEOUT_SECONDS (25s)
+    Scans active in-progress attempts whose last_heartbeat is older than HEARTBEAT_TIMEOUT_SECONDS
     and transitions them safely to is_paused=1 with freeze of remaining_time.
     Throttled to run at most once every 10 seconds unless force=True.
     """

@@ -773,7 +773,7 @@ export async function fastDownloadFile(options: FastDownloadOptions): Promise<Fa
   const {
     url,
     destPath,
-    userAgent = "CogniTara-Studio-Updater/2.24.1",
+    userAgent = "CogniTara-Studio-Updater/2.24.2",
     minBytes = 64 * 1024,
     minParallelBytes = 256 * 1024,
     maxRetriesPerSegment = 3,

@@ -27,6 +27,7 @@ from cognitara.services.grading_service import (
 )
 from cognitara.services.answer_service import save_regular_answer, save_ce_answer
 from cognitara.services.session_service import (
+    HEARTBEAT_TIMEOUT_SECONDS,
     process_regular_heartbeat, process_ce_heartbeat, resume_regular_attempt, resume_ce_attempt
 )
 from cognitara.services.violation_service import (
@@ -1175,7 +1176,7 @@ def exam_auto_save():
         conn = get_db_connection()
         
         attempt = conn.execute("""
-            SELECT id, exam_id, student_id, status, remaining_time, authoritative_deadline, start_time, is_paused, session_key, pause_reason 
+            SELECT id, exam_id, student_id, status, remaining_time, authoritative_deadline, start_time, is_paused, session_key, pause_reason, current_progress
             FROM scores WHERE id=?
         """, (attempt_id,)).fetchone()
         if not attempt:
@@ -1315,14 +1316,14 @@ def exam_check_pause(attempt_id):
                 "remaining_time": server_remaining, 
                 "warnings_count": attempt.get("warnings_count")}
     
-    # Heartbeat timeout / crash detection (25-second lease threshold)
+    # Use the same disconnect threshold as the proctor monitor.
     if attempt['status'] == 'in_progress' and attempt['is_paused'] == 0:
         stale = False
         last_hb = attempt.get('last_heartbeat') or attempt.get('updated_at')
         if last_hb:
             try:
                 last_update = datetime.strptime(str(last_hb).split('.')[0], '%Y-%m-%d %H:%M:%S')
-                stale = (get_utc_now() - last_update) > timedelta(seconds=25)
+                stale = (get_utc_now() - last_update) > timedelta(seconds=HEARTBEAT_TIMEOUT_SECONDS)
             except Exception:
                 stale = False
         

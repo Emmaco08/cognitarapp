@@ -52,7 +52,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.24.1",
+    version: "2.24.2",
     activeView: "home",
     cloudAccount: null,
     onlinePortal: null,
@@ -4302,8 +4302,8 @@
     if (!bridge) {
       var base = state.updateState || {
         currentVersion: "2.10.3",
-        availableVersion: "2.24.1",
-        releaseTitle: "CogniTara Studio 2.24.1",
+        availableVersion: "2.24.2",
+        releaseTitle: "CogniTara Studio 2.24.2",
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024
       };
@@ -4351,7 +4351,7 @@
     uinstDemoTimers = [];
     var base = Object.assign({
       currentVersion: "2.10.3",
-      availableVersion: "2.24.1",
+      availableVersion: "2.24.2",
       updateMode: "delta",
       patchSizeBytes: 5.1 * 1024 * 1024
     }, state.updateState || {});
@@ -4376,7 +4376,7 @@
     uinstDemoTimers.push(setTimeout(function () {
       showRecentUpdateFinishCard({
         fromVersion: base.currentVersion || "2.10.3",
-        toVersion: base.availableVersion || "2.24.1",
+        toVersion: base.availableVersion || "2.24.2",
         installDir: "C:\\Program Files\\CogniTara Studio",
         dataDir: "C:\\ProgramData\\CogniTara",
         updateMode: base.updateMode || "delta",
@@ -5861,8 +5861,8 @@
       var customPct = parseFloat(params.get("pct") || "");
       var baseDelta = {
         currentVersion: "2.10.3",
-        availableVersion: "2.24.1",
-        releaseTitle: "CogniTara Studio 2.24.1",
+        availableVersion: "2.24.2",
+        releaseTitle: "CogniTara Studio 2.24.2",
         releaseHighlights: sampleHighlights,
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024,
@@ -5921,10 +5921,10 @@
         var isForcedDl = updParam === "forced-downloading";
         renderUpdateState(Object.assign({}, baseDelta, {
           status: isForcedDl ? "downloading" : "available",
-          minRequiredVersion: "2.24.1",
-          releaseTitle: "CogniTara Studio 2.24.1 Delta Update",
+          minRequiredVersion: "2.24.2",
+          releaseTitle: "CogniTara Studio 2.24.2 Delta Update",
           forced: true,
-          forceReason: "Mandatory v2.24.1 update required by CogniTara HQ before hosting exams.",
+          forceReason: "Mandatory v2.24.2 update required by CogniTara HQ before hosting exams.",
           percent: isForcedDl ? (isNaN(customPct) ? 52.5 : customPct) : 0,
           bytesPerSecond: isForcedDl ? 2.1 * 1024 * 1024 : 0,
           transferred: isForcedDl ? 2.7 * 1024 * 1024 : 0,
@@ -5961,7 +5961,7 @@
       } else if (updParam === "install-finish") {
         showRecentUpdateFinishCard({
           fromVersion: "2.10.3",
-          toVersion: "2.24.1",
+          toVersion: "2.24.2",
           installDir: "C:\\Program Files\\CogniTara Studio",
           dataDir: "C:\\ProgramData\\CogniTara",
           updateMode: "delta",
