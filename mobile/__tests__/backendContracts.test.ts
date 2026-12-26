@@ -1,4 +1,4 @@
-import { fetchMe, loginWithAutoRole, resolveSchool, updateMyProfile } from '../src/api/auth';
+import { logoutSession, fetchMe, loginWithAutoRole, resolveSchool, updateMyProfile } from '../src/api/auth';
 import { apiRequest, getStoredToken, setStoredToken, setUnauthorizedHandler } from '../src/api/client';
 import { deleteExamQuestion } from '../src/api/exams';
 import { mutateSubject } from '../src/api/admin';
@@ -103,4 +103,35 @@ test('valid staff receipts, HTTP failures, and unrelated empty replies retain th
   await expect(mutateSubject('POST', { name: 'Maths' })).resolves.toMatchObject({ ok: true, local_id: 6 });
   await expect(mutateSubject('POST', { name: 'Maths' })).rejects.toMatchObject({ status: 503, message: 'Service busy' });
   await expect(apiRequest('/api/v1/portal/auth/logout', { method: 'POST' })).resolves.toBeNull();
+});
+
+test('local sign-out never waits for a slow portal or revokes the next token', async () => {
+  let finish!: (response: ReturnType<typeof reply>) => void;
+  request.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await logoutSession();
+  expect(await getStoredToken()).toBeNull();
+  expect(request.mock.calls[0][1].headers.Authorization).toBe('Bearer first-token');
+  await setStoredToken('second-token');
+  finish(reply({}, 401));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(await getStoredToken()).toBe('second-token');
+  expect(unauthorized).not.toHaveBeenCalled();
+});
+
+test('cancelled sign-in cannot revive an abandoned school', async () => {
+  request.mockResolvedValueOnce(reply(login));
+  await expect(loginWithAutoRole(credentials, () => false)).rejects.toMatchObject({code: 'session_changed'});
+  expect(await getStoredToken()).toBe('first-token');
+});
+
+test('cancel before dispatch, reject HTML, and do not replay a timed-out write', async () => {
+  const signal = new AbortController();
+  signal.abort();
+  await expect(apiRequest('/data', {signal: signal.signal})).rejects.toMatchObject({code: 'ABORTED'});
+  expect(request).not.toHaveBeenCalled();
+  request.mockResolvedValueOnce(reply('<html>Gateway</html>')).mockRejectedValueOnce(new Error('timeout'));
+  await expect(apiRequest('/data')).rejects.toMatchObject({code: 'invalid_response'});
+  await expect(apiRequest('/write', {method: 'POST', retries: 2})).rejects.toMatchObject({isNetwork: true});
+  expect(request).toHaveBeenCalledTimes(2);
 });

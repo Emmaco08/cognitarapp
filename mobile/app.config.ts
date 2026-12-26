@@ -20,7 +20,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: appName,
   slug: "cognitara-mobile",
-  version: "1.6.0",
+  version: "1.7.0",
   orientation: "portrait",
   scheme: "cognitara",
   userInterfaceStyle: "automatic",
@@ -34,7 +34,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     supportsTablet: true,
     bundleIdentifier: bundleId,
-    buildNumber: "6",
+    buildNumber: "7",
     infoPlist: {
       NSCameraUsageDescription:
         "CogniTara uses the camera when you choose to take a profile photo or capture a question diagram.",
@@ -44,8 +44,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     },
   },
   android: {
-    package: bundleId,
-    versionCode: 6,
+    package: isDev || isPreview ? bundleId : "net.cognitara.app",
+    allowBackup: false,
+    versionCode: 7,
     backgroundColor: "#121212",
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",
@@ -57,6 +58,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "android.permission.ACCESS_NETWORK_STATE",
     ],
     blockedPermissions: [
+      "android.permission.WRITE_EXTERNAL_STORAGE",
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.READ_MEDIA_VIDEO",
+      "android.permission.READ_MEDIA_IMAGES",
+      "android.permission.READ_MEDIA_AUDIO",
+      "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
       "android.permission.RECORD_AUDIO",
       "android.permission.SYSTEM_ALERT_WINDOW",
       "android.permission.VIBRATE",
@@ -107,13 +114,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     apiBaseUrl:
       process.env.EXPO_PUBLIC_API_BASE_URL || "https://portal.cognitara.net",
     appVariant: variant,
-    referenceVersion: "Flight",
-    referenceSha: "3385a0a112a4aa30f97e2ce4141a0864843c8fc9",
-    eas: {
-      // Provisional identifier; replace via EXPO_PUBLIC_EAS_PROJECT_ID before EAS submission
-      projectId:
-        process.env.EXPO_PUBLIC_EAS_PROJECT_ID ||
-        "00000000-0000-0000-0000-000000000000",
-    },
+    ...(process.env.EXPO_PUBLIC_EAS_PROJECT_ID
+      ? { eas: { projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID } }
+      : {}),
   },
 });

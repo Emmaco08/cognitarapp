@@ -1653,6 +1653,7 @@ export async function uploadCopilotFile(
       xhr.ontimeout = () => reject(new ApiError('Upload timed out. Tap retry to upload again.', { isNetwork: true }));
       xhr.send(JSON.stringify(bodyObj));
     });
+    if (token !== await getStoredToken()) throw cancelled();
   } else {
     created = await apiRequest<any>('/api/v1/ai/copilot-uploads', {
       method: 'POST',

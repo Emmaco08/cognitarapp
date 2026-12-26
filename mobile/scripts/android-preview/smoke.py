@@ -13,7 +13,9 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-PKG = 'net.cognitara.mobile.preview'
+PKG = os.environ.get('COGNITARA_SMOKE_ID', 'net.cognitara.mobile.preview')
+if PKG not in ('net.cognitara.mobile.preview', 'net.cognitara.app'):
+    raise ValueError('Unexpected package for emulator test')
 
 
 def run(*args, timeout=35):

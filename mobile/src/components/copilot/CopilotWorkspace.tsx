@@ -584,26 +584,27 @@ export const CopilotWorkspace: React.FC<{
   );
 
   const [ideas, setIdeas] = useState<Array<{key:string;label:string;prompt:string;icon:string}>>([]);
+  const [loadingIdeas, setLoadingIdeas] = useState(false);
   const canSuggest = scopeMatches && isFocused && !focus && memorySettings.allow_recall && !privateMode && memorySettings.allow_recent_context && !messages.length;
   useEffect(() => {
     let current = true;
     setIdeas([]);
+    setLoadingIdeas(Boolean(canSuggest && user));
     if (!canSuggest || !user) return;
     void fetchCopilotWelcome(roleScope, {refresh: false})
       .then(data => {
         if (current && data.ok && data.source === 'ai') {
           setIdeas(data.starters.slice(0,3).map((item,i)=>({...item,key:'ai-'+i})));
         }
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => { if (current) setLoadingIdeas(false); });
     return () => { current = false; };
-  }, [user, roleScope, examId, canSuggest, suggestionOffset, welcomeGreetingIndex]);
+  }, [user?.id, user?.school_code, roleScope, examId, canSuggest, suggestionOffset, welcomeGreetingIndex]);
 
-  // Always offer useful tasks without waiting for an AI welcome request.
-  // Private chats draw only on the explicitly selected focus, not past use.
-  const visibleSuggestions = [
-    ...(canSuggest ? ideas.slice(0, 2) : []),
-    ...workflowIdeas(roleScope, checkedFocus, privateMode ? null : actorProfile),
-  ].filter((item, i, list) => list.findIndex(other => other.label === item.label) === i)
+  // A manually selected focus offers explicit tools. General suggestions are AI only.
+  const visibleSuggestions = (checkedFocus
+    ? workflowIdeas(roleScope, checkedFocus, privateMode ? null : actorProfile)
+    : canSuggest ? ideas : []
+  ).filter((item, i, list) => list.findIndex(other => other.label === item.label) === i)
     .slice(0, height <= 670 ? 2 : 3);
   const lastContinuityThread: CopilotThread | null = useMemo(() => {
     if (privateMode || !memorySettings.allow_recent_context || resumePromptDismissed) return null;
@@ -1636,6 +1637,12 @@ export const CopilotWorkspace: React.FC<{
                         { marginTop: 'auto',paddingTop:22,paddingHorizontal:12 },
                       ]}
                     >
+                      {canSuggest && loadingIdeas && (
+                        <GlassSkeletonScope style={{gap: 26, paddingVertical: 16}}>
+                          <GlassBox width="80%" height={16} radius={8}/>
+                          <GlassBox width="66%" height={16} radius={8}/>
+                        </GlassSkeletonScope>
+                      )}
                       {visibleSuggestions.map((item, idx) => (
                         <WelcomeIdeaRow
                           key={`${item.key}-${suggestionOffset}`}

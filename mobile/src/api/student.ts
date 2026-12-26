@@ -467,8 +467,11 @@ export async function syncStudentAttempt(
 
   const isSubmitted = Boolean(raw?.submitted || raw?.auto_submitted || raw?.force_submitted ||
     raw?.status === 'submitted' || raw?.status === 'force_submitted');
+  const shortSave = raw?.saved_count !== undefined &&
+    (!Number.isSafeInteger(raw.saved_count) || raw.saved_count < Object.keys(payload.answers ?? {}).length);
   if (raw?.ok !== true || (raw.attempt_id && raw.attempt_id !== attemptId) ||
-      (isSubmitted ? raw.result?.attempt_id !== attemptId : !Number.isFinite(raw.remaining_seconds))) {
+      (isSubmitted ? raw.result?.attempt_id !== attemptId :
+        shortSave || !Number.isFinite(raw.remaining_seconds) || raw.remaining_seconds < 0)) {
     throw new Error('The school portal did not confirm saving your answers.');
   }
   const receipt = isSubmitted && raw?.result ? normalizeSubmitReceipt(raw, attemptId) : null;

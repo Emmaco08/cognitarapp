@@ -78,40 +78,47 @@ export function getApiBaseUrl(): string {
   return 'https://portal.cognitara.net';
 }
 
+let tokenLoaded = false;
+let tokenWrites: Promise<void> = Promise.resolve();
+
 export async function getStoredToken(): Promise<string | null> {
-  if (inMemoryToken) return inMemoryToken;
+  if (tokenLoaded) return inMemoryToken;
   try {
-    if (Platform.OS === 'web') {
-      const val = typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_KEY) : null;
-      inMemoryToken = val;
-      return val;
+    const stored = Platform.OS === 'web'
+      ? (typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_KEY) : null)
+      : await SecureStore.getItemAsync(TOKEN_KEY);
+    // A sign-in or sign-out may have finished while the keychain was locked.
+    if (!tokenLoaded) {
+      inMemoryToken = stored;
+      tokenLoaded = true;
     }
-    const val = await SecureStore.getItemAsync(TOKEN_KEY);
-    inMemoryToken = val;
-    return val;
   } catch {
-    return inMemoryToken;
+    // Keep the keychain read retryable.
   }
+  return inMemoryToken;
 }
 
-export async function setStoredToken(token: string | null): Promise<void> {
+export function setStoredToken(token: string | null): Promise<void> {
+  tokenLoaded = true;
   inMemoryToken = token;
-  try {
+  tokenWrites = tokenWrites.then(async () => {
     if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined') {
-        if (token) window.localStorage.setItem(TOKEN_KEY, token);
-        else window.localStorage.removeItem(TOKEN_KEY);
-      }
-      return;
-    }
-    if (token) {
+      if (typeof window === 'undefined') return;
+      if (token) window.localStorage.setItem(TOKEN_KEY, token);
+      else window.localStorage.removeItem(TOKEN_KEY);
+    } else if (token) {
       await SecureStore.setItemAsync(TOKEN_KEY, token);
     } else {
       await SecureStore.deleteItemAsync(TOKEN_KEY);
     }
-  } catch {
-    // Keep in-memory token if storage unavailable
-  }
+  }).catch(async () => {
+    // Never leave a previous account's token behind after a failed replacement.
+    try {
+      if (Platform.OS === 'web') window.localStorage.removeItem(TOKEN_KEY);
+      else await SecureStore.deleteItemAsync(TOKEN_KEY);
+    } catch { /* Keychain unavailable. No offline session without matching local profile. */ }
+  });
+  return tokenWrites;
 }
 
 export interface RequestOptions {
@@ -163,10 +170,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     headers = {},
     timeoutMs = 20000,
     skipAuth = false,
-    retries = 0,
+    retries: requestedRetries = 0,
     signal,
   } = options;
 
+  // A timed-out mutation may already have been committed on the server.
+  const retries = method === 'GET' ? requestedRetries : 0;
   const url = buildUrl(path, query);
   const token = skipAuth ? null : await getStoredToken();
 
@@ -200,6 +209,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   let attempt = 0;
   while (true) {
     assertSession();
+    if (signal?.aborted) throw new ApiError('Cancelled.', { code: 'ABORTED' });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const onExternalAbort = () => controller.abort();
@@ -214,16 +224,18 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
         signal: controller.signal,
       });
 
+      let parsed: any = null;
+      let invalidJson = false;
+      const text = await response.text();
       clearTimeout(timer);
       signal?.removeEventListener('abort', onExternalAbort);
-
-      let parsed: any = null;
-      const text = await response.text();
+      if (controller.signal.aborted) throw Object.assign(new Error(), { name: 'AbortError' });
       assertSession();
       if (text) {
         try {
           parsed = JSON.parse(text);
         } catch {
+          invalidJson = true;
           parsed = { raw: text };
         }
       }
@@ -269,11 +281,17 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
           status: 502, code: 'unconfirmed_write',
         });
       }
+      if (method === 'GET' && (invalidJson || !parsed || typeof parsed !== 'object')) {
+        throw new ApiError('The portal returned an unreadable response. Please try again.', {
+          status: 502, code: path === '/api/v1/portal/resolve' ? 'invalid_school' : 'invalid_response',
+        });
+      }
       return parsed as T;
     } catch (error: any) {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onExternalAbort);
 
+      if (signal?.aborted) throw new ApiError('Cancelled.', { code: 'ABORTED' });
       if (error instanceof ApiError) {
         throw error;
       }

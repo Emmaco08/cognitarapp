@@ -442,7 +442,7 @@ export const useSittingStore = create<SittingState>((set, get) => ({
     const session = generation;
     // After an outage, /sync must adjudicate pauses, extensions, focus
     // warnings and expired attempts before a terminal /submit is allowed.
-    const check = syncFlight ?? (s.syncError || s.warningsCount >= s.maxWarnings ? s.syncNow() : null);
+    const check = syncFlight ?? (timedOut || s.syncError || s.warningsCount >= s.maxWarnings ? s.syncNow() : null);
     set({ isSubmitting: true });
 
     // The portal can also finalise a paper during sync. Wait for that response
@@ -472,8 +472,8 @@ export const useSittingStore = create<SittingState>((set, get) => ({
         await forgetSnapshot(attemptId);
         return confirmed;
       } catch (error) {
-        if (session === generation && error instanceof ApiError) {
-          const denied = error.isPaused || [401, 403, 404].includes(error.status);
+        if (session === generation) {
+          const denied = error instanceof ApiError && (error.isPaused || [401, 403, 404].includes(error.status));
           set({ syncError: true, accessBlocked: get().accessBlocked || denied });
         }
         throw error;

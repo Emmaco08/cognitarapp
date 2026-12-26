@@ -19,6 +19,8 @@ import { useMotionNavStore } from '../motion/navigationIntent';
 import { useCopilotStore } from './copilotStore';
 import { useTourStore } from './tourStore';
 
+let generation = 0;
+
 function clearAccountSessionState() {
   useMotionNavStore.getState().clearAnchors();
   useCopilotStore.getState().resetAccountSession();
@@ -62,9 +64,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   accessPausedMessage: null,
 
   hydrate: async () => {
+    const session = ++generation;
     setUnauthorizedHandler(() => {
+      ++generation;
       clearAccountSessionState();
-      set({ user: null });
+      set({ user: null, needsSessionCheck: false, isLoading: false });
       AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
       setStoredToken(null).catch(() => {});
     });
@@ -77,6 +81,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         getStoredToken(),
       ]);
 
+      if (session !== generation) return;
       let school: SchoolSummary | null = null;
       if (rawSchool) {
         try {
@@ -108,6 +113,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         await AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
       }
 
+      if (session !== generation) return;
       set({
         hasSeenIntro: introFlag === 'yes',
         school,
@@ -116,34 +122,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         hydrated: true,
       });
 
-      if (token) {
-        try {
-          // Bound splash time on a poor network. A local hint is never
-          // enough to start an exam or confirm a submission.
-          const me = await fetchMe(cachedUser ? 5000 : undefined);
-          if (me.ok && me.user) {
-            const mergedSchool = me.school
-              ? { ...(school ?? {}), ...me.school }
-              : school ?? {
-                  school_code: me.user.school_code,
-                  school_name: me.user.school_name,
-                };
-            await Promise.all([
-              AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(me.user)),
-              AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(mergedSchool)),
-            ]);
-            set({ user: me.user, school: mergedSchool, needsSessionCheck: false });
-          }
-        } catch (err) {
-          if (err instanceof ApiError && err.isUnauthorized) {
-            await setStoredToken(null);
-            await AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
-            set({ user: null });
-          } else if (err instanceof ApiError && err.isPaused) {
-            set({ accessPausedMessage: err.schoolNotice || err.message });
-          }
-        }
-      }
+      // Never use a leftover keychain token to resurrect a signed-out account.
+      if (token && !cachedUser) await setStoredToken(null);
+      if (cachedUser) await get().refreshSession();
     } catch {
       set({ hydrated: true });
     }
@@ -173,8 +154,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   clearSchool: async () => {
-    await AsyncStorage.removeItem(SCHOOL_KEY).catch(() => {});
+    const logout = get().signOut();
     set({ school: null });
+    await Promise.all([logout, AsyncStorage.removeItem(SCHOOL_KEY).catch(() => {})]);
   },
 
   signIn: async (username: string, password: string) => {
@@ -182,13 +164,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!school?.school_code) {
       throw new ApiError('Please select your school first.', { status: 400 });
     }
+    const session = ++generation;
+    const assertCurrent = () => {
+      if (session !== generation) throw new ApiError('Sign-in cancelled.', { code: 'session_changed' });
+    };
     set({ isLoading: true, accessPausedMessage: null });
     try {
       const res = await loginWithAutoRole({
         school_code: school.school_code,
         username,
         password,
-      });
+      }, () => session === generation);
+      assertCurrent();
       if (!res.ok || !res.user) {
         throw new ApiError(res.error || 'Invalid username or password.', { status: 401 });
       }
@@ -206,7 +193,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(res.user)),
         AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(nextSchool)),
         AsyncStorage.setItem(INTRO_SEEN_KEY, 'yes'),
-      ]);
+      ]).catch(async err => {
+        if (session === generation) await get().signOut();
+        throw err;
+      });
+      assertCurrent();
       set({
         user: res.user,
         needsSessionCheck: false,
@@ -218,6 +209,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       prefetchRoleWorkspace(res.user.role);
       return res.user;
     } catch (err) {
+      if (session !== generation) throw err;
       set({ isLoading: false });
       if (err instanceof ApiError && err.isPaused) {
         set({ accessPausedMessage: err.schoolNotice || err.message });
@@ -228,9 +220,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   refreshSession: async () => {
     const before = get().user;
+    const session = generation;
     try {
-      const res = await fetchMe();
-      if (before !== get().user) return null;
+      const res = await fetchMe(get().needsSessionCheck ? 5000 : undefined);
+      if (session !== generation || before !== get().user) return null;
       if (res.ok && res.user) {
         if (before && (before.id !== res.user.id || before.role !== res.user.role ||
             before.school_code !== res.user.school_code || before.username !== res.user.username)) {
@@ -238,16 +231,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         }
         const nextSchool = res.school ? { ...(get().school ?? {}), ...res.school } : get().school;
         await AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(res.user)).catch(() => {});
+        if (session !== generation || before !== get().user) return null;
         if (nextSchool) {
           await AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(nextSchool)).catch(() => {});
         }
-        if (before !== get().user) return null;
+        if (session !== generation || before !== get().user) return null;
         set({ user: res.user, school: nextSchool, needsSessionCheck: false, accessPausedMessage: null });
         return res.user;
       }
       return null;
     } catch (err) {
-      if (before !== get().user) return null;
+      if (session !== generation || before !== get().user) return null;
       if (err instanceof ApiError && err.isUnauthorized) {
         // /me can report an ended session inside an HTTP 200 response.
         clearAccountSessionState();
@@ -298,9 +292,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   setAccessPausedMessage: (msg) => set({ accessPausedMessage: msg }),
 
   signOut: async () => {
+    ++generation;
+    const logout = logoutSession();
     clearAccountSessionState();
-    await logoutSession();
-    await AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
-    set({ user: null, accessPausedMessage: null });
+    set({ user: null, needsSessionCheck: false, accessPausedMessage: null, isLoading: false });
+    await Promise.all([logout, AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {})]);
   },
 }));

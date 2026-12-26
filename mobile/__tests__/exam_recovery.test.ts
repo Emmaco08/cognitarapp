@@ -178,16 +178,37 @@ describe('Exam recovery on a shared device', () => {
     'HTTP 200 without a valid receipt keeps local work for retry: %p', async (bad) => {
       state().selectAnswer(1, 'A');
       const key = state().idempotencyKey;
-      fetchMock.mockResolvedValueOnce(response(bad)).mockResolvedValueOnce(response(receipt));
+      fetchMock.mockResolvedValueOnce(response(bad))
+        .mockResolvedValueOnce(response(synced)).mockResolvedValueOnce(response(receipt));
       await expect(state().submitExam()).rejects.toThrow(/not confirmed/);
       expect(state().isSubmitting).toBe(false);
       expect(state().receipt).toBeNull();
       expect(state().pendingAnswers).toEqual({ 1: 'A' });
       await state().submitExam();
-      expect(JSON.parse(fetchMock.mock.calls[1][1].body).idempotency_key).toBe(key);
+      expect(fetchMock.mock.calls[1][0]).toMatch(/\/sync$/);
+      expect(JSON.parse(fetchMock.mock.calls[2][1].body).idempotency_key).toBe(key);
       expect(state().syncPending).toBe(false);
     }
   );
+
+  test.each([{saved_count: 1}, {saved_count: -1}, {remaining_seconds: -1}])(
+    'keeps pending answers on a partial or invalid save: %p', async patch => {
+      state().selectAnswer(1, 'A');
+      state().selectAnswer(2, 'B');
+      fetchMock.mockResolvedValue(response({ ...synced, ...patch }));
+      expect((await state().syncNow()).synced).toBe(false);
+      expect(state().pendingAnswers).toEqual({1: 'A', 2: 'B'});
+    }
+  );
+
+  test('a local timeout checks the school clock even with no outstanding save', async () => {
+    useSittingStore.setState({ remainingSeconds: 0, deadlineMs: Date.now() - 1 });
+    fetchMock.mockResolvedValueOnce(response({ ...synced, remaining_seconds: 180 }));
+    await expect(state().submitExam(true)).rejects.toThrow(/updated/);
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/sync$/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(state().remainingSeconds).toBe(180);
+  });
 
   test('a malformed save does not acknowledge local edits or a resume request', async () => {
     state().selectAnswer(2, 'D');

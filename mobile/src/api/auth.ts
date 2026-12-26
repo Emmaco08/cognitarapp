@@ -1,4 +1,4 @@
-import { ApiError, apiRequest, setStoredToken } from './client';
+import { ApiError, apiRequest, getStoredToken, setStoredToken } from './client';
 import { AuthSessionResponse, CeGrant, PortalUser, SchoolSummary, UserRole } from './types';
 
 export function isValidRole(value: unknown): value is UserRole {
@@ -210,7 +210,7 @@ export async function loginWithAutoRole(params: {
   school_code: string;
   username: string;
   password: string;
-}): Promise<AuthSessionResponse> {
+}, stillCurrent: () => boolean = () => true): Promise<AuthSessionResponse> {
   const cleanedCode = canonicalSchoolCode(params.school_code);
   const raw = await apiRequest<any>('/api/v1/portal/auth/login', {
     method: 'POST',
@@ -243,6 +243,7 @@ export async function loginWithAutoRole(params: {
     });
   }
 
+  if (!stillCurrent()) throw new ApiError('Sign-in cancelled.', { code: 'session_changed' });
   await setStoredToken(raw.token);
 
   return {
@@ -323,13 +324,15 @@ export async function updateMyProfile(payload: {
 }
 
 export async function logoutSession(): Promise<void> {
-  try {
-    await apiRequest('/api/v1/portal/auth/logout', { method: 'POST' });
-  } catch {
-    // Clear local session even if server unreachable
-  } finally {
-    await setStoredToken(null);
-  }
+  const oldToken = getStoredToken();
+  await setStoredToken(null);
+  const token = await oldToken;
+  if (!token) return;
+  // A slow portal must never block local sign-out or revoke a later login.
+  void apiRequest('/api/v1/portal/auth/logout', {
+    method: 'POST', skipAuth: true, timeoutMs: 3500,
+    headers: { Authorization: 'Bearer ' + token },
+  }).catch(() => {});
 }
 
 export async function fetchRegistrationMeta(schoolCode: string): Promise<{

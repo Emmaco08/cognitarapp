@@ -42,5 +42,5 @@ adb shell wm density 360
 sleep 4
 
 "$sdk/build-tools/35.0.0/apksigner" verify "$candidate"
-"$sdk/build-tools/35.0.0/aapt2" dump badging "$candidate" | grep "^package: name='net.cognitara.mobile.preview' "
+"$sdk/build-tools/35.0.0/aapt2" dump badging "$candidate" | grep -F "package: name='${COGNITARA_SMOKE_ID:-net.cognitara.mobile.preview}' "
 python3 mobile/scripts/android-preview/smoke.py "$candidate" native-check/x86_64-qa

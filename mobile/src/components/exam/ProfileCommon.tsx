@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import * as ImagePicker from 'expo-image-picker';
+import { AndroidRelease, checkAndroidRelease } from '../../api/mobileRelease';
 import { updateMyProfile } from '../../api';
 import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -218,6 +219,25 @@ export const SystemStatusScreenView: React.FC = () => {
   const [checking, setChecking] = useState(false);
   const [reachable, setReachable] = useState<boolean | null>(null);
   const app = Constants.expoConfig;
+  const [release, setRelease] = useState<AndroidRelease | null>(null);
+  const [status, setStatus] = useState<'idle' | 'checking' | 'current' | 'failed'>('idle');
+
+  const checkUpdates = async () => {
+    if (status === 'checking') return;
+    if (release) {
+      try { await Linking.openURL(release.url); }
+      catch { showToast('Couldn’t open the download. Check your browser.'); }
+      return;
+    }
+    setStatus('checking');
+    try {
+      const update = await checkAndroidRelease(app?.version || '');
+      setRelease(update);
+      setStatus(update ? 'idle' : 'current');
+    } catch {
+      setStatus('failed');
+    }
+  };
 
   const handleCheck = async () => {
     setChecking(true);
@@ -268,6 +288,19 @@ export const SystemStatusScreenView: React.FC = () => {
             subtitle={app?.version ? `${app.name || 'CogniTara'} ${app.version}` : 'Version unavailable'}
             borderTop
           />
+          {Platform.OS === 'android' && app?.android?.package === 'net.cognitara.app' && (
+            <Cell
+              borderTop
+              icon={release ? 'download' : 'refresh'}
+              title={release ? 'Download CogniTara ' + release.version :
+                status === 'checking' ? 'Checking for updates…' :
+                status === 'failed' ? 'Couldn’t check for updates' :
+                status === 'current' ? 'Your app is up to date' : 'Check for updates'}
+              subtitle={release ? 'Opens the Android installer download in your browser.' :
+                status === 'failed' ? 'Check your connection and tap to retry.' : 'Stable Android releases'}
+              onPress={status === 'checking' ? undefined : checkUpdates}
+            />
+          )}
         </Panel>
       </StaggerItem>
       <Gap size={12} />
