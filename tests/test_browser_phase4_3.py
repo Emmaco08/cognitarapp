@@ -173,7 +173,12 @@ def test_browser_phase4_3():
         third_opt_val = third_opt.locator('input[type="radio"]').get_attribute("value")
 
         print(f"  -> Selecting first option '{first_opt_val}' for Question {first_qid}...")
-        first_opt.click()
+        first_q_container.evaluate("""card => {
+            window.optionChanges = 0;
+            card.addEventListener('change', () => window.optionChanges++);
+        }""")
+        first_opt.locator('label').click()
+        assert page.evaluate("window.optionChanges") == 1, "A label tap must trigger exactly one save"
 
         # Wait for instant persistence feedback
         page.wait_for_selector('#saveStatusText', state='visible', timeout=5000)

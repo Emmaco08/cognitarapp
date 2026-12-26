@@ -2297,9 +2297,12 @@
         document.querySelectorAll('.radio-option').forEach(option => {
             const radio = option.querySelector('input[type="radio"]');
             option.addEventListener('click', (e) => {
-                if (examLocked || isPaused) return;
-                if (e.target !== radio) radio.checked = true;
-                radio.dispatchEvent(new Event('change', { bubbles: true }));
+                if (examLocked || isPaused || radio.disabled) {
+                    e.preventDefault();
+                    return;
+                }
+                // Labels already forward clicks to their input. Only forward bare tile clicks.
+                if (e.target !== radio && !e.target.closest('label')) radio.click();
             });
             radio.addEventListener('change', function() {
                 if (examLocked || isPaused) return;
