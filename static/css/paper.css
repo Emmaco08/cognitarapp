@@ -141,3 +141,31 @@ body#paper::after{display:none!important}
  @keyframes portalIn{from{opacity:0;translate:0 7px}}
 }
 @media(prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
+
+/* Results retain the full subject breakdown on small screens and on paper. */
+#paper #jbResultScreen{width:min(920px,100%);min-width:0;max-width:100%;box-sizing:border-box}
+#paper .jb-slip{border:1px solid var(--line)}
+#paper .jb-slip__score-hero{background:var(--tint);border-color:var(--line)}
+#paper .jb-slip__score-hero>div>div,#paper .jb-slip td strong{color:var(--text)!important}
+#paper .jb-slip .jb-brand__sub{display:block;max-width:none;overflow-wrap:anywhere;white-space:normal}
+#paper .jb-slip .jb-brand>div{min-width:0}
+#paper .jb-slip__body{padding:18px 22px}
+#paper #jbResultTable{width:100%;margin:0}
+#paper #jbResultTable th{background:var(--tint);color:var(--faint)}
+@media screen and (max-width:595px){
+ #paper #jbResultScreen{margin:12px auto 20px;padding-inline:10px}
+ #paper .jb-slip__head,#paper .jb-slip__score-hero,#paper .jb-slip__body{padding:16px}
+ #paper .jb-slip__score-hero>div:last-child{text-align:left!important}
+ #paper .jb-slip__head .jb-no-print{flex-wrap:wrap}
+ #paper #jbResultTable thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+ #paper #jbResultTable tbody{display:grid;gap:12px}
+ #paper #jbResultTable tr{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;background:var(--tint);border-radius:14px;padding:14px}
+ #paper #jbResultTable td{padding:0;border:none;display:block;text-align:left;overflow-wrap:anywhere;background:none}
+ #paper #jbResultTable td:first-child,#paper #jbResultTable td:last-child{grid-column:span 2}
+ #paper #jbResultTable td+td:before{content:attr(data-label);display:block;color:var(--faint);font-size:12px}
+}
+@media(prefers-reduced-motion:no-preference){#paper .jb-result-screen.is-open .jb-slip{animation:paperIn .38s var(--curve)}}
+@media print{
+ body#paper:has(#jbResultScreen.is-open),#paper #jbResultScreen.is-open,#paper .jb-slip{height:auto!important;overflow:visible!important;display:block!important}
+ #paper:has(#jbResultScreen.is-open) .paper-header{display:none!important}
+}

@@ -918,7 +918,7 @@
         </div>
       </div>
       <div class="jb-slip__score-hero" id="jbResultHero"></div>
-      <div style="padding:18px 22px;">
+      <div class="jb-slip__body">
         <table class="jb-sum-table" id="jbResultTable">
           <thead>
             <tr>
@@ -1426,11 +1426,14 @@
       tbody.innerHTML = "";
       (jr.subjects || []).forEach((s) => {
         const tr = document.createElement("tr");
-        tr.innerHTML =
-          '<td><strong>' + s.name + '</strong></td>' +
-          '<td>' + s.answered_count + ' / ' + s.total_questions + '</td>' +
-          '<td>' + s.correct_count + ' / ' + s.total_questions + '</td>' +
-          '<td><strong style="font-family:var(--jamb-mono);font-size:15px;color:#074f2a;">' + s.jamb_score + ' / 100</strong></td>';
+        const values = [s.name, s.answered_count + ' / ' + s.total_questions,
+                        s.correct_count + ' / ' + s.total_questions, s.jamb_score + ' / 100'];
+        values.forEach((value, i) => {
+          const cell = tr.insertCell();
+          cell.dataset.label = ['Subject', 'Answered', 'Correct', 'UTME score'][i];
+          const target = (i === 0 || i === 3) ? cell.appendChild(document.createElement('strong')) : cell;
+          target.textContent = value;
+        });
         tbody.appendChild(tr);
       });
 

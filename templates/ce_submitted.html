@@ -48,7 +48,14 @@
         <p class="sc-min-card__label">{{ exam.name if exam else (ce_settings.portal_title or 'Common Entrance') }}</p>
 
         {% if show_score %}
-        <strong class="sc-min-card__pct" data-ct-count data-ct-decimals="1" data-ct-suffix="%">{{ pct }}%</strong>
+        <h1 class="result-heading">Exam submitted</h1>
+        <div class="studio-score">
+          <svg aria-hidden="true" viewBox="0 0 120 120">
+            <circle cx="60" cy="60" r="55" pathLength="100"/>
+            <circle cx="60" cy="60" r="55" pathLength="100" stroke-dasharray="{{ [pct, 100]|min }} 100"/>
+          </svg>
+          <strong class="sc-min-card__pct" data-ct-count data-ct-decimals="1" data-ct-suffix="%">{{ pct }}%</strong>
+        </div>
 
         <div class="sc-min-card__bar" aria-hidden="true">
           <div class="sc-min-card__fill" id="ceBenchFill" data-pct="{{ [pct, 100]|min }}"></div>
