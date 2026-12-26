@@ -1,10 +1,10 @@
 const RELEASES_URL = "https://github.com/Emmaco08/cognitarapp/releases";
 
 export const LATEST_WINDOWS_RELEASE = {
-  version: "2.24.2",
-  tag: "v2.24.2",
-  setupFilename: "CogniTara-Studio-Setup-2.24.2-x64.exe",
-  releaseUrl: "https://github.com/Emmaco08/cognitarapp/releases/tag/v2.24.2",
+  version: "2.25.0",
+  tag: "v2.25.0",
+  setupFilename: "CogniTara-Studio-Setup-2.25.0-x64.exe",
+  releaseUrl: "https://github.com/Emmaco08/cognitarapp/releases/tag/v2.25.0",
 } as const;
 
 let cachedRelease: { url: string; version: string; expiresAt: number } | null = null;

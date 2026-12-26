@@ -15,6 +15,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.25.0",
+    date: "December 26, 2026",
+    title: "A simpler school workspace",
+    summary: "Studio has a clearer setup, a new local homepage and refreshed workspaces for students, teachers and administrators.",
+    newItems: [
+      "Reset your Cloud password with a code sent to your school email.",
+      "Jump to the next unanswered question in regular, Common Entrance and JAMB exams.",
+      "Insert editable derivatives, integrals, sums, limits, matrices and quadratic formulas.",
+    ],
+    improvedItems: [
+      "Keep the student preview in sight while editing a formula.",
+      "Find update status, support and school sync actions more easily.",
+    ],
+  },
+  {
     version: "v2.24.2",
     date: "December 26, 2026",
     title: "More reliable exam saves",
