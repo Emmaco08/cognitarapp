@@ -155,7 +155,8 @@ const pages: Record<string, Guide> = {
   finished: [
     control(
       'Submission status',
-      'Check the confirmation before leaving. If sync is pending, stay connected until it finishes.',
+      'Your school has received this paper. Check the receipt below for the exam and number of questions answered.',
+      'student.finished.status',
     ),
     control(
       'Find your grade',
@@ -624,6 +625,7 @@ const pages: Record<string, Guide> = {
     control(
       'Ask a question',
       'Include the class, subject and task. Review any proposed changes carefully before confirming.',
+      'copilot.welcome',
     ),
     control(
       'Attach and send',

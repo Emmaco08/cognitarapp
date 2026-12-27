@@ -1,3 +1,5 @@
+import { GuideButton } from '../../src/components/tour/GuideTargets';
+import { TourTarget } from '../../src/components/ui/Surface';
 import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
@@ -271,6 +273,7 @@ export default function ExamFinishedScreen() {
 
   return (
     <ScreenFrame
+      header={<View style={{alignItems:"flex-end",paddingHorizontal:15}}><GuideButton /></View>}
       footer={
         <View style={{ flex: 1 }}>
           <PrimaryButton
@@ -294,6 +297,7 @@ export default function ExamFinishedScreen() {
           />
         </StaggerItem>
 
+        <TourTarget id="student.finished.status" style={{alignItems:"center",width:"100%"}}>
         <Text style={[styles.title, { color: colors.ink }]}>
           {forced ? 'Exam ' : timedOut ? 'Time’s ' : 'Paper '}
           <Text style={styles.accent}>
@@ -308,6 +312,7 @@ export default function ExamFinishedScreen() {
             : 'Your answers have been saved.'}
         </Text>
 
+        </TourTarget>
         {/* Exact V11 .receiptCard with M042 printReceipt, M043 answerStrip grow & notched ticketLine */}
         <Animated.View style={[styles.card, { backgroundColor: colors.wash }, cardPrintStyle]}>
           <StaggerItem family="student" index={1}>
@@ -403,7 +408,7 @@ export default function ExamFinishedScreen() {
 const styles = StyleSheet.create({
   center: {
     alignItems: 'center',
-    paddingTop: 28,
+    paddingTop: 6,
   },
   stampBox: {
     width: 130,

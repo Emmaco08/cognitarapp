@@ -58,6 +58,7 @@ export function ScreenTour({ ready }: { ready: boolean }) {
       set({ key, index: 0 });
     }
     guideEvents.replay = open;
+    let keyboard: ReturnType<typeof Keyboard.addListener> | undefined;
     const timer = setTimeout(async () => {
       if (
         page === 'sit' ||
@@ -65,10 +66,17 @@ export function ScreenTour({ ready }: { ready: boolean }) {
         (await Storage.getItem(key).catch(() => null))
       )
         return;
-      if (alive && !Keyboard.isVisible() && !seen.has(key)) open();
+      if (!alive || seen.has(key)) return;
+      if (!Keyboard.isVisible()) open();
+      else
+        keyboard = Keyboard.addListener('keyboardDidHide', () => {
+          keyboard?.remove();
+          if (alive && !seen.has(key)) open();
+        });
     }, 950);
     return () => {
       alive = false;
+      keyboard?.remove();
       clearTimeout(timer);
       guideEvents.replay = () => {};
     };
