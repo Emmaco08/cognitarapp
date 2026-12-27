@@ -1,3 +1,4 @@
+import { GuideButton } from '../../src/components/tour/GuideTargets';
 import React, { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -163,14 +164,14 @@ export default function LoginScreen() {
         iconPosition="left"
         onPress={handleChangeSchool}
       />
-      <ThemeSpinButton />
+      <View style={{flexDirection:"row",alignItems:"center"}}><GuideButton /><ThemeSpinButton /></View>
     </View>
   );
 
   const isDenied = errorKind !== null;
   const feedback: EntryIssue | null =
     errorKind === 'credentials'
-      ? { title: 'We couldn’t sign you in', detail: 'Check your username and password. Passwords are case-sensitive.' }
+      ? { title: 'Details don’t match', detail: 'Check your username and password for this school. Capital letters matter.' }
       : errorKind === 'username'
       ? { title: 'Enter your username' }
       : errorKind === 'password'
@@ -211,7 +212,7 @@ export default function LoginScreen() {
           returnKeyType="next"
           onSubmitEditing={() => passRef.current?.focus()}
           invalid={errorKind === 'username' || errorKind === 'credentials'}
-          shakeNonce={shakeUserNonce}
+
           testID="login-username-input"
         />
       </StaggerItem>
@@ -244,15 +245,15 @@ export default function LoginScreen() {
           returnKeyType="go"
           onSubmitEditing={handleSignIn}
           invalid={errorKind === 'password' || errorKind === 'credentials'}
-          shakeNonce={shakePassNonce}
+
           testID="login-password-input"
         />
       </StaggerItem>
 
       {feedback ? (
         <RiseView
-          y={-6}
-          duration={V11_DURATIONS.loginAlert}
+          y={4}
+          duration={230}
           curve="js"
           triggerKey={`${feedback.title}:${shakeUserNonce}:${shakePassNonce}`}
         >

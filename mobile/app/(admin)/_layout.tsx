@@ -5,7 +5,7 @@ import { useTheme } from '../../src/theme/ThemeContext';
 
 export default function AdminRootLayout() {
   const user = useAuthStore((s) => s.user);
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
 
   if (!user) return <Redirect href="/(auth)/login" />;
   if (user.role !== 'admin') {
@@ -19,7 +19,8 @@ export default function AdminRootLayout() {
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: colors.paper },
-        animation: 'none',
+        animation: reduceMotion ? 'none' : 'slide_from_right',
+        animationDuration: 260,
       }}
     />
   );

@@ -1,3 +1,4 @@
+import { Preferences } from '../../../src/components/system/Preferences';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -23,7 +24,6 @@ import {
   ToggleRow,
   TourTarget,
 } from '../../../src/components/ui';
-import { TourReplayCard } from '../../../src/components/tour/AppTourOverlay';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 import { SealView, StaggerItem } from '../../../src/motion/v11Motion';
 
@@ -86,7 +86,6 @@ export default function TeacherProfileScreen() {
         />
       </View>
 
-      <TourReplayCard role="teacher" originRoute="/(teacher)/(tabs)/profile" />
 
       <Subtitle title="Teaching" style={styles.sectionHead} />
       <StaggerItem family="teacher" index={0}>
@@ -147,12 +146,7 @@ export default function TeacherProfileScreen() {
             borderTop
             onPress={() => pushRoute('/(teacher)/password')}
           />
-          <ToggleRow
-            title="Dark appearance"
-            value={isDark}
-            onChange={() => toggleTheme()}
-            borderTop
-          />
+          <Preferences />
           <Cell
             icon="wifi"
             title="Connection & updates"

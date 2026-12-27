@@ -210,7 +210,7 @@ export async function loginWithAutoRole(params: {
   school_code: string;
   username: string;
   password: string;
-}, stillCurrent: () => boolean = () => true): Promise<AuthSessionResponse> {
+}, stillCurrent: () => boolean = () => true, expected?: PortalUser): Promise<AuthSessionResponse> {
   const cleanedCode = canonicalSchoolCode(params.school_code);
   const raw = await apiRequest<any>('/api/v1/portal/auth/login', {
     method: 'POST',
@@ -243,6 +243,10 @@ export async function loginWithAutoRole(params: {
     });
   }
 
+  if (expected && (expected.id !== normalizedUser.id || expected.role !== normalizedUser.role ||
+      expected.school_code !== normalizedUser.school_code || expected.username.toLowerCase() !== normalizedUser.username.toLowerCase())) {
+    throw new ApiError('Sign in again to switch accounts.', { status: 401 });
+  }
   if (!stillCurrent()) throw new ApiError('Sign-in cancelled.', { code: 'session_changed' });
   await setStoredToken(raw.token);
 

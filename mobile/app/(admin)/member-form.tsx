@@ -1,3 +1,4 @@
+import { requireUsername, UsernameStatus } from '../../src/components/system/UsernameStatus';
 import { AdminRetry } from '../../src/components/admin/AdminRetry';
 import { setNextNavIntent } from '../../src/motion/navigationIntent';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -168,6 +169,7 @@ export default function AdminMemberFormScreen() {
 
     setSaving(true);
     try {
+      await requireUsername({username,kind:role,id:memberId});
       const photoPayload = photoUri && photoUri.startsWith('data:image/') ? { photo: photoUri } : {};
       if (isEdit) {
         await updateRosterMember({
@@ -275,6 +277,7 @@ export default function AdminMemberFormScreen() {
         placeholder="e.g. ada.okafor"
         autoCapitalize="none"
       />
+      <UsernameStatus {...{username,kind:role,id:memberId}} />
 
       {role === 'student' ? (
         <>

@@ -1,3 +1,4 @@
+import { useGuideTarget, GuideButton } from '../tour/GuideTargets';
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -82,7 +83,7 @@ export const TopBar: React.FC<{
           {title}
         </Text>
       </RiseView>
-      <View style={styles.rightSlot}>{right ?? <View style={{ width: 42 }} />}</View>
+      <View style={styles.rightSlot}><GuideButton />{right}</View>
     </View>
   );
 };
@@ -117,7 +118,8 @@ export const PageHead: React.FC<{
           </Text>
         ) : null}
       </View>
-      <View style={{ alignSelf: 'flex-start', marginTop: 2 }}>
+      <View style={{ alignSelf: 'flex-start', marginTop: 2, flexDirection:'row' }}>
+        <GuideButton />
         {right ?? (
           <CircleButton
             icon="bell"
@@ -243,6 +245,7 @@ export const DashHead: React.FC<{
           {subtitle}
         </Text>
       </View>
+      <GuideButton />
       <CircleButton
         icon="bell"
         accessibilityLabel="Notifications"
@@ -515,6 +518,8 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     </Animated.View>
   );
 
+  const headTarget = useGuideTarget('head');
+  const footTarget = useGuideTarget('foot');
   const inner = (
     <ScreenFocusEpochContext.Provider value={focusEpoch}>
       <Animated.View
@@ -527,10 +532,10 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
           screenAnimStyle,
         ]}
       >
-        {header}
+        {header && <View ref={headTarget} collapsable={false}>{header}</View>}
         {body}
         {footer ? (
-          <View
+          <View ref={footTarget} collapsable={false}
             style={[
               styles.foot,
               {
@@ -593,8 +598,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.35,
   },
   rightSlot: {
-    minWidth: 42,
-    alignItems: 'flex-end',
+    minWidth: 42, flexDirection:'row', alignItems:'center',
   },
   pageHead: {
     flexDirection: 'row',

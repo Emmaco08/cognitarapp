@@ -1,3 +1,6 @@
+import Storage from '@react-native-async-storage/async-storage';
+import { notify, onAlertTap } from './alerts';
+import { identity } from './device';
 import React, { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { Text } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -34,8 +37,26 @@ const AccountNotifications: React.FC<{ user: PortalUser }> = ({ user }) => {
   useSyncExternalStore(subscribe, snapshot, snapshot);
   const { rows, signal, updatedAt } = workspaceActivity(client, user);
 
-  // A background refetch of the same counts must not relight a dismissed badge.
-  useEffect(() => { setUnread(signal !== null); }, [setUnread, signal]);
+  const storageKey = 'ct.inbox.' + identity(user);
+  useEffect(()=>onAlertTap(()=>setOpen(true)),[setOpen]);
+  useEffect(()=>{
+    if(!updatedAt)return;
+    let active=true;
+    const current=signal??'clear';
+    async function reconcile(){
+      const seen=await Storage.getItem(storageKey).catch(()=>null);
+      if(!active)return;
+      const changed=signal!==null && seen!==current;
+      setUnread(changed && !open);
+      if(open || !signal)await Storage.setItem(storageKey,current).catch(()=>{});
+      const last=await Storage.getItem(storageKey+'.last').catch(()=>null);
+      if(!active || last===current)return;
+      await Storage.setItem(storageKey+'.last',current).catch(()=>{});
+      if(active && changed && !open && last!==null)await notify(user).catch(()=>{});
+    }
+    void reconcile();
+    return ()=>{active=false;};
+  },[signal,open,storageKey,updatedAt,setUnread]);
   useEffect(() => () => {
     setOpen(false);
     setUnread(false);
@@ -44,7 +65,7 @@ const AccountNotifications: React.FC<{ user: PortalUser }> = ({ user }) => {
   return (
     <BottomSheet visible={open} title="Notifications" onClose={() => setOpen(false)}>
       <Text style={{ color: colors.muted, fontFamily: fonts.medium, fontSize: 13, marginBottom: 6 }}>
-        {updatedAt ? `Dashboard snapshot · ${new Date(updatedAt).toLocaleString()}` : 'Quick links'}
+        {updatedAt ? `Updated ${new Date(updatedAt).toLocaleString()}` : 'Check your school activity'}
       </Text>
       {rows.map(({ path, ...cell }, index) => (
         <Cell
@@ -58,7 +79,7 @@ const AccountNotifications: React.FC<{ user: PortalUser }> = ({ user }) => {
         />
       ))}
       <Gap size={12} />
-      <PrimaryButton title="Close" icon="" onPress={() => setOpen(false)} />
+      <PrimaryButton title="Done" icon="" onPress={() => setOpen(false)} />
     </BottomSheet>
   );
 };

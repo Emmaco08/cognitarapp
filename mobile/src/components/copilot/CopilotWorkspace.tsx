@@ -1,3 +1,4 @@
+import { GuideButton } from '../tour/GuideTargets';
 import {GlassSkeletonScope,GlassBox} from '../ui/GlassSkeleton';
 import * as Speech from 'expo-speech';
 import * as Clipboard from 'expo-clipboard';
@@ -1535,6 +1536,7 @@ export const CopilotWorkspace: React.FC<{
             <Icon name="chevron-down" size={14} color={colors.ink} />
           </Pressable>
 
+          <GuideButton />
           <Pressable
             onPress={handleNewChat}
             accessibilityRole="button"

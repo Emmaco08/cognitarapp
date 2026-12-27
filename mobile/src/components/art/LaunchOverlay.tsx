@@ -16,6 +16,7 @@ import { ParticleUniverse } from './ParticleUniverse';
 export interface LaunchOverlayProps {
   /** 'intro' runs its own seamless #ct-mark -> Globe opening, so LaunchOverlay only runs for returning screens (school/login/home). */
   mode: 'none' | 'gate' | 'home';
+  ready?: boolean;
   onComplete?: () => void;
 }
 
@@ -24,7 +25,7 @@ export interface LaunchOverlayProps {
  * - Aims at the actual measured center of Home avatar or Gate art (with deterministic Frame-0 fallback).
  * - Returning launch: fade from 1200 to 1780 ms, remove at 2020 ms.
  */
-export function LaunchOverlay({ mode, onComplete }: LaunchOverlayProps) {
+export function LaunchOverlay({ mode, ready = true, onComplete }: LaunchOverlayProps) {
   const { colors, reduceMotion, width, height } = useTheme();
   const anchors = useMotionNavStore((s) => s.anchors);
   const [visible, setVisible] = useState(mode !== 'none' && !reduceMotion);
@@ -39,6 +40,7 @@ export function LaunchOverlay({ mode, onComplete }: LaunchOverlayProps) {
   // must not restart the launch clock or double-fire its completion.
   const callback = useRef(onComplete);
   callback.current = onComplete;
+  const started = useRef(0);
   const pending = useRef(false);
   const finish = useCallback(() => {
     if (!pending.current) return;
@@ -54,20 +56,25 @@ export function LaunchOverlay({ mode, onComplete }: LaunchOverlayProps) {
       finish();
       return;
     }
-    markLaunchPresentation();
+    if (!started.current) {
+      started.current = Date.now();
+      markLaunchPresentation();
+    }
     setVisible(true);
     opacity.value = 1;
+    if (!ready) return;
+    const hold = Math.max(100, V11_DURATIONS.launchHold - (Date.now() - started.current));
     opacity.value = withDelay(
-      V11_DURATIONS.launchHold,
+      hold,
       withTiming(0, { duration: V11_DURATIONS.launchFade, easing: EASE_BROWSER })
     );
-    const timer = setTimeout(finish, V11_DURATIONS.launchEnd);
+    const timer = setTimeout(finish, hold + V11_DURATIONS.launchFade + 45);
     return () => {
       pending.current = false;
       clearTimeout(timer);
       cancelAnimation(opacity);
     };
-  }, [mode, reduceMotion, isQa, opacity, finish]);
+  }, [mode, ready, reduceMotion, isQa, opacity, finish]);
 
   const overlayStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,

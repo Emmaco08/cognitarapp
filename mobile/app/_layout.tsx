@@ -1,3 +1,5 @@
+import { StaffGuard } from '../src/components/system/StaffGuard';
+import { ScreenTour } from '../src/components/tour/ScreenTour';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
@@ -15,8 +17,6 @@ import { useTourStore } from '../src/stores/tourStore';
 import { ToastNotice } from '../src/components/ui/ToastNotice';
 import { OfflineGate } from '../src/components/system/OfflineGate';
 import { NotificationSheet } from '../src/components/system/NotificationSheet';
-import { AppTourOverlay } from '../src/components/tour/AppTourOverlay';
-import { AdminNavTour } from '../src/components/tour/AdminNavTour';
 import { chooseColdLaunch, type ColdLaunchMode } from '../src/motion/coldLaunch';
 import { LaunchOverlay } from '../src/components/art/LaunchOverlay';
 import { ArtworkBridgeOverlay } from '../src/components/art/ArtworkBridgeOverlay';
@@ -28,7 +28,7 @@ SplashScreen.setOptions({ duration: 0, fade: false });
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function AppShell() {
-  const { isDark, colors, themeHydrated, isAppActive } = useTheme();
+  const { isDark, colors, reduceMotion, themeHydrated, isAppActive } = useTheme();
   const hydrate = useAuthStore((s) => s.hydrate);
   const hydrated = useAuthStore((s) => s.hydrated);
   const user = useAuthStore((s) => s.user);
@@ -98,6 +98,7 @@ function AppShell() {
     return () => { live = false; cancelAnimationFrame(frame); };
   }, [rootLaidOut, themeHydrated, isAppActive, splashReleased]);
 
+  const locked = useAuthStore(s => s.locked && !!s.user);
   const routesReady = fontsLoaded && sessionChecked && bootPrepared && splashReleased;
   const launchAvailable = bootPrepared && themeHydrated && splashReleased;
   const resetCopilotSession = useCopilotStore((s) => s.resetAccountSession);
@@ -122,10 +123,7 @@ function AppShell() {
       {!routesReady && (
         <View accessibilityLabel="Opening CogniTara" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', backgroundColor: '#121212' }]}>
           <Image accessible={false} source={require('../assets/adaptive-icon.png')} style={{ width: 160, height: 160 }} resizeMode="contain" />
-          {splashReleased && launchMode === 'none' && <View style={{ alignItems: 'center' }}>
-            <ActivityIndicator color="#ffffff" size="small" />
-            <Text style={{ color: '#ffffff', marginTop: 8 }}>Opening workspace…</Text>
-          </View>}
+
         </View>
       )}
       <StatusBar style={isDark ? 'light' : 'dark'} backgroundColor={colors.paper} />
@@ -133,23 +131,24 @@ function AppShell() {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: colors.paper },
-          animation: 'none',
+          animation: reduceMotion ? 'none' : 'fade',
         }}
       />}
       {routesReady && <ArtworkBridgeOverlay />}
       {launchAvailable && <LaunchOverlay
-        mode={launchMode}
+        mode={launchMode} ready={routesReady}
         onComplete={() => {
           setLaunchMode('none');
           markBootComplete();
         }}
       />}
       {routesReady && <>
-      <NotificationSheet />
-      <AppTourOverlay />
-      {user?.role === 'admin' && <AdminNavTour ready={launchMode === 'none'} school={user.school_code} username={user.username} />}
+      {!locked && <NotificationSheet />}
+      {!locked && <ScreenTour ready={launchMode === 'none'} />}
+
       <OfflineGate />
       <ToastNotice />
+      <StaffGuard ready={launchMode === 'none'} />
       </>}
     </View>
   );

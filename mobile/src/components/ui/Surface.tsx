@@ -1,3 +1,4 @@
+import { useGuideTarget, useGuideSection } from '../tour/GuideTargets';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Pressable,
@@ -36,10 +37,10 @@ export const TourTarget: React.FC<{
   id: string;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
-}> = ({ children, style }) => (
-  // Keep the original layout boundaries without measuring live screens for the guide.
-  <View style={style}>{children}</View>
-);
+}> = ({ id, children, style }) => {
+  const target = useGuideTarget(id);
+  return <View ref={target} collapsable={false} style={style}>{children}</View>;
+};
 
 export const TitleBlock: React.FC<{
   title: string;
@@ -62,8 +63,9 @@ export const Subtitle: React.FC<{
   style?: StyleProp<ViewStyle>;
 }> = ({ title, actionLabel = 'See all', onAction, style }) => {
   const { colors } = useTheme();
+  const region=useGuideSection();
   return (
-    <View style={[styles.subtitleRow, style]}>
+    <View ref={region} collapsable={false} style={[styles.subtitleRow, style]}>
       <Text style={[styles.h3, { color: colors.ink }]}>{title}</Text>
       {onAction ? <LinkButton title={actionLabel} onPress={onAction} muted size={12} /> : null}
     </View>
@@ -517,7 +519,7 @@ const StatButtonBox: React.FC<{
       >
         {valText}
       </Text>
-      <Text numberOfLines={1} style={[styles.statLabel, { color: colors.muted }]}>
+      <Text numberOfLines={2} adjustsFontSizeToFit style={[styles.statLabel, { color: colors.muted }]}>
         {label}
       </Text>
     </>
@@ -525,8 +527,8 @@ const StatButtonBox: React.FC<{
   const boxStyle = [
     styles.statBox,
     {
-      backgroundColor: colors.wash,
-      paddingHorizontal: isCompactWidth ? 10 : 14,
+      backgroundColor: colors.paper, borderColor:colors.rule,borderWidth:1,
+      paddingHorizontal: isCompactWidth ? 9 : 13,
     },
   ];
 
@@ -559,8 +561,9 @@ export const StatRow: React.FC<{
   stagger?: boolean;
   style?: StyleProp<ViewStyle>;
 }> = ({ items, stagger = true, style }) => {
+  const region=useGuideSection();
   return (
-    <View style={[styles.statsRow, style]}>
+    <View ref={region} collapsable={false} style={[styles.statsRow, style]}>
       {items.map((item, idx) => (
         <StatButtonBox
           key={idx}
@@ -812,8 +815,9 @@ export const Panel: React.FC<{
   style?: StyleProp<ViewStyle>;
 }> = ({ children, bordered = false, style }) => {
   const { colors } = useTheme();
+  const region=useGuideSection();
   return (
-    <View
+    <View ref={region} collapsable={false}
       style={[
         styles.panel,
         bordered
@@ -1015,9 +1019,9 @@ const styles = StyleSheet.create({
   },
   statBox: {
     flex: 1,
-    borderRadius: 17,
-    paddingVertical: 12,
-    gap: 3,
+    borderRadius: 19,
+    paddingVertical: 15,
+    gap: 6,
   },
   statVal: {
     fontFamily: fonts.bold,
@@ -1027,8 +1031,8 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   statLabel: {
-    fontFamily: fonts.semibold,
-    fontSize: 11,
+    fontFamily: fonts.medium,
+    fontSize: 12,
   },
   progressTrack: {
     width: '100%',
@@ -1113,8 +1117,8 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   panel: {
-    padding: 16,
-    borderRadius: 20,
+    padding: 17,
+    borderRadius: 23,
   },
   sep: {
     height: 1,

@@ -188,7 +188,7 @@ export const StaggerItem: React.FC<{
   const entryFamily = initialFamily === 'gateBoot' && family === 'gate' ? initialFamily : family;
   const preset = STAGGER_PRESETS[entryFamily];
   const delay = computeStaggerDelay(entryFamily, index);
-  const skip = disabled || reduceMotion || tourActive || useTourStore.getState().active || delay === null;
+  const skip = ['stat','student','admin'].includes(family) || disabled || reduceMotion || tourActive || useTourStore.getState().active || delay === null;
 
   const progress = useSharedValue(skip ? 1 : 0);
 

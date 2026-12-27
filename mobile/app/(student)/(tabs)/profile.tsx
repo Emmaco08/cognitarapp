@@ -1,3 +1,4 @@
+import { Preferences } from '../../../src/components/system/Preferences';
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
@@ -27,7 +28,6 @@ import {
   TourTarget,
 } from '../../../src/components/ui';
 import { ProfilePrintField } from '../../../src/components/art/ProfilePrintField';
-import { TourReplayCard } from '../../../src/components/tour/AppTourOverlay';
 import { EASE_CSS, SealView, StaggerItem } from '../../../src/motion/v11Motion';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 
@@ -144,7 +144,6 @@ export default function StudentProfileScreen() {
         </View>
       </TourTarget>
 
-      <TourReplayCard role="student" originRoute="/(student)/(tabs)/profile" />
 
       <StaggerItem family="student" index={0}>
         <MiniGroup>
@@ -182,34 +181,7 @@ export default function StudentProfileScreen() {
             title="Password"
             onPress={() => pushTo('/(student)/password')}
           />
-          <Pressable
-            onPress={toggleTheme}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: isDark }}
-            style={[styles.darkRow, { borderColor: colors.rule }]}
-          >
-            <View style={[styles.moonTile, { backgroundColor: colors.paper }]}>
-              <Text style={[styles.moonGlyph, { color: colors.ink }]}>◐</Text>
-            </View>
-            <Text style={[styles.darkTitle, { color: colors.ink }]}>Dark appearance</Text>
-            <View
-              style={[
-                styles.switchTrack,
-                {
-                  backgroundColor: isDark ? colors.ink : colors.shade,
-                  borderColor: colors.shade,
-                },
-              ]}
-            >
-              <Animated.View
-                style={[
-                  styles.switchThumb,
-                  { backgroundColor: colors.paper },
-                  thumbAnimStyle,
-                ]}
-              />
-            </View>
-          </Pressable>
+          <Preferences />
           <Cell
             compact
             paperIcon

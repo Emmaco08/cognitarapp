@@ -33,7 +33,6 @@ import {
   TourTarget,
 } from '../../../src/components/ui';
 import { TeacherFolio } from '../../../src/components/art/TeacherFolio';
-import { TourInviteCard } from '../../../src/components/tour/AppTourOverlay';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 import { EASE_IN_OUT, HeroTiltView, RiseView, StaggerItem } from '../../../src/motion/v11Motion';
 
@@ -173,7 +172,6 @@ export default function TeacherHomeScreen() {
         </TourTarget>
       </HeroTiltView>
 
-      <TourInviteCard role="teacher" originRoute="/(teacher)/(tabs)/home" />
 
       {failedStats ? (
         <Note text="Some school data couldn't refresh. Figures may be out of date.">

@@ -79,7 +79,10 @@ export default function TeacherImportScreen() {
     question: current.question_text, answer: current.correct_option,
     option1: current.option_a, option2: current.option_b, option3: current.option_c, option4: current.option_d,
   }) : undefined;
-  const canImport = Boolean(targetExam && ready && parsed.length && missing === -1 && !unconfirmed);
+  const invalidIndex=parsed.findIndex(q=>questionIssue({
+    question:q.question_text,answer:q.correct_option,option1:q.option_a,option2:q.option_b,option3:q.option_c,option4:q.option_d,
+  }));
+  const canImport = invalidIndex === -1 && Boolean(targetExam && ready && parsed.length && missing === -1 && !unconfirmed);
   const clearPreview = () => {
     setParsed([]);
     setIndex(0);
@@ -122,7 +125,8 @@ export default function TeacherImportScreen() {
             setPickedFile({ name, mimeType, file_base64: b64 });
           } else {
             const text = await webFile.text();
-            setRawText(text.slice(0, 30000));
+            if (text.length>30000) return showToast('Split the file into sections of up to 30,000 characters.');
+            setRawText(text);
             setPickedFile({ name, mimeType });
           }
         }
@@ -134,7 +138,8 @@ export default function TeacherImportScreen() {
           setPickedFile({ name, mimeType, file_base64: b64 });
         } else {
           const content = await FileSystem.readAsStringAsync(asset.uri);
-          setRawText(content.slice(0, 30000));
+          if (content.length>30000) return showToast('Split the file into sections of up to 30,000 characters.');
+          setRawText(content);
           setPickedFile({ name, mimeType });
         }
       }
@@ -282,7 +287,7 @@ export default function TeacherImportScreen() {
         ) : null
       ) : null}
       <Gap size={12} />
-      <SecondaryButton title="Choose document (DOCX, PDF, TXT)" icon="upload" disabled={parsing || importing || unconfirmed} onPress={handlePickFile} />
+      <SecondaryButton title="Choose a document" icon="upload" disabled={parsing || importing || unconfirmed} onPress={handlePickFile} />
 
       {pickedFile ? (
         <Panel style={styles.fileChip}>
@@ -319,6 +324,14 @@ export default function TeacherImportScreen() {
       ) : current ? (
         <>
           <Subtitle title={'Answer check · ' + parsed.filter(q => q.checked).length + ' of ' + parsed.length} />
+          {missing!==-1 && parsed.length>1 && <SecondaryButton compact
+            title={invalidIndex===-1?'Accept all answer keys':'Review question '+(invalidIndex+1)}
+            disabled={importing || parsing}
+            onPress={()=>{
+              if(invalidIndex!==-1){ setIndex(invalidIndex);return; }
+              setParsed(prev=>prev.map(q=>({...q,checked:true})));
+              showToast('Answer keys accepted. Review the destination before importing.');
+            }}/>}
           <Panel bordered style={styles.previewCard}>
             <View style={styles.previewHead}>
               <Tag label={'Q' + (index + 1) + (current.checked ? ' · Key ' + current.correct_option :

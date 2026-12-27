@@ -20,7 +20,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: appName,
   slug: "cognitara-mobile",
-  version: "1.7.0",
+  version: "1.8.0",
   orientation: "portrait",
   scheme: "cognitara",
   userInterfaceStyle: "automatic",
@@ -46,7 +46,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: isDev || isPreview ? bundleId : "net.cognitara.app",
     allowBackup: false,
-    versionCode: 7,
+    versionCode: 8,
     backgroundColor: "#121212",
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",
@@ -77,6 +77,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     "expo-router",
     "expo-secure-store",
+    ["expo-local-authentication", {faceIDPermission:"Unlock your CogniTara staff account with Face ID."}],
+    "expo-notifications",
     [
       "expo-splash-screen",
       {

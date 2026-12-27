@@ -1,3 +1,4 @@
+import { Preferences } from '../../../src/components/system/Preferences';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -23,7 +24,6 @@ import {
   ToggleRow,
   TourTarget,
 } from '../../../src/components/ui';
-import { AdminNavTourReplay } from '../../../src/components/tour/AdminNavTour';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 import { StaggerItem } from '../../../src/motion/v11Motion';
 
@@ -103,7 +103,6 @@ export default function AdminProfileScreen() {
         </Pressable>
       </StaggerItem>
 
-      <AdminNavTourReplay />
 
       <Subtitle title="School management" style={styles.sectionHead} />
       <StaggerItem family="admin" index={1}>
@@ -119,7 +118,8 @@ export default function AdminProfileScreen() {
           </TourTarget>
           <Cell
             left={adIcon('server')}
-            title="Manage access"
+            title="Cloud & access"
+            subtitle="Licence, backups and online access"
             compact
             right={<AdminStatePill active={serverOnline} label={isLoading ? 'Checking' : isError || isPaused || !control ? 'Unknown' : serverOnline ? 'Online' : 'Paused'} />}
             borderTop
@@ -139,13 +139,7 @@ export default function AdminProfileScreen() {
             borderTop
             onPress={() => pushRoute('/(admin)/live')}
           />
-          <Cell
-            left={adIcon('clock')}
-            title="Exam attempts"
-            compact
-            borderTop
-            onPress={() => pushRoute('/(admin)/reports')}
-          />
+
         </Deck>
       </StaggerItem>
 
@@ -154,7 +148,7 @@ export default function AdminProfileScreen() {
         <Deck style={styles.adList}>
           <Cell
             left={adIcon('trophy')}
-            title="Results & grades"
+            title="Results & attempts"
             compact
             onPress={() => pushRoute('/(admin)/reports')}
           />
@@ -193,31 +187,11 @@ export default function AdminProfileScreen() {
       <StaggerItem family="admin" index={3}>
         <Deck style={styles.adList}>
           <Cell
-            left={adIcon('key')}
-            title="Licence & payments"
-            compact
-            onPress={() => pushRoute('/(admin)/cloud')}
-          />
-          <Cell
-            left={adIcon('server')}
-            title="Cloud backups"
-            compact
-            borderTop
-            onPress={() => pushRoute('/(admin)/cloud')}
-          />
-          <Cell
             left={adIcon('lock')}
             title="Password"
             compact
             borderTop
             onPress={() => pushRoute('/(admin)/password')}
-          />
-          <Cell
-            left={adIcon('sparkle')}
-            title="Copilot preferences"
-            compact
-            borderTop
-            onPress={() => pushRoute('/(admin)/copilot-memory')}
           />
           <Cell
             left={adIcon('wifi')}
@@ -230,11 +204,7 @@ export default function AdminProfileScreen() {
       </StaggerItem>
 
       <StaggerItem family="scroll" index={0}>
-        <ToggleRow
-          title="Dark appearance"
-          value={isDark}
-          onChange={() => toggleTheme()}
-        />
+        <Preferences />
       </StaggerItem>
 
       <Gap size={16} />

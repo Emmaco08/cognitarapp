@@ -1,3 +1,4 @@
+import { GuideButton } from '../../src/components/tour/GuideTargets';
 import React, { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -128,7 +129,7 @@ export default function SchoolLookupScreen() {
         iconPosition="left"
         onPress={() => setHelpOpen(true)}
       />
-      <ThemeSpinButton />
+      <View style={{flexDirection:"row",alignItems:"center"}}><GuideButton /><ThemeSpinButton /></View>
     </View>
   );
 

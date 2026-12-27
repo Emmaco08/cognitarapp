@@ -1,3 +1,4 @@
+import { GuideButton } from '../../src/components/tour/GuideTargets';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
@@ -1040,6 +1041,7 @@ export default function ExamSittingScreen() {
               accessibilityLabel="Leave exam"
               onPress={() => (isTourSample ? null : setLeaveOpen(true))}
             />
+            <GuideButton />
           </View>
 
           <TickingWatch
@@ -1630,7 +1632,7 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
   },
   headLeft: {
-    flex: 1,
+    flexDirection:"row",flex: 1,
     alignItems: 'flex-start',
   },
   headRight: {

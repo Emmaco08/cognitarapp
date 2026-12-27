@@ -89,7 +89,7 @@ export const ClearSkyCard: React.FC<{
   const focused = useIsFocused();
   const { fontScale } = useWindowDimensions();
   const compact = isCompactWidth || fontScale > 1.12;
-  const still = reduceMotion || !focused || !isAppActive;
+  const still = true;
   const launch = useSharedValue(reduceMotion ? 1 : 0);
   const glide = useSharedValue(0);
   const dashOffset = useSharedValue(0);

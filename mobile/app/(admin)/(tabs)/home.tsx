@@ -29,9 +29,9 @@ import {
   Subtitle,
   TourTarget,
 } from '../../../src/components/ui';
-import { AdminOrbitCanvas } from '../../../src/components/art/AdminOrbitCanvas';
+
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
-import { HeroTiltView, StaggerItem } from '../../../src/motion/v11Motion';
+import { StaggerItem } from '../../../src/motion/v11Motion';
 
 import { isGradedAttempt } from '../../../src/components/admin/entrance';
 
@@ -41,13 +41,6 @@ export default function AdminHomeScreen() {
   const { colors, isDark, isCompactWidth } = useTheme();
   const user = useAuthStore((s) => s.user);
   const school = useAuthStore((s) => s.school);
-
-  // Defer Skia torus canvas by 1 animation frame so Login -> Home transition stays 60 FPS
-  const [orbitReady, setOrbitReady] = useState(false);
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setOrbitReady(true));
-    return () => cancelAnimationFrame(id);
-  }, []);
 
   const controlQ = useQuery({
     queryKey: ['admin-control'],
@@ -131,7 +124,7 @@ export default function AdminHomeScreen() {
         {heroLoading ? (
           <GlassHeroCardSkeleton height={188} label="Loading school status" />
         ) : (
-          <HeroTiltView>
+          <View>
             <Pressable
               onPress={() => pushRoute('/(admin)/cloud')}
               accessibilityRole="button"
@@ -145,28 +138,26 @@ export default function AdminHomeScreen() {
                 },
               ]}
             >
-              {orbitReady ? (
-                <View style={[styles.orbitPos, isCompactWidth && { right: -24, top: 2 }]} pointerEvents="none">
-                  <AdminOrbitCanvas size={isCompactWidth ? 144 : 204} paused={!isFocused} />
-                </View>
-              ) : null}
+              <View style={{position:'absolute',right:20,top:20,width:40,height:40,borderRadius:14,alignItems:'center',justifyContent:'center',backgroundColor:'#ffffff18'}}>
+                <Icon name="arrow-up-right" size={20} color="white" />
+              </View>
               <StatusBadge
                 onDark
-                pulse={!noControl && serverOnline}
+                pulse={false}
                 label={noControl ? 'Server status unknown' : serverOnline ? 'Server online' : 'Server paused'}
               />
               <Text style={[styles.heroDisplay, isCompactWidth && { fontSize: 26, lineHeight: 30 }]}>
                 {noExams ? 'Exams unavailable' : `${liveExams.length} live exam${liveExams.length === 1 ? '' : 's'}`}
               </Text>
               <Text style={styles.heroSmall}>
-                {noControl ? 'Sittings unavailable' : `${liveSittings} active sitting${liveSittings === 1 ? '' : 's'}`}
+                {noControl ? 'Sittings unavailable' : `${liveSittings} active attempt${liveSittings === 1 ? '' : 's'}`}
               </Text>
               <View style={styles.accessPill}>
                 <Text style={styles.accessLinkText}>Manage access</Text>
-                <Icon name="arrow-up-right" size={16} color="#111111" />
+
               </View>
             </Pressable>
-          </HeroTiltView>
+          </View>
         )}
       </TourTarget>
 
@@ -412,10 +403,10 @@ const styles = StyleSheet.create({
     minHeight: 174,
     justifyContent: 'center',
     shadowColor: '#000',
-    shadowOpacity: 0.18,
+    shadowOpacity: 0,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 10 },
-    elevation: 4,
+    elevation: 0,
   },
   orbitPos: {
     position: 'absolute',
@@ -429,7 +420,7 @@ const styles = StyleSheet.create({
     lineHeight: 33,
     letterSpacing: -1.6,
     marginTop: 12,
-    maxWidth: '72%',
+    maxWidth: '88%',
   },
   heroSmall: {
     color: 'rgba(255,255,255,0.68)',

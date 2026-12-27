@@ -15,6 +15,7 @@ const THEME_STORAGE_KEY = 'ct-mobile-v11-theme';
 
 interface ThemeContextValue {
   mode: ThemeMode;
+  preference: ThemeMode | 'system';
   isDark: boolean;
   colors: SemanticColors;
   themeHydrated: boolean;
@@ -25,7 +26,7 @@ interface ThemeContextValue {
   edge: number;
   isCompactWidth: boolean;
   isShortHeight: boolean;
-  setMode: (mode: ThemeMode) => void;
+  setMode: (mode: ThemeMode | 'system') => void;
   toggleTheme: () => void;
 }
 
@@ -127,8 +128,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [activeColors.paper]);
 
-  const setMode = useCallback((next: ThemeMode) => {
-    setOverride(next);
+  const setMode = useCallback((next: ThemeMode | 'system') => {
+    setOverride(next === 'system' ? null : next);
     AsyncStorage.setItem(THEME_STORAGE_KEY, next).catch(() => {});
   }, []);
 
@@ -146,6 +147,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const safeHeight = height || 844;
     return {
       mode,
+      preference: override ?? 'system',
       isDark: mode === 'dark',
       colors: activeColors,
       themeHydrated,
@@ -159,7 +161,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setMode,
       toggleTheme,
     };
-  }, [mode, activeColors, themeHydrated, reduceMotion, appState, width, height, setMode, toggleTheme]);
+  }, [override, mode, activeColors, themeHydrated, reduceMotion, appState, width, height, setMode, toggleTheme]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
@@ -168,7 +170,7 @@ export function useTheme(): ThemeContextValue {
   const ctx = useContext(ThemeContext);
   if (!ctx) {
     return {
-      mode: 'light',
+      mode: 'light', preference: 'system',
       isDark: false,
       colors: semanticColors.light,
       themeHydrated: true,

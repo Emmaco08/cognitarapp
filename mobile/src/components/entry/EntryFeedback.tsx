@@ -15,7 +15,7 @@ export function EntryFeedback({ title, detail, icon = 'alert', testID, onRetry, 
   const { colors } = useTheme();
   return (
     <View testID={testID} style={[styles.card, { backgroundColor: colors.wash }]}>
-      <Icon name={icon} size={19} color={colors.ink} />
+      <View style={{backgroundColor:colors.ink,borderRadius:15,width:30,height:30,alignItems:"center",justifyContent:"center"}}><Icon name={icon} size={16} color={colors.paper} /></View>
       <View style={styles.copy}>
         <View accessibilityRole="alert" accessibilityLiveRegion="polite">
           <Text style={[styles.title, { color: colors.ink }]}>{title}</Text>

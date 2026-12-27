@@ -1,3 +1,4 @@
+import { requireUsername, UsernameStatus } from '../../src/components/system/UsernameStatus';
 import { StaffLoadIssue } from '../../src/components/staff/StaffLoadIssue';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -77,6 +78,7 @@ export default function TeacherAddPersonScreen() {
     }
     setSaving(true);
     try {
+      await requireUsername({username,kind:"student"});
       await registerTeacherStudent({
         full_name: fullName.trim(),
         username: username.trim(),
@@ -118,6 +120,7 @@ export default function TeacherAddPersonScreen() {
         placeholder="e.g. ade.ola"
         autoCapitalize="none"
       />
+      <UsernameStatus {...{username,kind:"student"}} />
       <TextField
         label="Email · Optional"
         value={email}

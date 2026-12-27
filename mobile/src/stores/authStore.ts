@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -33,6 +34,8 @@ const INTRO_SEEN_KEY = 'ct-mobile-v11-intro-seen';
 const USER_CACHE_KEY = 'ct-mobile-v11-user-cache';
 
 interface AuthState {
+  locked: boolean;
+  setLocked: (locked: boolean) => void;
   hydrated: boolean;
   needsSessionCheck: boolean;
   hasSeenIntro: boolean;
@@ -55,6 +58,8 @@ interface AuthState {
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
+  locked:false,
+  setLocked: locked => set({locked}),
   hydrated: false,
   needsSessionCheck: false,
   hasSeenIntro: false,
@@ -68,7 +73,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     setUnauthorizedHandler(() => {
       ++generation;
       clearAccountSessionState();
-      set({ user: null, needsSessionCheck: false, isLoading: false });
+      set({ locked: false, user: null, needsSessionCheck: false, isLoading: false });
       AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
       setStoredToken(null).catch(() => {});
     });
@@ -118,6 +123,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         hasSeenIntro: introFlag === 'yes',
         school,
         user: cachedUser,
+        locked: !!cachedUser && cachedUser.role !== 'student',
         needsSessionCheck: !!cachedUser,
         hydrated: true,
       });
@@ -174,7 +180,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         school_code: school.school_code,
         username,
         password,
-      }, () => session === generation);
+      }, () => session === generation, get().locked ? get().user ?? undefined : undefined);
       assertCurrent();
       if (!res.ok || !res.user) {
         throw new ApiError(res.error || 'Invalid username or password.', { status: 401 });
@@ -200,6 +206,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       assertCurrent();
       set({
         user: res.user,
+        locked: res.user.role !== 'student' && AppState.currentState === 'background',
         needsSessionCheck: false,
         school: nextSchool,
         hasSeenIntro: true,
@@ -245,7 +252,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (err instanceof ApiError && err.isUnauthorized) {
         // /me can report an ended session inside an HTTP 200 response.
         clearAccountSessionState();
-        set({ user: null, needsSessionCheck: false });
+        set({ locked: false, user: null, needsSessionCheck: false });
         await Promise.all([setStoredToken(null), AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {})]);
       } else if (err instanceof ApiError && err.isPaused) {
         set({ accessPausedMessage: err.schoolNotice || err.message });
@@ -295,7 +302,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     ++generation;
     const logout = logoutSession();
     clearAccountSessionState();
-    set({ user: null, needsSessionCheck: false, accessPausedMessage: null, isLoading: false });
+    set({ locked: false, user: null, needsSessionCheck: false, accessPausedMessage: null, isLoading: false });
     await Promise.all([logout, AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {})]);
   },
 }));

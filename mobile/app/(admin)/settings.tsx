@@ -60,10 +60,12 @@ export default function AdminSchoolSettingsScreen() {
 
   const [classes, setClasses] = useState<string[]>(school?.classes ?? []);
   const [newClass, setNewClass] = useState('');
+  const [selected,setSelected]=useState<{id:number,name:string}|null>(null);
+  const [rename,setRename]=useState('');
+  const [destination,setDestination]=useState('');
+  const [review,setReview]=useState<'remove'|'merge'|null>(null);
   const [newSubject, setNewSubject] = useState('');
   const [gradingPreset, setGradingPreset] = useState('waec');
-  const [aiProvider, setAiProvider] = useState('gemini');
-  const [aiApiKey, setAiApiKey] = useState('');
   const [confirmBulkRelease, setConfirmBulkRelease] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -81,7 +83,6 @@ export default function AdminSchoolSettingsScreen() {
     if (s.allow_student_review !== undefined) setAllowStudentReview(Boolean(s.allow_student_review));
     if (Array.isArray(s.classes_json)) setClasses(s.classes_json.map(String));
     else if (Array.isArray(s.classes)) setClasses(s.classes.map(String));
-    if (s.ai_provider) setAiProvider(String(s.ai_provider));
   }, [settingsQ.data]);
 
   const handlePickCrest = async () => {
@@ -206,9 +207,9 @@ export default function AdminSchoolSettingsScreen() {
   const handleSeedSubjects = async () => {
     setSaving(true);
     try {
-      await mutateSubject('POST', { action: 'seed_defaults' });
+      await mutateSubject('POST', { action: 'seed_standard' });
       subjectsQ.refetch();
-      showToast('Default subjects seeded');
+      showToast('Subject catalogue updated');
     } catch (err: any) {
       showToast(err?.message || 'Could not seed subjects.');
     } finally {
@@ -216,36 +217,22 @@ export default function AdminSchoolSettingsScreen() {
     }
   };
 
-  const handleSaveAi = async () => {
-    setSaving(true);
-    try {
-      await updateSchoolSettings({
-        action: 'update_ai',
-        ai_provider: aiProvider,
-        ...(aiApiKey.trim() ? { ai_api_key: aiApiKey.trim() } : {}),
-      });
-      setAiApiKey('');
-      showToast('AI settings saved');
-    } catch (err: any) {
-      showToast(err?.message || 'Unable to save AI settings.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleTestAi = async () => {
-    setSaving(true);
-    try {
-      const res = await updateSchoolSettings({ action: 'test_ai' });
-      showToast(res?.message || 'AI connection verified');
-    } catch (err: any) {
-      showToast(err?.message || 'AI test failed.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const subjects = subjectsQ.data?.subjects ?? [];
+  const alternatives=subjects.filter(sub=>sub.id!==selected?.id);
+  const mergeInto=alternatives.find(sub=>sub.name===destination);
+  async function changeSubject(){
+    if(!selected || saving || (review==='merge'&&!mergeInto))return;
+    setSaving(true);
+    try {
+      if(review==='remove') await mutateSubject('DELETE',{id:selected.id});
+      else if(review==='merge')await mutateSubject('POST',{action:'merge',source_id:selected.id,target_id:mergeInto!.id});
+      else await mutateSubject('PATCH',{id:selected.id,name:rename.trim()});
+      setSelected(null);
+      showToast(review==='remove'?'Subject removed':review==='merge'?'Subjects merged':'Subject updated');
+      await subjectsQ.refetch();
+    }catch(e:any){showToast(e?.message||'Could not update this subject.');}
+    finally{setSaving(false)}
+  }
 
   return (
     <ScreenFrame
@@ -268,7 +255,7 @@ export default function AdminSchoolSettingsScreen() {
       keyboardAware
     >
       <SegmentedTabs
-        options={['Identity', 'Classes', 'Policies', 'AI']}
+        options={['Identity', 'Classes', 'Policies']}
         selectedIndex={tab}
         onChange={setTab}
       />
@@ -381,7 +368,7 @@ export default function AdminSchoolSettingsScreen() {
 
           <Subtitle
             title={`Subjects (${subjects.length})`}
-            actionLabel="Seed defaults"
+            actionLabel="Add standard subjects"
             onAction={handleSeedSubjects}
           />
           <TextField
@@ -398,7 +385,7 @@ export default function AdminSchoolSettingsScreen() {
           ) : subjectsQ.isError || subjectsQ.isPaused ? (
             <AdminRetry title="Subjects unavailable" retry={subjectsQ.refetch} busy={subjectsQ.isFetching} />
           ) : subjects.length === 0 ? (
-            <Note text="Seed or add subjects for your school curriculum." />
+            <Note text="Add a subject or use the standard list." />
           ) : (
             <Deck>
               {subjects.map((sub, idx) => (
@@ -407,27 +394,15 @@ export default function AdminSchoolSettingsScreen() {
                   icon="book"
                   title={sub.name}
                   borderTop={idx > 0}
-                  right={
-                    <CircleButton
-                      icon="trash"
-                      size={32}
-                      iconSize={15}
-                      transparent
-                      accessibilityLabel={`Delete ${sub.name}`}
-                      onPress={async () => {
-                        await mutateSubject('DELETE', { id: sub.id }).catch(() => {});
-                        subjectsQ.refetch();
-                        showToast('Subject removed');
-                      }}
-                    />
-                  }
+                  subtitle={sub.code}
+                  onPress={()=>{setSelected(sub);setRename(sub.name);setReview(null);setDestination('')}}
                 />
               ))}
             </Deck>
           )}
           <Gap size={20} />
         </>
-      ) : tab === 2 ? (
+      ) : (
         <>
           <Subtitle title="Registration & exam rules" />
           <StaggerItem family="admin" index={0}>
@@ -484,37 +459,27 @@ export default function AdminSchoolSettingsScreen() {
             onPress={() => setConfirmBulkRelease(true)}
           />
         </>
-      ) : (
-        <>
-          <TitleBlock
-            title="AI & Copilot provider"
-            subtitle="Configure optional school BYOK API keys or verify CogniTara Cloud AI."
-          />
-          <SelectField
-            label="Provider"
-            value={aiProvider}
-            options={['gemini', 'openai', 'openrouter', 'groq', 'cognitara_cloud']}
-            onChange={setAiProvider}
-          />
-          <TextField
-            label="API key (optional override)"
-            isPassword
-            value={aiApiKey}
-            onChangeText={setAiApiKey}
-            placeholder="Leave blank to use managed Cloud AI"
-            autoCapitalize="none"
-          />
-          <Gap size={12} />
-          <PrimaryButton
-            title={saving ? 'Saving...' : 'Save AI settings'}
-            icon="check"
-            loading={saving}
-            onPress={handleSaveAi}
-          />
-          <Gap size={10} />
-          <SecondaryButton title="Test AI connection" icon="wifi" onPress={handleTestAi} />
-        </>
       )}
+
+      <BottomSheet visible={!!selected} title={selected?.name || 'Subject'} onClose={()=>{if(!saving)setSelected(null)}}>
+        {review ? <>
+          <Note plain text={review==='merge'?`Merge “${selected?.name}” into “${destination}”? The original subject will no longer appear separately.`:`Remove “${selected?.name}” from the school catalogue?`}/>
+          <PrimaryButton title={review==='merge'?'Confirm merge':'Confirm removal'} loading={saving} onPress={changeSubject}/>
+          <SecondaryButton title="Back" disabled={saving} onPress={()=>setReview(null)}/>
+        </> : <>
+          <TextField label="Subject name" value={rename} onChangeText={setRename} maxLength={80}/>
+          <PrimaryButton title="Save name" disabled={!rename.trim() || rename.trim()===selected?.name} loading={saving} onPress={changeSubject}/>
+          {selected?.name.toLowerCase()!=='general' && <>
+            <Gap size={18}/>
+            {alternatives.length>0 && <>
+              <SelectField label="Combine with another subject" value={destination} options={alternatives.map(s=>s.name)} onChange={setDestination}/>
+              <SecondaryButton title="Review merge" disabled={saving||!mergeInto} onPress={()=>setReview('merge')}/>
+            </>}
+            <Gap size={12}/>
+            <SecondaryButton icon="trash" title="Remove subject" disabled={saving} onPress={()=>setReview('remove')}/>
+          </>}
+        </>}
+      </BottomSheet>
 
       <BottomSheet
         visible={confirmBulkRelease}

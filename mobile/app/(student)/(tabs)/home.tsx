@@ -38,10 +38,8 @@ import {
 } from '../../../src/components/ui';
 import { SignatureWeave } from '../../../src/components/art/SignatureWeave';
 import { ClearSkyCard } from '../../../src/components/exam/ClearSkyCard';
-import { TourInviteCard } from '../../../src/components/tour/AppTourOverlay';
 import {
   EASE_JS,
-  HeroTiltView,
   RiseView,
   StaggerItem,
 } from '../../../src/motion/v11Motion';
@@ -231,7 +229,7 @@ export default function StudentHomeScreen() {
         </View>
       ) : data ? (
         <>
-          <HeroTiltView style={styles.heroWrap}>
+          <View style={styles.heroWrap}>
             <TourTarget id="student.home.hero">
               {featured ? (
                 <View
@@ -318,7 +316,7 @@ export default function StudentHomeScreen() {
                         testID="next-paper"
                       >
                         <Animated.View style={motifAnimStyle}>
-                          <SignatureWeave seedKey={featured.title} size={motifSize} paused={!isFocused || chooserOpen} />
+                          <SignatureWeave seedKey={featured.title} size={motifSize} paused />
                         </Animated.View>
                       </Pressable>
                       {countPapers > 1 ? (
@@ -357,7 +355,7 @@ export default function StudentHomeScreen() {
                 />
               )}
             </TourTarget>
-          </HeroTiltView>
+          </View>
 
           <StatRow
             items={[
@@ -388,7 +386,6 @@ export default function StudentHomeScreen() {
             ]}
           />
 
-          <TourInviteCard role="student" originRoute="/(student)/(tabs)/home" />
 
           {openPapers.length > 1 ? (
             <>
