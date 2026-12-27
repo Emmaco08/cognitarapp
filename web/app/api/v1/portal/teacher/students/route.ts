@@ -1,3 +1,4 @@
+import { ensureUsernameGuard, isUsernameConflict, takenUsername, usernameInUse } from "@/lib/portal-username";
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
@@ -179,18 +180,10 @@ export async function POST(req: NextRequest) {
     }
     const canonicalClass = allowedMap.get(studentClass.toLowerCase()) || studentClass;
 
-    // Case-insensitive duplicate check across ALL portal_students rows (pending + approved)
-    const dup = await sql`
-      SELECT 1 FROM portal_students
-      WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${username})
-      LIMIT 1
-    `;
-    if (dup.length) {
-      return NextResponse.json(
-        { ok: false, message: `Username '${username}' is already taken.` },
-        { status: 400 }
-      );
-    }
+    // Includes students awaiting approval and staff sign-ins.
+    await ensureUsernameGuard();
+    if(await usernameInUse(session.schoolId,username))return takenUsername();
+
 
     const maxRows = await sql`
       SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
@@ -242,6 +235,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
+    if(isUsernameConflict(err))return takenUsername();
     console.error("Portal teacher students POST error:", err);
     return NextResponse.json({ ok: false, message: "Could not register student." }, { status: 500 });
   }

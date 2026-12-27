@@ -1,3 +1,4 @@
+import { ensureUsernameGuard, isUsernameConflict, takenUsername, usernameInUse } from "@/lib/portal-username";
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
@@ -28,24 +29,8 @@ export async function GET(req: NextRequest) {
   const checkKind = String(req.nextUrl.searchParams.get("kind") || "student").trim().toLowerCase();
   const excludeLocalId = Number(req.nextUrl.searchParams.get("exclude_local_id") || 0);
   if (checkUsername) {
-    let rows: any[] = [];
-    if (checkKind === "teacher") {
-      rows =
-        excludeLocalId > 0
-          ? await sql`SELECT 1 FROM portal_teachers WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) AND local_id <> ${excludeLocalId} LIMIT 1`
-          : await sql`SELECT 1 FROM portal_teachers WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) LIMIT 1`;
-    } else if (checkKind === "admin") {
-      rows =
-        excludeLocalId > 0
-          ? await sql`SELECT 1 FROM portal_admins WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) AND local_id <> ${excludeLocalId} LIMIT 1`
-          : await sql`SELECT 1 FROM portal_admins WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) LIMIT 1`;
-    } else {
-      rows =
-        excludeLocalId > 0
-          ? await sql`SELECT 1 FROM portal_students WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) AND local_id <> ${excludeLocalId} LIMIT 1`
-          : await sql`SELECT 1 FROM portal_students WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) LIMIT 1`;
-    }
-    return NextResponse.json({ ok: true, available: rows.length === 0 });
+    const available = !await usernameInUse(session.schoolId, checkUsername, checkKind, excludeLocalId);
+    return NextResponse.json({ ok:true, available, scope:"school" });
   }
 
   const singleKind = String(req.nextUrl.searchParams.get("single") || "");
@@ -362,6 +347,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, message: "Username (3+ chars) and password (4+ chars) are required." }, { status: 400 });
     }
 
+    await ensureUsernameGuard();
+    if(await usernameInUse(session.schoolId, username)) return takenUsername();
     const pwdHash = hashWerkzeugPassword(password);
 
     if (kind === "admin") {
@@ -474,6 +461,7 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ ok: true, local_id: nextId, message: `Student "${fullName}" registered.` }, { status: 201 });
   } catch (err: any) {
+    if(isUsernameConflict(err))return takenUsername();
     const msg = String(err?.message || "");
     if (msg.toLowerCase().includes("unique")) {
       return NextResponse.json({ ok: false, message: "That username already exists in this school." }, { status: 409 });
@@ -499,6 +487,13 @@ export async function PATCH(req: NextRequest) {
     await ensurePortalAuthoringSchema();
     const sql = getSql();
 
+    if (!["student","teacher","admin"].includes(kind)) return NextResponse.json({ok:false,message:"Unknown role."},{status:400});
+    const editedUsername=body.username === undefined ? null : String(body.username || "").trim().slice(0,80);
+    if(editedUsername!==null){
+      if(editedUsername.length<3) return NextResponse.json({ok:false,message:"Choose a username with at least 3 characters."},{status:400});
+      await ensureUsernameGuard();
+      if(await usernameInUse(session.schoolId, editedUsername, kind, localId))return takenUsername();
+    }
     if (kind === "admin") {
       const [targetRows, schoolRows, actorRows] = await Promise.all([
         sql`
@@ -666,7 +661,7 @@ export async function PATCH(req: NextRequest) {
 
       await sql`
         UPDATE portal_teachers
-        SET full_name = COALESCE(NULLIF(${fullName}, ''), full_name),
+        SET username=coalesce(${editedUsername}::text,username), full_name = COALESCE(NULLIF(${fullName}, ''), full_name),
             primary_class = CASE WHEN ${classes !== null} THEN ${classes?.[0] || ""} ELSE primary_class END,
             classes_json = CASE WHEN ${classes !== null} THEN ${JSON.stringify(classes || [])}::jsonb ELSE classes_json END,
             specialisations_json = CASE WHEN ${specs !== null} THEN ${JSON.stringify(specs || ["General"])}::jsonb ELSE specialisations_json END,
@@ -698,7 +693,7 @@ export async function PATCH(req: NextRequest) {
 
     await sql`
       UPDATE portal_students
-      SET full_name = CASE WHEN ${fullName !== null && fullName !== ""} THEN ${fullName || ""} ELSE full_name END,
+      SET username=coalesce(${editedUsername}::text,username), full_name = CASE WHEN ${fullName !== null && fullName !== ""} THEN ${fullName || ""} ELSE full_name END,
           student_class = CASE WHEN ${studentClass !== null} THEN ${studentClass || ""} ELSE student_class END,
           specialisation = CASE WHEN ${specialisation !== null} THEN ${specialisation || ""} ELSE specialisation END,
           email = CASE WHEN ${email !== null} THEN ${email || ""} ELSE email END,
@@ -716,6 +711,7 @@ export async function PATCH(req: NextRequest) {
     });
     return NextResponse.json({ ok: true, message: status ? `Student status updated to ${status}.` : "Student profile updated." });
   } catch (err) {
+    if(isUsernameConflict(err))return takenUsername();
     console.error("Portal roster PATCH error:", err);
     return NextResponse.json({ ok: false, message: "Could not update account." }, { status: 500 });
   }

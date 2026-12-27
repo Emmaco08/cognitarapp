@@ -1,3 +1,4 @@
+import { ensureUsernameGuard, isUsernameConflict, takenUsername, usernameInUse } from "@/lib/portal-username";
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { normalizeSchoolCode } from "@/lib/portal-auth";
@@ -29,12 +30,7 @@ export async function GET(req: NextRequest) {
   const sc = schools[0] as Record<string, any>;
 
   if (username) {
-    const existing = await sql`
-      SELECT 1 FROM portal_students
-      WHERE school_id = ${sc.id}::uuid AND LOWER(username) = LOWER(${username})
-      LIMIT 1
-    `;
-    return NextResponse.json({ ok: true, available: existing.length === 0 });
+    return NextResponse.json({ ok:true, available:!await usernameInUse(sc.id,username) });
   }
 
   const classes =
@@ -114,17 +110,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const dup = await sql`
-      SELECT 1 FROM portal_students
-      WHERE school_id = ${sc.id}::uuid AND LOWER(username) = LOWER(${username})
-      LIMIT 1
-    `;
-    if (dup.length) {
-      return NextResponse.json(
-        { ok: false, message: "That username or admission number is already registered." },
-        { status: 409 }
-      );
-    }
+    await ensureUsernameGuard();
+    if(await usernameInUse(sc.id,username))return takenUsername();
+
 
     const maxRows = await sql`
       SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
@@ -161,6 +149,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
+    if(isUsernameConflict(err))return takenUsername();
     console.error("Portal student register error:", err);
     return NextResponse.json({ ok: false, message: "Could not complete registration right now." }, { status: 500 });
   }

@@ -1,3 +1,4 @@
+import { ensureUsernameGuard, isUsernameConflict, takenUsername, usernameInUse } from "@/lib/portal-username";
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/auth";
@@ -433,6 +434,8 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ ok: false, message: "Username must be at least 3 characters." }, { status: 400 });
       }
       if (nextUsername.toLowerCase() !== currentUsername.toLowerCase()) {
+        await ensureUsernameGuard();
+        if(await usernameInUse(session.schoolId,nextUsername,session.role,session.localId))return takenUsername();
         if (session.role === "student") {
           const dup = await sql`
             SELECT 1 FROM portal_students
@@ -619,6 +622,7 @@ export async function PATCH(req: NextRequest) {
     attachPortalCookie(res, token, req);
     return res;
   } catch (err) {
+    if(isUsernameConflict(err))return takenUsername();
     console.error("Portal auth/me PATCH error:", err);
     return NextResponse.json({ ok: false, message: "Could not update account right now." }, { status: 500 });
   }
