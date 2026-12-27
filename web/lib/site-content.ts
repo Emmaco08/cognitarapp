@@ -15,6 +15,18 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.27.0",
+    date: "December 27, 2026",
+    title: "Backups and exam results",
+    summary: "Follow a backup from this PC to the cloud and check the verified copy.",
+    newItems: ["Open a separate results page after submitting an exam."],
+    improvedItems: [
+      "Find Studio tools in the sidebar and search from the top bar.",
+      "Retry interrupted parts of large cloud uploads.",
+      "Jump to unanswered questions in a compact question map.",
+    ],
+  },
+  {
     version: "v2.26.0",
     date: "December 26, 2026",
     title: "A clearer exam experience",
