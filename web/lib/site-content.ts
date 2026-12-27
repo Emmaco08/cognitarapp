@@ -15,6 +15,18 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.26.0",
+    date: "December 26, 2026",
+    title: "A clearer exam experience",
+    summary: "Students can focus on one question and open the question map to check their work.",
+    newItems: ["Use the same bottom controls in standard, Common Entrance and JAMB exams."],
+    improvedItems: [
+      "See setup progress and switch between tools from the new Studio navigation bar.",
+      "Review exam details, confirm submission and check scores on smaller screens.",
+      "Receive Cloud and backup notifications without shifting the page.",
+    ],
+  },
+  {
     version: "v2.25.0",
     date: "December 26, 2026",
     title: "A simpler school workspace",
