@@ -170,3 +170,15 @@ export function visibleBox(target: Rect, bounds: Rect, host: Rect) {
     return null;
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
+
+// Android's native animation driver reads both endpoints, even on the
+// first frame. Keep the ranges paired and settle at the measured position.
+export function tourOffset(below: boolean): {
+  inputRange: [0, 1];
+  outputRange: [number, 0];
+} {
+  return {
+    inputRange: [0, 1],
+    outputRange: [below ? 4 : -4, 0],
+  };
+}

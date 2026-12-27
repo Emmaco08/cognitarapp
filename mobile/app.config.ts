@@ -20,7 +20,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: appName,
   slug: "cognitara-mobile",
-  version: "1.8.1",
+  version: "1.8.2",
   orientation: "portrait",
   scheme: "cognitara",
   userInterfaceStyle: "automatic",
@@ -46,7 +46,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: isDev || isPreview ? bundleId : "net.cognitara.app",
     allowBackup: false,
-    versionCode: 9,
+    versionCode: 10,
     backgroundColor: "#121212",
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",

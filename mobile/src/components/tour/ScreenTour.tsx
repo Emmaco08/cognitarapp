@@ -25,7 +25,7 @@ import {
   guideEvents,
   viewport,
 } from './GuideTargets';
-import { guideFor, GuideStep, Rect, visibleBox } from './guides';
+import { guideFor, GuideStep, Rect, tourOffset, visibleBox } from './guides';
 
 const seen = new Set<string>();
 function readRect(view: View | null | undefined): Promise<Rect | null> {
@@ -302,10 +302,7 @@ function Guide({ token, steps }: { token: string; steps: GuideStep[] }) {
                   backgroundColor: c.paper,
                   transform: [
                     {
-                      translateY: fade.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [below ? 4 : -4],
-                      }),
+                      translateY: fade.interpolate(tourOffset(below)),
                     },
                   ],
                 }}

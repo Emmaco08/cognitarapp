@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { guideFor, visibleBox } from '../src/components/tour/guides';
+import { guideFor, tourOffset, visibleBox } from '../src/components/tour/guides';
 
 const allowed: Record<string, string[]> = {
   admin: ['home', 'papers', 'people', 'cloud', 'live'],
@@ -47,4 +47,12 @@ it.each([
   { x: -20 },
 ])('never guesses a spotlight for a hidden or clipped target %o', (patch) => {
   expect(visibleBox({ ...button, ...patch }, viewport, host)).toBeNull();
+});
+
+it.each([true, false])('pairs native tour animation endpoints (below=%s)', (below) => {
+  const { inputRange, outputRange } = tourOffset(below);
+  expect(inputRange).toEqual([0, 1]);
+  expect(outputRange).toHaveLength(inputRange.length);
+  expect(outputRange[0]).toBe(below ? 4 : -4);
+  expect(outputRange[1]).toBe(0);
 });
