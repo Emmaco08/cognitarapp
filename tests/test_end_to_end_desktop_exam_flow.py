@@ -320,3 +320,70 @@ def test_fresh_install_onboarding_admin_and_full_live_exam(tmp_path, monkeypatch
     with client.session_transaction() as auth:
         auth["student_id"] += 1
     assert client.get(receipt).status_code == 404
+
+
+def test_receipt_access_and_review_policy(tmp_path, monkeypatch):
+    """Read a real receipt through Flask, including the separate CE login."""
+    import json
+    from pathlib import Path
+    import sqlite3
+    from flask import Flask
+    from cognitara.routes import standardized, student
+    from cognitara.routes.examinations import regular
+
+    app = Flask(__name__, template_folder=str(Path(__file__).resolve().parents[1] / "templates"))
+    app.config.update(SECRET_KEY="test-only", TESTING=True)
+    app.add_url_rule("/dashboard", "dashboard", lambda: "")
+    app.add_url_rule("/result/<int:exam_id>", view_func=regular.result)
+    app.add_url_rule("/ce_submitted", view_func=student.ce_submitted)
+    app.add_url_rule("/api/std-exam/result/<int:attempt_id>", view_func=standardized.api_std_exam_result)
+    app.jinja_env.globals.update(csrf_token=lambda: "fixture")
+
+    def connect():
+        db = sqlite3.connect(tmp_path / "receipts.db")
+        db.row_factory = sqlite3.Row
+        return db
+
+    for module in (standardized, student, regular):
+        monkeypatch.setattr(module, "get_db_connection", connect)
+    with connect() as db:
+        db.executescript("""
+            CREATE TABLE exams(id, name, result_release_policy, results_released, std_config_json);
+            INSERT INTO exams VALUES(8,'UTME','immediate',1,'{"show_explanations":false}');
+            CREATE TABLE scores(id, exam_id, student_id, status, score, total, percentage, grade_label, results_released, std_result_json);
+            CREATE TABLE ce_settings(id, result_visibility);
+            INSERT INTO ce_settings VALUES(1,'decision_only');
+            CREATE TABLE ce_attempts(id, student_id, exam_id, status, score, total, percentage, grade_label);
+            INSERT INTO ce_attempts VALUES(7,1,8,'approved',17,20,85,'A1'), (9,2,8,'approved',19,20,95,'A1');
+            CREATE TABLE ce_students(id, full_name);
+            INSERT INTO ce_students VALUES(1,'Test candidate');
+            CREATE TABLE ce_exams(id, name);
+            INSERT INTO ce_exams VALUES(8,'Common Entrance');
+        """)
+        data = dict(subjects=[dict(name="Biology", jamb_score=80)], review=[dict(body="Private solution")])
+        db.execute("INSERT INTO scores VALUES(5,8,1,'completed',320,400,80,'A',1,?)", (json.dumps(data),))
+    client = app.test_client()
+    with client.session_transaction() as auth:
+        auth["student_id"] = 1
+    receipt = "/result/8?attempt_id=5"
+    api = "/api/std-exam/result/5"
+    page = client.get(receipt)
+    assert b"Biology" in page.data and b"Private solution" not in page.data
+    assert "review" not in client.get(api).get_json()["jamb_result"]
+    with connect() as db:
+        db.execute("UPDATE exams SET std_config_json='{}'")
+    assert b"Private solution" in client.get(receipt).data
+    with connect() as db:
+        db.execute("UPDATE exams SET result_release_policy='withheld',results_released=0")
+    assert b"Biology" not in client.get(receipt).data
+    assert "jamb_result" not in client.get(api).get_json()
+    assert client.get("/ce_submitted?attempt_id=7").status_code == 302
+    with client.session_transaction() as auth:
+        auth.clear()
+        auth["ce_student_id"] = 1
+    assert client.get("/ce_submitted?attempt_id=9").status_code == 404
+    page = client.get("/ce_submitted?attempt_id=7")
+    assert b"Admission approved" in page.data and b"17 / 20" not in page.data
+    with connect() as db:
+        db.execute("UPDATE ce_settings SET result_visibility='immediate'")
+    assert b"17 / 20" in client.get("/ce_submitted?attempt_id=7").data

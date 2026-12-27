@@ -267,7 +267,8 @@ def test_browser_phase4_3():
 
         # Trigger authoritative disconnect detection sweep (simulating proctor or monitoring query)
         from cognitara.services.session_service import sweep_disconnected_attempts
-        sweep_disconnected_attempts(conn)
+        # The preceding dashboard request may have just started the process-wide cooldown.
+        sweep_disconnected_attempts(conn, force=True)
 
         row = conn.execute("SELECT is_paused, paused_by, pause_reason FROM scores WHERE id=?", (attempt_id,)).fetchone()
         conn.close()
