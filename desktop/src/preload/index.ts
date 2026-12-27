@@ -127,6 +127,7 @@ export interface CogniTaraDesktopBridge {
   onServerStateChanged: (cb: (state: string) => void) => () => void;
   onLicenseLockTriggered: (cb: (license: any) => void) => () => void;
   onUpdateStatusChanged: (cb: (status: any) => void) => () => void;
+  onBackupStage: (cb: (stage:string) => void) => () => void;
   onCloudSessionChanged: (cb: (session: any) => void) => () => void;
   onWindowMaximizedChanged: (cb: (maximized: boolean) => void) => () => void;
 }
@@ -216,6 +217,11 @@ const api: CogniTaraDesktopBridge = {
     const listener = (_evt: Electron.IpcRendererEvent, status: any) => cb(status);
     ipcRenderer.on("updater:statusChanged", listener);
     return () => ipcRenderer.removeListener("updater:statusChanged", listener);
+  },
+  onBackupStage: (cb) => {
+    const listener = (_evt: Electron.IpcRendererEvent, stage:string) => cb(stage);
+    ipcRenderer.on("cloudBackups:stage",listener);
+    return () => ipcRenderer.removeListener("cloudBackups:stage",listener);
   },
   onCloudSessionChanged: (cb) => {
     const listener = (_evt: Electron.IpcRendererEvent, session: any) => cb(session);

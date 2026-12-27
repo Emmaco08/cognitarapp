@@ -901,46 +901,6 @@
         </div>
     <p class="map-help">A–D to answer · P or N to navigate · R to flag</p>
   </aside>
-  <!-- OFFICIAL JAMB UTME RESULT SLIP (POST-SUBMIT) -->
-  <section class="jb-result-screen" id="jbResultScreen" aria-label="JAMB UTME Result Slip">
-    <div class="jb-slip">
-      <div class="jb-slip__head">
-        <div class="jb-brand">
-          <img class="jb-brand__logo" src="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}" alt="JAMB Crest">
-          <div>
-            <div class="jb-brand__org">JAMB UTME CBT Result Notification Slip</div>
-            <div class="jb-brand__sub">{{ exam.name }} · {{ student.full_name or student.username }} ({{ student.username }})</div>
-          </div>
-        </div>
-        <div class="jb-no-print" style="display:flex;gap:8px;">
-          <button type="button" class="jb-hdr-btn" onclick="window.print()">Print Slip</button>
-          <a href="/dashboard" class="jb-hdr-btn" style="text-decoration:none;">Back to Dashboard</a>
-        </div>
-      </div>
-      <div class="jb-slip__score-hero" id="jbResultHero"></div>
-      <div class="jb-slip__body">
-        <table class="jb-sum-table" id="jbResultTable">
-          <thead>
-            <tr>
-              <th>Subject</th>
-              <th>Answered</th>
-              <th>Correct</th>
-              <th>UTME Score (/100)</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-        <div id="jbReviewWrap" style="margin-top:20px;display:none;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-            <h3 style="margin:0;font-size:15px;color:#074f2a;">Question Review &amp; Worked Explanations</h3>
-            <button type="button" class="jb-btn" id="jbToggleReviewBtn">Show Explanations</button>
-          </div>
-          <div id="jbReviewList" style="display:none;"></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <!-- AUTHENTIC JAMB BASIC 4-FUNCTION CALCULATOR -->
   <div class="jb-calc" id="jbCalc" role="dialog" aria-label="JAMB Basic Calculator">
     <div class="jb-calc__head" id="jbCalcDrag">
@@ -1383,101 +1343,11 @@
         }
         submitted = true;
         try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
-        renderResultSlip(data);
+        window.finishPaper(`/result/${EXAM_ID}?attempt_id=${ATTEMPT_ID}`);
       } catch (_) {
         submitting = false;
         showToast("Network interruption. Please click Submit again.");
       }
-    }
-
-    function renderResultSlip(data) {
-      elToast.classList.remove("is-show");
-      document.getElementById("jbHeader").style.display = "none";
-      document.getElementById("jbWorkspace").style.display = "none";
-      document.getElementById("jbCalc").classList.remove("is-open");
-      const screen = document.getElementById("jbResultScreen");
-      const hero = document.getElementById("jbResultHero");
-      const tbody = document.querySelector("#jbResultTable tbody");
-      screen.classList.add("is-open");
-
-      if (data.results_withheld) {
-        hero.innerHTML = '<div><h2 style="margin:0 0 6px;color:#074f2a;">Examination Submitted Successfully</h2><p style="margin:0;color:#374151;">' + (data.message || "Your JAMB CBT answers have been recorded.") + '</p></div>';
-        document.getElementById("jbResultTable").style.display = "none";
-        return;
-      }
-
-      const jr = data.jamb_result || {};
-      const agg = jr.jamb_aggregate != null ? jr.jamb_aggregate : data.score;
-      const maxS = jr.jamb_max_score != null ? jr.jamb_max_score : data.total;
-      const pct = jr.percentage != null ? jr.percentage : data.percentage;
-      const remark = jr.remark || "Completed";
-
-      hero.innerHTML =
-        '<div>' +
-          '<div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:#0b6b3a;">Official Aggregate Score</div>' +
-          '<div class="jb-slip__big">' + agg + ' <span class="jb-slip__max">/ ' + maxS + '</span></div>' +
-          '<div style="margin-top:6px;font-size:14px;font-weight:700;color:#1f2937;">' + remark + ' (' + pct + '%)</div>' +
-        '</div>' +
-        '<div style="text-align:right;font-size:13px;color:#374151;">' +
-          '<div>Questions Answered: <strong>' + (jr.raw_answered || 0) + ' / ' + (jr.raw_total || QUESTIONS.length) + '</strong></div>' +
-          '<div>Total Correct: <strong>' + (jr.raw_correct || 0) + ' / ' + (jr.raw_total || QUESTIONS.length) + '</strong></div>' +
-        '</div>';
-
-      tbody.innerHTML = "";
-      (jr.subjects || []).forEach((s) => {
-        const tr = document.createElement("tr");
-        const values = [s.name, s.answered_count + ' / ' + s.total_questions,
-                        s.correct_count + ' / ' + s.total_questions, s.jamb_score + ' / 100'];
-        values.forEach((value, i) => {
-          const cell = tr.insertCell();
-          cell.dataset.label = ['Subject', 'Answered', 'Correct', 'UTME score'][i];
-          const target = (i === 0 || i === 3) ? cell.appendChild(document.createElement('strong')) : cell;
-          target.textContent = value;
-        });
-        tbody.appendChild(tr);
-      });
-
-      if (Array.isArray(jr.review) && jr.review.length > 0) {
-        const revWrap = document.getElementById("jbReviewWrap");
-        const revList = document.getElementById("jbReviewList");
-        const toggleBtn = document.getElementById("jbToggleReviewBtn");
-        revWrap.style.display = "block";
-        let built = false;
-        toggleBtn.addEventListener("click", () => {
-          const open = revList.style.display === "block";
-          revList.style.display = open ? "none" : "block";
-          toggleBtn.textContent = open ? "Show Explanations" : "Hide Explanations";
-          if (!built && !open) {
-            built = true;
-            jr.review.forEach((item) => {
-              const card = document.createElement("div");
-              card.className = "jb-review-card " + (item.is_correct ? "is-ok" : "is-bad");
-              const optMap = {};
-              (item.options || []).forEach((o) => { optMap[o.key] = o.text; });
-              const userTxt = item.user_answer ? (item.user_answer + ". " + (optMap[item.user_answer] || "")) : "Not answered";
-              const corrTxt = item.correct_answer + ". " + (optMap[item.correct_answer] || "");
-              card.innerHTML =
-                '<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;color:#4b5563;margin-bottom:6px;">' +
-                  '<span>' + item.subject_name + ' · Q' + item.subject_number + '</span>' +
-                  '<span style="color:' + (item.is_correct ? '#15803d' : '#b91c1c') + ';">' + (item.is_correct ? 'Correct' : 'Incorrect') + '</span>' +
-                '</div>' +
-                '<div style="font-size:14.5px;margin-bottom:8px;white-space:pre-wrap;">' + escapeHtml(item.body) + '</div>' +
-                '<div style="font-size:13px;">Your Answer: <strong>' + escapeHtml(userTxt) + '</strong> &nbsp;|&nbsp; Correct Answer: <strong style="color:#15803d;">' + escapeHtml(corrTxt) + '</strong></div>' +
-                (item.explanation ? '<div class="jb-expl"><strong>Explanation:</strong> ' + escapeHtml(item.explanation) + '</div>' : '');
-              revList.appendChild(card);
-            });
-            renderMathIn(revList);
-          }
-        });
-      }
-    }
-
-    function escapeHtml(str) {
-      return String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
     }
 
     // Passage collapse toggle

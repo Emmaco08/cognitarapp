@@ -1074,57 +1074,6 @@
         </div>
     </div>
 
-<!-- Minimalist Monochrome Student Score Modal (#resultModal) -->
-<div id="resultModal" class="modal-overlay">
-    <div class="modal-container sc-modal-card" id="resultCard" data-grade="A">
-        <h2 class="paper-complete">Exam submitted</h2>
-        <p class="sc-min-exam" id="resultExamSubtitle">{{ exam.name }}</p>
-
-        <div class="sc-min-hero">
-            <div id="resultPercentageDisplay">0%</div>
-            <div class="sc-scale__track" aria-hidden="true">
-                <div class="sc-scale__fill" id="resultScaleFill"></div>
-            </div>
-        </div>
-
-        <div class="sc-min-pair">
-            <div class="sc-min-cell">
-                <span>Score</span>
-                <strong><span id="resultScoreDisplay">0</span> / <span id="resultTotalDisplay">0</span></strong>
-            </div>
-            <div class="sc-min-cell">
-                <span>Grade</span>
-                <strong id="resultGradeLetter">-</strong>
-            </div>
-        </div>
-
-        <div class="sc-min-withheld">
-            <div class="ex-emblem-core" aria-hidden="true">
-                <svg viewBox="0 0 24 24">
-                    <rect x="5" y="11" width="14" height="9" rx="2.5"/>
-                    <path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>
-                </svg>
-            </div>
-            <h2 id="resultTitle">Your score is awaiting release</h2>
-        </div>
-
-        <div class="ex-result-foot">
-            <a href="/dashboard" class="ex-result-cta">
-                <span>Back to Dashboard</span>
-                <i class="fas fa-arrow-right"></i>
-            </a>
-            <div class="ex-result-countdown">
-                <span id="resultCountdownLabel">Returning in <strong id="countdownTimer">12</strong>s</span>
-                <button type="button" id="resultStayBtn" class="ex-stay-btn">Stay</button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Confetti Canvas (kept hidden for backwards DOM compatibility) -->
-<canvas id="confettiCanvas" style="display: none;"></canvas>
-
-
     <!-- Exam Locked Modal (fallback) -->
     <div id="examLockedOverlay" class="modal-overlay">
         <div class="modal-container ex-scene-card">
@@ -2398,6 +2347,7 @@ document.addEventListener('keydown', function(event) {
     // Collect form data and submit via AJAX for instant results
     const formData = new FormData(document.getElementById("examForm"));
     formData.append('warning_count', warnings);
+    formData.set('receipt_attempt_id', ATTEMPT_ID);
     
     fetch(window.location.href, {
         method: 'POST',
@@ -2406,26 +2356,20 @@ document.addEventListener('keydown', function(event) {
     .then(response => response.json())
     .then(data => {
         if (data.success) {
-            if (data.results_withheld) {
-                showWithheldModal(data.exam_name, data.message);
-            } else {
-                showResultModal(data.score, data.total, data.percentage, data.passed, data.exam_name);
-            }
+            sessionStorage.removeItem(`exam_backWarnings_${ATTEMPT_ID}`);
+            Object.keys(sessionStorage).forEach(key => { if (key.startsWith("q")) sessionStorage.removeItem(key); });
+            if (timerInterval) clearInterval(timerInterval);
+            window.finishPaper(`/result/{{ exam.id }}?attempt_id=${ATTEMPT_ID}`);
+        } else {
+            throw new Error('No submission receipt');
         }
     })
     .catch(() => {
-        // Fallback to normal submit
-        const hiddenInput = document.createElement('input');
-        hiddenInput.type = 'hidden';
-        hiddenInput.name = 'warning_count';
-        hiddenInput.value = warnings;
-        document.getElementById("examForm").appendChild(hiddenInput);
-        document.getElementById("examForm").submit();
+        isSubmitting = false;
+        showToast('Could not confirm submission. Check the connection and submit again.', 'danger');
     });
-    
-    sessionStorage.removeItem(`exam_backWarnings_${ATTEMPT_ID}`);
-    Object.keys(sessionStorage).forEach(key => { if (key.startsWith("q")) sessionStorage.removeItem(key); });
-    if (timerInterval) clearInterval(timerInterval);
+
+
 }
 
 
@@ -2826,185 +2770,6 @@ document.addEventListener('keydown', function(event) {
             if (calculator && calculator.classList.contains('show')) closeCalculator();
         }
     });
-    </script>
-    <script>
-var _resultCountdownTimer = null;
-
-function _startResultCountdown(modal) {
-    if (_resultCountdownTimer) clearInterval(_resultCountdownTimer);
-    var countdown = 12;
-    var paused = false;
-    var labelEl = document.getElementById('resultCountdownLabel');
-    var stayBtn = document.getElementById('resultStayBtn');
-    if (labelEl) labelEl.innerHTML = 'Returning in <strong id="countdownTimer">' + countdown + '</strong>s';
-    if (stayBtn) stayBtn.textContent = 'Stay';
-
-    _resultCountdownTimer = setInterval(function() {
-        if (paused) return;
-        countdown--;
-        var el = document.getElementById('countdownTimer');
-        if (el) el.textContent = String(Math.max(0, countdown));
-        if (countdown <= 0) {
-            clearInterval(_resultCountdownTimer);
-            window.location.href = '/dashboard';
-        }
-    }, 1000);
-
-    if (stayBtn) {
-        stayBtn.onclick = function(e) {
-            e.stopPropagation();
-            paused = !paused;
-            if (paused) {
-                if (labelEl) labelEl.textContent = 'Auto-return paused';
-                stayBtn.textContent = 'Resume';
-            } else {
-                if (labelEl) labelEl.innerHTML = 'Returning in <strong id="countdownTimer">' + countdown + '</strong>s';
-                stayBtn.textContent = 'Stay';
-            }
-        };
-    }
-
-    var dashboardBtn = modal.querySelector('a[href="/dashboard"]');
-    if (dashboardBtn) {
-        dashboardBtn.onclick = function() { clearInterval(_resultCountdownTimer); };
-    }
-    modal.onclick = function(e) {
-        if (e.target === modal && !paused) {
-            clearInterval(_resultCountdownTimer);
-            window.location.href = '/dashboard';
-        }
-    };
-}
-
-function _animatePctDisplay(el, target) {
-    if (!el) return;
-    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        el.textContent = target.toFixed(1).replace(/\.0$/, '') + '%';
-        return;
-    }
-    var t0 = performance.now(), dur = 760;
-    function step(now) {
-        var p = Math.min(1, (now - t0) / dur);
-        var eased = 1 - Math.pow(1 - p, 3);
-        var val = target * eased;
-        el.textContent = (p >= 1 ? target.toFixed(1).replace(/\.0$/, '') : val.toFixed(0)) + '%';
-        if (p < 1) requestAnimationFrame(step);
-    }
-    requestAnimationFrame(step);
-}
-
-function showResultModal(score, total, percentage, passed, examName) {
-    var modal = document.getElementById('resultModal');
-    var card = document.getElementById('resultCard');
-    var subtitle = document.getElementById('resultExamSubtitle');
-    var gradeLetter = document.getElementById('resultGradeLetter');
-    var scaleFill = document.getElementById('resultScaleFill');
-    var pctEl = document.getElementById('resultPercentageDisplay');
-    var scoreEl = document.getElementById('resultScoreDisplay');
-    var totalEl = document.getElementById('resultTotalDisplay');
-
-    var pctVal = Math.max(0, Math.min(100, Number(percentage) || 0));
-    var grade = 'F';
-    if (pctVal >= 85) grade = 'A';
-    else if (pctVal >= 70) grade = 'B';
-    else if (pctVal >= 60) grade = 'C';
-    else if (pctVal >= 50) grade = 'D';
-
-    if (card) card.setAttribute('data-grade', grade);
-    if (subtitle && examName) subtitle.textContent = examName;
-    if (gradeLetter) gradeLetter.textContent = grade;
-    if (scoreEl) scoreEl.textContent = score;
-    if (totalEl) totalEl.textContent = total;
-    if (card) card.style.setProperty('--score', pctVal + '%');
-    if (scaleFill) scaleFill.style.transform = 'scaleX(0)';
-
-    if (modal) modal.classList.add('show');
-    _animatePctDisplay(pctEl, pctVal);
-    requestAnimationFrame(function() {
-        requestAnimationFrame(function() {
-            if (scaleFill) scaleFill.style.transform = 'scaleX(' + (pctVal / 100).toFixed(4) + ')';
-        });
-    });
-
-    _startResultCountdown(modal);
-}
-
-function showWithheldModal(examName) {
-    var modal = document.getElementById('resultModal');
-    var card = document.getElementById('resultCard');
-    var title = document.getElementById('resultTitle');
-    var subtitle = document.getElementById('resultExamSubtitle');
-
-    if (card) card.setAttribute('data-grade', 'withheld');
-    if (title) title.textContent = 'Score Withheld';
-    if (subtitle && examName) subtitle.textContent = examName;
-
-    if (modal) modal.classList.add('show');
-    _startResultCountdown(modal);
-}
-
-function triggerConfetti() {
-    var canvas = document.getElementById('confettiCanvas');
-    if (!canvas) return;
-    
-    canvas.style.display = 'block';
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-    
-    var ctx = canvas.getContext('2d');
-    var particles = [];
-    var colors = ['#575551', '#575551', '#D6D4CF', '#D6D4CF', '#D6D4CF', '#575551', '#575551', '#575551'];
-    
-    for (var i = 0; i < 200; i++) {
-        particles.push({
-            x: Math.random() * canvas.width,
-            y: Math.random() * canvas.height - canvas.height,
-            w: Math.random() * 10 + 5,
-            h: Math.random() * 6 + 3,
-            color: colors[Math.floor(Math.random() * colors.length)],
-            speedY: Math.random() * 4 + 3,
-            speedX: (Math.random() - 0.5) * 3,
-            rotation: Math.random() * 360,
-            rotationSpeed: (Math.random() - 0.5) * 8,
-            opacity: 1
-        });
-    }
-    
-    function animate() {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        var active = false;
-        
-        for (var i = 0; i < particles.length; i++) {
-            var p = particles[i];
-            p.y += p.speedY;
-            p.x += p.speedX;
-            p.rotation += p.rotationSpeed;
-            p.speedY += 0.05;
-            
-            if (p.y < canvas.height + 50) {
-                active = true;
-                ctx.save();
-                ctx.translate(p.x, p.y);
-                ctx.rotate(p.rotation * Math.PI / 180);
-                ctx.globalAlpha = p.opacity;
-                ctx.fillStyle = p.color;
-                ctx.fillRect(-p.w/2, -p.h/2, p.w, p.h);
-                ctx.restore();
-                
-                if (p.y > canvas.height - 100) p.opacity -= 0.02;
-            }
-        }
-        
-        if (active) requestAnimationFrame(animate);
-        else { canvas.style.display = 'none'; ctx.clearRect(0, 0, canvas.width, canvas.height); }
-    }
-    
-    animate();
-    
-    setTimeout(function() { canvas.style.display = 'none'; }, 6000);
-}
-
-
     </script>
 <script src="{{ url_for('static', filename='js/cognitara-web.js') }}"></script>
 </body>

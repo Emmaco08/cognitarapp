@@ -796,13 +796,19 @@ function registerIpcHandlers(): void {
     return cloudAuth.listCloudBackups();
   });
 
+  function backupProgress(stage:string) {
+    if(mainWindow && !mainWindow.isDestroyed())mainWindow.webContents.send("cloudBackups:stage",stage);
+  }
   ipcMain.handle("cloudBackups:uploadNow", async (_evt, label?: string) => {
     if (!cloudAuth) return { ok: false, message: "Cloud service unavailable." };
     const sess = cloudAuth.getSession();
     if (!sess.signedIn) {
       return { ok: false, error: "unauthorized", message: "Sign in to your CogniTara Cloud account first to back up online." };
     }
+    const accountToken = cloudAuth.getAccessToken();
+    backupProgress("Preparing a verified snapshot");
     const snap = await engine!.callInternal<any>("POST", "/backups/export-cloud-snapshot", {});
+    if(accountToken!==cloudAuth.getAccessToken())return {ok:false,message:"Account changed. Please try again."};
     if (!snap.data?.ok || !snap.data?.payload_b64) {
       return { ok: false, error: snap.data?.error || "snapshot_failed", message: snap.data?.message || "Could not create exam database snapshot." };
     }
@@ -812,7 +818,8 @@ function registerIpcHandlers(): void {
       raw_size_bytes: snap.data.raw_size_bytes,
       stats: snap.data.stats || {},
       payload_b64: snap.data.payload_b64,
-    });
+      sha256: snap.data.sha256,
+    }, backupProgress);
     if (up.ok && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("cloud:sessionChanged", cloudAuth.getSession());
     }
@@ -821,7 +828,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("cloudBackups:restore", async (_evt, backupId: string) => {
     if (!cloudAuth) return { ok: false, message: "Cloud service unavailable." };
-    const dl = await cloudAuth.downloadCloudBackup(String(backupId || "").trim());
+    const dl = await cloudAuth.downloadCloudBackup(String(backupId || "").trim(), backupProgress);
     if (!dl.ok || !dl.backup?.payload_b64) {
       return { ok: false, message: dl.message || "Could not download cloud backup." };
     }

@@ -298,3 +298,25 @@ def test_fresh_install_onboarding_admin_and_full_live_exam(tmp_path, monkeypatch
     # 8. Verify hot SQLite backup succeeds with real exam data intact
     r_bk = client.post("/api/internal/hot-backup", json={"type": "manual"}, headers=hdrs)
     assert r_bk.status_code == 200 and r_bk.get_json()["ok"] is True
+
+    # An interrupted confirmation can safely be retried for the same attempt.
+    retry = client.post(f"/exam/{exam_id}", data={"receipt_attempt_id": attempt_id})
+    assert retry.get_json()["success"] is True
+    receipt = f"/result/{exam_id}?attempt_id={attempt_id}"
+    with _conn() as conn:
+        conn.execute("UPDATE scores SET results_released=1 WHERE id=?", (attempt_id,))
+        conn.execute("UPDATE exams SET results_released=1 WHERE id=?", (exam_id,))
+        conn.commit()
+    page = client.get(receipt)
+    assert page.status_code == 200
+    assert b'class="studio-score"' in page.data
+    assert "no-store" in page.headers["Cache-Control"]
+    assert client.get(receipt + "000").status_code == 404
+    with _conn() as conn:
+        conn.execute("UPDATE scores SET results_released=0 WHERE id=?", (attempt_id,))
+        conn.commit()
+    hidden = client.get(receipt)
+    assert b'Results pending' in hidden.data and b'class="studio-score"' not in hidden.data
+    with client.session_transaction() as auth:
+        auth["student_id"] += 1
+    assert client.get(receipt).status_code == 404

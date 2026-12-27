@@ -73,3 +73,19 @@ def test_network_and_local_activity(studio, monkeypatch):
     now = api.time.monotonic()
     monkeypatch.setattr(api.time, "monotonic", lambda: now + 61)
     assert client.get(route).json["clients"] == 0
+
+
+def test_cloud_snapshot_integrity(studio):
+    import base64
+    import gzip
+    import hashlib
+
+    client, db = studio
+    res = client.post("/api/internal/backups/export-cloud-snapshot", json={})
+    assert res.status_code == 200, res.data[:160]
+    snapshot = res.get_json()
+    compressed = base64.b64decode(snapshot["payload_b64"], validate=True)
+    assert hashlib.sha256(compressed).hexdigest() == snapshot["sha256"]
+    raw = gzip.decompress(compressed)
+    assert raw.startswith(b"SQLite format 3")
+    assert len(raw) == snapshot["raw_size_bytes"] == db.stat().st_size

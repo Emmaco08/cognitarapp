@@ -81,6 +81,16 @@
       </div>
     </section>
 
+    <dialog id="transfer" aria-labelledby="transferHeading">
+      <div class="wire" aria-hidden="true">
+        <div class="wire-end"><svg><use id="wireStart" href="#i-backup"/></svg></div>
+        <div class="wire-flow"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i></div>
+        <div class="wire-end"><svg><use id="wireEnd" href="#i-cloud"/></svg></div>
+      </div>
+      <h2 id="transferHeading"></h2>
+      <p id="transferStage" role="status" aria-live="polite"></p>
+      <button class="btn btn--primary" id="transferClose" hidden>Close</button>
+    </dialog>
     <div id="launchMark" aria-hidden="true"><svg viewBox="0 0 200 200"><use href="#ct-c"/><use href="#ct-star"/></svg></div>
     <!-- ---------- TITLE BAR (shared by app/onboarding/lock) ---------- -->
     <header class="titlebar" id="titlebar">
@@ -101,7 +111,7 @@
       <div class="titlebar__drag"></div>
       <button class="search tb-in" style="--n:2" id="searchBtn" aria-label="Search or run a command (Ctrl+K)">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-        <span>Search or run a command</span>
+        <span>Search Studio</span>
         <kbd>Ctrl</kbd><kbd>K</kbd>
       </button>
       <div class="titlebar__drag"></div>
@@ -178,7 +188,7 @@
           <article class="pane" data-pane="0">
             <div class="welcome">
               <div class="welcome__copy">
-                <p class="onb-version-note rv">CogniTara Studio 2.26.0</p>
+                <p class="onb-version-note rv">CogniTara Studio 2.27.0</p>
                 <h1 class="kinetic">Welcome to Studio</h1>
                 <p class="lede rv">Set up this computer to run exams on your school network.</p>
                 <ul class="welcome__facts" hidden>
@@ -744,26 +754,31 @@
         <!-- ===== BACKUPS (Local + Send UP to Cloud) ===== -->
         <div class="view" data-view="backups">
           <header class="vhead">
-            <div><h1>Backups</h1><p>Save local copies on this PC or send your exam database up to CogniTara Cloud.</p></div>
-            <div class="vhead__actions" style="display:flex;gap:8px;flex-wrap:wrap">
-              <button class="btn btn--ghost" id="backupBtn"><svg><use href="#i-backup"/></svg>Local backup</button>
-              <button class="btn btn--primary" id="cloudBackupBtn"><svg><use href="#i-upload"/></svg>Send backup to Cloud</button>
-            </div>
+    <div><h1>Backups</h1></div>
           </header>
-          <div class="backup-progress" id="backupProg" hidden><i></i><span>Copying exam records…</span></div>
-
-          <section class="bk-send-strip" aria-label="Send database to CogniTara Cloud">
-            <div class="bk-send-strip__main">
-              <span class="bk-send-strip__ico" aria-hidden="true"><svg><use href="#i-upload"/></svg></span>
-              <div class="bk-send-strip__copy">
-                <span class="bk-send-strip__kicker">This PC to Cloud</span>
-                <strong>Send encrypted database snapshot to CogniTara Cloud</strong>
-                <em id="cloudBkMeta">Reminder every 7 days · Keeps your online exam portal ready</em>
+          <div class="backup-pair">
+            <section class="backup-place" id="localPlace">
+              <div class="place-art" aria-hidden="true"><svg viewBox="0 0 80 76">
+                <g fill="var(--card-solid)" stroke="currentColor" stroke-width="2">
+                  <path d="M12 23v34c0 17 56 17 56 0V23Z"/><path d="M12 40c0 17 56 17 56 0" fill="none"/>
+                  <ellipse cx="40" cy="23" rx="28" ry="12"/>
+                </g><circle cx="22" cy="43" r="2.5" fill="currentColor"/><circle cx="22" cy="58" r="2.5" fill="currentColor"/>
+              </svg></div>
+              <h2>On this PC</h2><p id="localCopyWhen">Save a verified copy on this computer.</p>
+              <button class="btn btn--primary" id="backupBtn"><svg><use href="#i-backup"/></svg>Back up now</button>
+            </section>
+            <section class="backup-place" id="onlinePlace">
+              <div class="place-art" aria-hidden="true"><svg viewBox="0 0 80 76">
+                <path d="M27 57H18C0 56 1 30 17 29C23 5 55 5 62 29C81 30 80 57 62 57H53" fill="var(--card-solid)" stroke="currentColor" stroke-width="2.4"/>
+                <path d="M40 65V32m-12 12 12-12 12 12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg></div>
+              <h2>Cloud backup</h2><p id="cloudBkMeta">Keep a second copy online.</p>
+              <div class="backup-place-actions">
+                <button class="btn btn--primary" id="cloudBackupBtn"><svg><use href="#i-upload"/></svg>Send to Cloud</button>
+                <button class="btn btn--ghost" id="bkGoCloudBtn">View copies</button>
               </div>
-            </div>
-            <button type="button" class="btn btn--ghost btn--sm" id="bkGoCloudBtn">Import or restore from Cloud</button>
-          </section>
-
+            </section>
+          </div>
           <div class="bk-settings">
             <label class="field"><span>Automatic local backups</span>
               <select id="bkSchedule">
@@ -959,11 +974,13 @@
               </div>
             </section>
             <section id="settingsUpdatesSection">
-              <h2><svg aria-hidden="true"><use href="#i-download"/></svg>Studio updates</h2>
+              <div class="release-profile">
+                <div class="release-art" aria-hidden="true"><svg viewBox="0 0 200 200"><use href="#ct-c"/><use href="#ct-star"/></svg></div>
+                <div><h2>Studio updates</h2>
               <div class="update-line" role="status"><strong id="updateBadge" hidden>Studio</strong><span id="updateTime"></span></div>
-              <div class="set-row">
+              </div></div><div class="set-row">
                 <span>
-                  <strong id="aboutVersion">CogniTara Studio 2.26.0</strong>
+                  <strong id="aboutVersion">CogniTara Studio 2.27.0</strong>
                   <em id="updSubtitle">Check for a new version of Studio on this computer.</em>
                 </span>
                 <button type="button" class="btn btn--ghost btn--sm" id="setCheckUpdateBtn">Check for updates</button>
@@ -989,7 +1006,7 @@
                     <div class="upd-card__titles">
                       <div class="upd-card__title-row">
                         <strong id="updStateTitle">Update available</strong>
-                        <span class="upd-pill mono" id="updVersionPill">v2.26.0 → v2.26.0</span>
+                        <span class="upd-pill mono" id="updVersionPill">v2.27.0 → v2.27.0</span>
                       </div>
                       <span class="upd-card__sub" id="updModeDesc">Fast delta patch. Only changed app files are downloaded.</span>
                     </div>
@@ -1075,7 +1092,7 @@
               </button>
               <div>
                 <h1 id="cloudModalTitle">Cloud</h1>
-                <p id="cloudModalSub">Connect your school and bring online work to this computer.</p>
+                <p id="cloudModalSub">Connect your school to access online changes.</p>
               </div>
             </div>
             <div class="vhead__actions cloud-head-actions" id="cloudHeaderActions" hidden>
@@ -1119,14 +1136,17 @@
             <!-- Primary Hero Panel: Import Changes from Cloud into Local Session -->
             <section class="card cloud-import-card" aria-label="Import changes from Cloud">
               <div class="cloud-import-card__head">
+                  <div class="inbound-art" aria-hidden="true">
+                    <svg viewBox="0 0 80 74"><path d="M26 51H19C-2 51 1 25 17 24C22 2 58 2 63 24C80 25 81 51 60 51H54M40 26V60m-11-11 11 11 11-11M23 68h34"/></svg>
+                  </div>
                 <div>
                   <span class="cloud-kicker">Cloud to this PC</span>
-                  <h2>Sync this computer</h2>
-                  <p>Bring in new exams, questions, results and accounts.</p>
+                  <h2>Import changes</h2>
+                  <p>A local backup is saved before import.</p>
                 </div>
                 <button type="button" class="btn btn--primary" id="opPullBtn">
                   <svg><use href="#i-download"/></svg>
-                  <span id="opPullBtnLabel">Import from Cloud to this PC</span>
+                  <span id="opPullBtnLabel">Import now</span>
                 </button>
               </div>
 
@@ -1218,8 +1238,8 @@
               <section class="card cloud-snapshots-card" aria-label="Restore cloud snapshot">
                 <div class="cloud-card-head">
                   <div>
-                    <h3>Restore a full cloud snapshot</h3>
-                    <p>Download and replace this PC's database from an encrypted backup stored on Cloud.</p>
+                    <h3>Cloud backups</h3>
+                    <p>Restoring replaces this PC’s database. Studio saves a safety copy first.</p>
                   </div>
                 </div>
 
@@ -1416,7 +1436,7 @@
         <div class="upd-dock__copy">
           <div class="upd-dock__head">
             <strong id="autoUpdTitle">Downloading update</strong>
-            <span class="upd-pill mono" id="autoUpdVerPill">v2.26.0</span>
+            <span class="upd-pill mono" id="autoUpdVerPill">v2.27.0</span>
             <span class="mono upd-dock__pct" id="autoUpdPct">0%</span>
           </div>
           <span class="upd-dock__sub" id="autoUpdSub">Small delta patch downloading in the background.</span>
@@ -1448,7 +1468,7 @@
           </span>
           <div class="upd-sheet__titles">
             <div class="upd-sheet__badges">
-              <span class="upd-pill mono" id="updRemKicker">v2.26.0 → v2.26.0</span>
+              <span class="upd-pill mono" id="updRemKicker">v2.27.0 → v2.27.0</span>
               <span class="upd-pill upd-pill--soft mono" id="updRemSizeBadge">4.3 MB fast patch</span>
             </div>
             <h2 id="updRemHeading">CogniTara Studio update</h2>
@@ -1505,7 +1525,7 @@
         <p class="upd-gate__reason" id="updGateReason">CogniTara HQ requires updating to the latest version of CogniTara Studio before running exams.</p>
         <div class="upd-gate__versions">
           <div><span>Installed version</span><strong class="mono" id="updGateCurVer">2.10.3</strong></div>
-          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.26.0</strong></div>
+          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.27.0</strong></div>
         </div>
         <div class="upd-notes-wrap" id="updGateHighlightsWrap" hidden>
           <span class="upd-notes-title">What's new in this release</span>
@@ -1546,7 +1566,7 @@
             <svg class="uinst-head__mark" viewBox="0 0 200 200" aria-hidden="true"><use class="appicon__c" href="#ct-c"/><use class="appicon__star" href="#ct-star"/></svg>
             <span id="uinstTitleLabel">CogniTara Studio Update</span>
           </div>
-          <span class="uinst-head__ver mono" id="uinstVerPill">v2.26.0 → v2.26.0</span>
+          <span class="uinst-head__ver mono" id="uinstVerPill">v2.27.0 → v2.27.0</span>
         </div>
 
         <div class="uinst-body">
@@ -1594,12 +1614,12 @@
             </div>
 
             <h2 class="uinst-finish-title">CogniTara Studio is ready</h2>
-            <p class="uinst-finish-sub" id="uinstFinishSub">Updated to version 2.26.0 successfully.</p>
+            <p class="uinst-finish-sub" id="uinstFinishSub">Updated to version 2.27.0 successfully.</p>
 
             <ul class="uinst-summary">
               <li>
 
-                <div><b>Version installed</b><span id="uinstSumVer">v2.26.0 (Delta patch)</span></div>
+                <div><b>Version installed</b><span id="uinstSumVer">v2.27.0 (Delta patch)</span></div>
               </li>
               <li>
 

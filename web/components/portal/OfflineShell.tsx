@@ -587,7 +587,7 @@ function OfflineShellBase({
                 <span style={{ fontSize: 11.5, color: "var(--ct-ink-3)", marginTop: 4, display: "block" }}>
                   {role === "admin" && meUser?.is_super_admin
                     ? "As the primary Super Admin, updating this name updates your School Name across the portal."
-                    : "Updates only your personal display name — the school name remains unchanged."}
+                    : "This changes your display name only."}
                 </span>
               </div>
 

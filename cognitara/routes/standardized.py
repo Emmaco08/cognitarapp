@@ -652,6 +652,14 @@ def api_std_exam_result(attempt_id: int):
                 return jsonify({"ok": False, "error": "Forbidden"}), 403
         exam = conn.execute("SELECT * FROM exams WHERE id=?", (row["exam_id"],)).fetchone()
         std_res = _parse_json(row["std_result_json"] if "std_result_json" in row.keys() else None, None)
+        if "student_id" in session and not (is_teacher() or is_admin()):
+            if not exam or row["status"] != "completed":
+                return jsonify({"ok": False, "error": "Result not available"}), 404
+            if row["results_released"] == 0 or (exam["result_release_policy"] == "withheld" and not exam["results_released"]):
+                return jsonify({"ok": True, "results_withheld": True, "attempt_id": attempt_id})
+            config = _parse_json(exam["std_config_json"], {})
+            if isinstance(std_res, dict) and not config.get("show_explanations", True):
+                std_res.pop("review", None)
         return jsonify(
             {
                 "ok": True,

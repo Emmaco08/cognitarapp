@@ -52,7 +52,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.26.0",
+    version: "2.27.0",
     activeView: "home",
     cloudAccount: null,
     onlinePortal: null,
@@ -1986,15 +1986,11 @@
   settingsPage("School");
   function showView(name) {
     state.activeView = name;
-    $$("#railNav button").forEach(b => {
-      if (b.dataset.view === name) b.setAttribute("aria-current","page");
-      else b.removeAttribute("aria-current");
-    });
     if (name === "settings" && state.updateState && ["downloading", "downloaded"].includes(state.updateState.status)) {
       settingsPage("Updates");
     }
     $$(".view").forEach(function (v) { v.classList.toggle("is-active", v.dataset.view === name); });
-    $$("#railNav button").forEach(function (b) { b.classList.toggle("is-active", b.dataset.view === name); });
+    $$("#railNav button").forEach(function (b) { b.classList.toggle("is-active", b.dataset.view === name); b.setAttribute("aria-current",b.dataset.view === name ? "page" : "false"); });
     moveIndicator();
     if (name === "home") { measurePulseCanvas(); drawPulse(true); }
     if (name === "licence") paintLicence();
@@ -2016,7 +2012,7 @@
     const box = act.getBoundingClientRect(), base = rail.getBoundingClientRect();
     ind.style.width = box.width + "px";
     ind.style.height = box.height + "px";
-    ind.style.transform = "translate(" + (box.x-base.x+rail.scrollLeft) + "px," + (box.y-base.y) + "px)";
+    ind.style.transform = "translate(" + (box.x-base.x+rail.scrollLeft) + "px," + (box.y-base.y+rail.scrollTop) + "px)";
     if (box.left < base.left || box.right > base.right) act.scrollIntoView({block:"nearest",inline:"center",behavior:REDUCED?"instant":"smooth"});
   }
   window.addEventListener("resize", moveIndicator);
@@ -2655,6 +2651,8 @@
 
   /* ---- backups (real hot SQLite backups + CogniTara Cloud snapshots) ---- */
   function renderBackups() {
+    var latest=state.backups && state.backups.find(b=>b.verified);
+    $("#localCopyWhen").textContent=latest ? "Latest verified copy · "+(latest.created_label||latest.filename) : "Create a verified copy of your exam database.";
     $("#bkDirPath").textContent = state.backupDir;
     var tbody = $("#bkTable tbody");
     var verified = state.backups.filter(function(b){return b.verified;}).length;
@@ -2697,7 +2695,7 @@
 
   function renderCloudBackups() {
     var meta = $("#cloudBkMeta");
-    var days = Number(state.backupReminderDays || 7);
+    var days = Number(state.backupReminderDays ?? 7);
     var signedIn = Boolean(state.cloudAccount && state.cloudAccount.signedIn);
     if (meta) {
       var lastIso = (state.cloudAccount && state.cloudAccount.school && state.cloudAccount.school.last_cloud_backup_at) ||
@@ -2705,11 +2703,11 @@
         null;
       var reminderTxt = days > 0 ? ("Reminder every " + days + " day" + (days === 1 ? "" : "s")) : "Reminders paused";
       if (!signedIn) {
-        meta.textContent = "Sign in on the Cloud tab to send encrypted database copies to CogniTara Cloud.";
+        meta.textContent = "Sign in to save a copy online.";
       } else if (lastIso) {
-        meta.textContent = "Last sent " + fmtDateShort(lastIso) + " · " + reminderTxt + " · Keeps online portal updated";
+        meta.textContent = "Last sent " + fmtDateShort(lastIso) + " · " + reminderTxt;
       } else {
-        meta.textContent = "Not sent to Cloud yet · " + reminderTxt;
+        meta.textContent =  "No copies yet · " + reminderTxt;
       }
     }
 
@@ -2796,46 +2794,58 @@
     }
   }
 
+  const transfer = $("#transfer");
+  let dismissTransfer;
+  transfer.addEventListener("cancel", function(e) {
+    if (transfer.dataset.phase === "busy") e.preventDefault();
+  });
+  $("#transferClose").onclick = () => transfer.close();
+  function startTransfer(kind,title,stage) {
+    if (transfer.open && transfer.dataset.phase === "busy") return false;
+    clearTimeout(dismissTransfer);
+    transfer.dataset.phase="busy";
+    transfer.dataset.kind=kind;
+    $("#transferHeading").textContent=title;
+    $("#transferStage").textContent=stage;
+    $("#transferClose").hidden=true;
+    $("#wireStart").setAttribute("href",kind==="receive"?"#i-cloud":"#i-backup");
+    $("#wireEnd").setAttribute("href",kind==="send"?"#i-cloud":kind==="receive"?"#i-download":"#i-backup");
+    if (!transfer.open) transfer.showModal();
+    return true;
+  }
+  function endTransfer(ok, message) {
+    transfer.dataset.phase=ok?"done":"failed";
+    $("#wireEnd").setAttribute("href",ok?"#i-check":"#i-restore");
+    $("#transferHeading").textContent=ok?"Complete":"Transfer interrupted";
+    $("#transferStage").textContent=message;
+    $("#transferClose").hidden=!!ok;
+    if(ok) dismissTransfer=setTimeout(()=>transfer.close(),1250);
+    else $("#transferClose").focus();
+  }
+  if (bridge && bridge.onBackupStage) bridge.onBackupStage(stage=>{
+    if (transfer.open && transfer.dataset.phase==="busy") $("#transferStage").textContent=stage;
+  });
+
   async function runCloudBackupNow(triggerBtn) {
     if (!state.cloudAccount || !state.cloudAccount.signedIn) {
       openCloudModal("signin");
-      toast("Sign in on the Cloud tab first to send backups online.");
+      toast("Sign in to save a copy online.");
       return;
     }
-    var prog = $("#backupProg"), bar = prog ? prog.querySelector("i") : null, label = prog ? prog.querySelector("span") : null;
-    if (prog && bar && label) {
-      prog.hidden = false;
-      bar.style.setProperty("--p", "0.35");
-      label.textContent = "Compressing & sending exam database to CogniTara Cloud…";
-    }
-    var origText = triggerBtn ? triggerBtn.innerHTML : "";
-    if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "Sending…"; }
+    if (!startTransfer("send","Backing up to Cloud","Preparing a verified snapshot")) return;
+    if (triggerBtn) triggerBtn.disabled=true;
     try {
-      var res = bridge && bridge.backupToCloudNow
-        ? await bridge.backupToCloudNow().catch(function (err) { return { ok: false, message: String(err) }; })
-        : { ok: false, message: "Desktop cloud backup IPC unavailable." };
-      if (bar && label) {
-        bar.style.setProperty("--p", "1");
-        label.textContent = res && res.ok ? "Backup sent to Cloud & verified" : "Cloud backup failed";
-      }
-      if (res && res.ok) {
-        if (state.cloudAccount && state.cloudAccount.school) {
-          state.cloudAccount.school.last_cloud_backup_at = new Date().toISOString();
-        }
-        state.backupReminderDismissed = false;
-        checkBackupReminder();
-        await refreshCloudBackups();
-        toast("Exam database sent to CogniTara Cloud.");
-        logEvent("backup", "ok", "i-upload", "<b>Cloud exam backup</b> sent and verified");
-      } else {
-        toast((res && (res.message || res.error)) || "Cloud backup failed. Check your internet connection.");
-      }
-    } finally {
-      if (prog && bar) {
-        setTimeout(function () { prog.hidden = true; bar.style.setProperty("--p", "0"); }, 650);
-      }
-      if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.innerHTML = origText; }
-    }
+      if (!bridge?.backupToCloudNow) throw new Error("Open the installed Studio app to back up.");
+      const res=await bridge.backupToCloudNow();
+      if(!res?.ok)throw new Error(res?.message || "Cloud could not confirm this backup. Please retry.");
+      endTransfer(true,"Cloud backup verified");
+      if (state.cloudAccount?.school) state.cloudAccount.school.last_cloud_backup_at=res.backup?.created_at||new Date().toISOString();
+      state.backupReminderDismissed=false;
+      checkBackupReminder();
+      logEvent("backup","ok","i-upload","<b>Cloud backup</b> saved and verified");
+      refreshCloudBackups().catch(() => toast("Refresh to see your saved copy."));
+    } catch(err) { endTransfer(false,err.message || "Check your connection and try again."); }
+    finally { if(triggerBtn)triggerBtn.disabled=false; }
   }
 
   function renderOnlinePortalSnapshot(res) {
@@ -2894,8 +2904,8 @@
     if (pullBtn) pullBtn.disabled = false;
     if (pullLabel) {
       pullLabel.textContent = pullableTotal > 0
-        ? "Import " + pullableTotal + " update" + (pullableTotal === 1 ? "" : "s") + " from Cloud"
-        : "Import from Cloud to this PC";
+        ? "Import " + pullableTotal + " update" + (pullableTotal === 1 ? "" : "s") + ""
+        : "Import now";
     }
 
     if (listEl) {
@@ -2998,7 +3008,13 @@
   }
 
   if ($("#bkGoCloudBtn")) {
-    $("#bkGoCloudBtn").addEventListener("click", function () { clearSubflow(); showView("cloud"); });
+    $("#bkGoCloudBtn").addEventListener("click", function () {
+      clearSubflow();
+      showView("cloud");
+      if (state.cloudAccount?.signedIn) requestAnimationFrame(() => {
+        $(".cloud-snapshots-card").scrollIntoView({behavior:REDUCED?"instant":"smooth",block:"start"});
+      });
+    });
   }
   if ($("#cloudGoBackupsBtn")) {
     $("#cloudGoBackupsBtn").addEventListener("click", function () { clearSubflow(); showView("backups"); });
@@ -3065,14 +3081,15 @@
       var orig = lbl ? lbl.textContent : btn.textContent;
       var receipt = $("#cloudImportReceipt");
       var receiptTxt = $("#cloudImportReceiptText");
+      if(!startTransfer("receive","Importing from Cloud","Receiving changes and saving a local safety copy"))return;
       btn.disabled = true;
       if (lbl) lbl.textContent = "Importing from Cloud…";
       try {
         var res = bridge && bridge.pullOnlinePortalToDesktop
           ? await bridge.pullOnlinePortalToDesktop().catch(function (err) { return { ok: false, message: String(err) }; })
-          : { ok: true, message: "Imported 2 exam(s), 32 question(s), and 14 result(s) from CogniTara Cloud into this PC." };
+          : {ok:false,message:"Open the installed Studio app to import."};
         var msg = (res && res.message) || (res && res.ok ? "Imported cloud changes into this PC." : "Could not import from Cloud right now.");
-        toast(msg);
+        endTransfer(res && res.ok,msg);
         if (res && res.ok) {
           if (receipt && receiptTxt) {
             receiptTxt.textContent = msg + " Local safety backup saved first.";
@@ -3115,6 +3132,7 @@
           return;
         }
         delete rBtn.dataset.armed;
+        if(!startTransfer("receive","Restoring backup","Downloading cloud copy"))return;
         rBtn.disabled = true;
         rBtn.textContent = "Restoring…";
         try {
@@ -3122,11 +3140,11 @@
             ? await bridge.restoreCloudBackup(bId).catch(function () { return null; })
             : null;
           if (res && res.ok) {
-            toast("Cloud snapshot restored cleanly (local safety copy saved).");
+            endTransfer(true,"Cloud copy restored. A safety copy was saved.");
             logEvent("backup", "warn", "i-download", "<b>Database restored</b> from CogniTara Cloud snapshot");
             await refreshBackups();
           } else {
-            toast((res && (res.message || res.error)) || "Could not restore cloud snapshot.");
+            endTransfer(false,res?.message || "Could not restore cloud snapshot.");
           }
         } finally {
           rBtn.disabled = false;
@@ -3168,28 +3186,15 @@
   }
 
   $("#backupBtn").addEventListener("click", async function () {
-    var prog = $("#backupProg"), bar = prog.querySelector("i"), label = prog.querySelector("span");
-    var btn = this;
-    prog.hidden = false; btn.disabled = true;
-    bar.style.setProperty("--p", "0.35");
-    label.textContent = "Copying exam records…";
-
-    var res = bridge
-      ? await bridge.createHotBackup("manual").catch(function (err) { return { ok: false, error: String(err) }; })
-      : { ok: true, backup: { filename: "exam_manual_now.db", type: "Manual", size_label: "744 KB", created_label: "Today, " + nowHM(), verified: true } };
-
-    bar.style.setProperty("--p", "1");
-    label.textContent = res && res.ok ? "Verified" : "Failed";
-    setTimeout(function () { prog.hidden = true; bar.style.setProperty("--p", "0"); btn.disabled = false; }, 550);
-
+    if(!startTransfer("local","Creating local backup","Copying and checking exam records"))return;
+    const res=await Promise.resolve().then(()=>bridge?.createHotBackup("manual")).catch(err=>({ok:false,message:err.message}));
+    endTransfer(!!res?.ok,res?.ok?"Local copy verified":res?.message||"Unable to save a backup on this computer.");
     if (res && res.ok) {
       state.copyError = "";
       if (res.backup) state.backups.unshift(res.backup);
       renderBackups();
-      toast("Backup saved and verified");
+
       logEvent("backup", "ok", "i-backup", "<b>Manual backup</b> saved (" + esc(res.backup ? res.backup.filename : "exam.db") + ")");
-    } else {
-      toast((res && (res.message || res.error)) || "Could not save this backup.");
     }
   });
 
@@ -4248,6 +4253,7 @@
   function renderUpdateState(upd) {
     if (!upd) return;
     state.updateState = upd;
+    $("#settingsUpdatesSection").dataset.phase=upd.status||"idle";
     $("#updateBadge").hidden = !upd.status || upd.status === "idle";
     $("#updateBadge").textContent = ({checking:"Checking…",available:"Available",downloading:"Downloading",downloaded:"Ready to install",installing:"Installing",offline:"Offline",error:"Needs attention","not-available":"Up to date"})[upd.status] || "Studio";
     $("#updateTime").textContent = upd.checkedAt ? "Last check · " + new Date(upd.checkedAt).toLocaleString([], {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}) : "";
@@ -4477,8 +4483,8 @@
     if (!bridge) {
       var base = state.updateState || {
         currentVersion: "2.10.3",
-        availableVersion: "2.26.0",
-        releaseTitle: "CogniTara Studio 2.26.0",
+        availableVersion: "2.27.0",
+        releaseTitle: "CogniTara Studio 2.27.0",
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024
       };
@@ -4526,7 +4532,7 @@
     uinstDemoTimers = [];
     var base = Object.assign({
       currentVersion: "2.10.3",
-      availableVersion: "2.26.0",
+      availableVersion: "2.27.0",
       updateMode: "delta",
       patchSizeBytes: 5.1 * 1024 * 1024
     }, state.updateState || {});
@@ -4551,7 +4557,7 @@
     uinstDemoTimers.push(setTimeout(function () {
       showRecentUpdateFinishCard({
         fromVersion: base.currentVersion || "2.10.3",
-        toVersion: base.availableVersion || "2.26.0",
+        toVersion: base.availableVersion || "2.27.0",
         installDir: "C:\\Program Files\\CogniTara Studio",
         dataDir: "C:\\ProgramData\\CogniTara",
         updateMode: base.updateMode || "delta",
@@ -6035,8 +6041,8 @@
       var customPct = parseFloat(params.get("pct") || "");
       var baseDelta = {
         currentVersion: "2.10.3",
-        availableVersion: "2.26.0",
-        releaseTitle: "CogniTara Studio 2.26.0",
+        availableVersion: "2.27.0",
+        releaseTitle: "CogniTara Studio 2.27.0",
         releaseHighlights: sampleHighlights,
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024,
@@ -6095,10 +6101,10 @@
         var isForcedDl = updParam === "forced-downloading";
         renderUpdateState(Object.assign({}, baseDelta, {
           status: isForcedDl ? "downloading" : "available",
-          minRequiredVersion: "2.26.0",
-          releaseTitle: "CogniTara Studio 2.26.0 Delta Update",
+          minRequiredVersion: "2.27.0",
+          releaseTitle: "CogniTara Studio 2.27.0 Delta Update",
           forced: true,
-          forceReason: "Mandatory v2.26.0 update required by CogniTara HQ before hosting exams.",
+          forceReason: "Mandatory v2.27.0 update required by CogniTara HQ before hosting exams.",
           percent: isForcedDl ? (isNaN(customPct) ? 52.5 : customPct) : 0,
           bytesPerSecond: isForcedDl ? 2.1 * 1024 * 1024 : 0,
           transferred: isForcedDl ? 2.7 * 1024 * 1024 : 0,
@@ -6135,7 +6141,7 @@
       } else if (updParam === "install-finish") {
         showRecentUpdateFinishCard({
           fromVersion: "2.10.3",
-          toVersion: "2.26.0",
+          toVersion: "2.27.0",
           installDir: "C:\\Program Files\\CogniTara Studio",
           dataDir: "C:\\ProgramData\\CogniTara",
           updateMode: "delta",

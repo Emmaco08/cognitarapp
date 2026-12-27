@@ -115,6 +115,14 @@ def exam_begin(exam_id):
         conn.close()
         return redirect("/dashboard")
     
+    def empty_paper():
+        conn.close()
+        return render_template(
+            "exam_start.html", exam=exam,
+            student_name=session.get("full_name") or session.get("username"),
+            error="No questions are available. Ask your teacher to check this exam.",
+        )
+
     student_id = session["student_id"]
     
     # ========== CRITICAL: CHECK FOR EXISTING ATTEMPT FIRST ==========
@@ -170,6 +178,8 @@ def exam_begin(exam_id):
             attempt_seed = f"exam:{exam_id}:student:{student_id}:t:{secrets.token_hex(6)}"
             paper = assemble_standardized_paper(std_cfg, seed=attempt_seed)
 
+        if not paper.get("questions"):
+            return empty_paper()
         duration_mins = int(exam_dict.get("duration") or paper.get("duration_minutes") or 120)
         deadline_str = (get_utc_now() + timedelta(minutes=duration_mins)).strftime('%Y-%m-%d %H:%M:%S')
         new_session_key = secrets.token_hex(16)
@@ -238,6 +248,8 @@ def exam_begin(exam_id):
             randomize=True,
         )
         questions_list = [it['question'] for it in balanced_items]
+        if not questions_list:
+            return empty_paper()
         
         # Store question order exclusively in SQLite current_progress (never in the 4KB session cookie)
         question_order = [{
@@ -673,6 +685,8 @@ def exam_begin(exam_id):
     # =========================================================================
     # CREATE ATTEMPT WITH REMAINING_TIME
     # =========================================================================
+    if not all_selected_questions:
+        return empty_paper()
     deadline_str = (get_utc_now() + timedelta(minutes=int(exam["duration"]))).strftime('%Y-%m-%d %H:%M:%S')
     new_session_key = secrets.token_hex(16)
     cursor = conn.execute("""
@@ -759,11 +773,25 @@ def exam_page(exam_id):
     
     student_id = session["student_id"]
     
+    # An interrupted response may be retried after the attempt was committed.
+    receipt_id = request.form.get("receipt_attempt_id", type=int)
+    if receipt_id is not None:
+        completed = conn.execute(
+            "SELECT id FROM scores WHERE id=? AND student_id=? AND exam_id=? AND status='completed'",
+            (receipt_id, student_id, exam_id),
+        ).fetchone()
+        if completed:
+            conn.close()
+            return {"success": True, "attempt_id": receipt_id}
+
     # Check for existing attempt
     attempt = conn.execute("""
         SELECT * FROM scores WHERE student_id=? AND exam_id=? AND status='in_progress'
     """, (student_id, exam_id)).fetchone()
     
+    if receipt_id is not None and (not attempt or receipt_id != attempt["id"]):
+        conn.close()
+        return {"success": False, "message": "This attempt is no longer active."}, 409
     if not attempt:
         conn.close()
         return redirect(f"/exam_start/{exam_id}")
@@ -806,6 +834,9 @@ def exam_page(exam_id):
         conn.close()
         session.pop(f'exam_{exam_id}_questions', None)
         if request.method == "POST":
+            if final_att and (final_att["results_released"] == 0 or
+                              (exam["result_release_policy"] == "withheld" and not exam["results_released"])):
+                return {"success": True, "expired": True, "results_withheld": True}
             score = final_att["score"] if final_att else 0
             total = final_att["total"] if final_att else (attempt["total"] or 0)
             percentage = final_att["percentage"] if final_att else 0
@@ -1005,7 +1036,7 @@ def exam_page(exam_id):
             score = final_att["score"] if final_att else 0
             total = final_att["total"] if final_att else len(questions)
             percentage = final_att["percentage"] if final_att else 0
-            is_withheld = (final_att.get("results_released") == 0 if final_att else (exam.get("result_release_policy") == "withheld" and not exam.get("results_released")))
+            is_withheld = (not final_att or final_att.get("results_released") == 0 or (exam["result_release_policy"] == "withheld" and not exam["results_released"]))
             if is_withheld:
                 return {
                     "success": True,
@@ -1054,7 +1085,7 @@ def exam_page(exam_id):
         total = final_att["total"] if final_att else len(questions)
         percentage = final_att["percentage"] if final_att else 0
         passed = percentage >= 50
-        is_withheld = (final_att.get("results_released") == 0 if final_att else (exam.get("result_release_policy") == "withheld" and not exam.get("results_released")))
+        is_withheld = (not final_att or final_att.get("results_released") == 0 or (exam["result_release_policy"] == "withheld" and not exam["results_released"]))
         if is_withheld:
             return {
                 "success": True,
@@ -1575,52 +1606,42 @@ def result(exam_id):
     if "student_id" not in session:
         return redirect("/")
     
+    attempt_id = request.args.get("attempt_id", type=int)
+    if "attempt_id" in request.args and attempt_id is None:
+        return "Invalid attempt.", 400
     conn = get_db_connection()
-    
-    score_data = conn.execute("""
-        SELECT scores.score, scores.total, scores.percentage, scores.grade_label, 
-               scores.grade_remark, scores.results_released,
-               exams.name AS exam_name, exams.result_release_policy, exams.results_released as exam_results_released
-        FROM scores
-        JOIN exams ON scores.exam_id = exams.id
-        WHERE scores.student_id=? AND scores.exam_id=?
-        ORDER BY scores.id DESC
-    """, (session["student_id"], exam_id)).fetchone()
-    
-    conn.close()
-    
-    if not score_data:
-        return "No result found."
-    
-    exam_name = score_data["exam_name"]
-    username = session["username"]
-    
-    # Check if results are withheld
-    is_withheld = (score_data["results_released"] == 0 or (score_data["result_release_policy"] == "withheld" and not score_data["exam_results_released"]))
-    if is_withheld:
-        return render_template(
-            "result.html",
-            score=0,
-            total=0,
-            exam_name=exam_name,
-            username=username,
-            passed=False,
-            withheld=True
-        )
+    try:
+        row = conn.execute("""
+            SELECT s.score, s.total, s.grade_label, s.results_released, s.std_result_json,
+                   e.name AS exam_name, e.result_release_policy,
+                   e.results_released AS exam_released, e.std_config_json
+            FROM scores s JOIN exams e ON e.id=s.exam_id
+            WHERE s.student_id=? AND s.exam_id=? AND s.status='completed'
+              AND (? IS NULL OR s.id=?)
+            ORDER BY s.id DESC LIMIT 1
+        """, (session["student_id"], exam_id, attempt_id, attempt_id)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        return "No completed result found.", 404
 
-    score = score_data["score"] or 0
-    total = score_data["total"] if score_data["total"] else 0
-    percentage = (score / total) * 100 if total > 0 else 0
-    passed = True if percentage >= 50 else False
-    
-    return render_template(
-        "result.html",
-        score=score,
-        total=total,
-        exam_name=exam_name,
-        username=username,
-        passed=passed,
-        withheld=False
+    withheld = row["results_released"] == 0 or (
+        row["result_release_policy"] == "withheld" and not row["exam_released"]
     )
-
-
+    details = {}
+    if not withheld and row["std_result_json"]:
+        try:
+            config = json.loads(row["std_config_json"] or "{}")
+            details = json.loads(row["std_result_json"])
+            if not isinstance(details, dict):
+                details = {}
+            if not isinstance(config, dict) or not config.get("show_explanations", True):
+                details.pop("review", None)
+        except (ValueError, TypeError):
+            details = {}
+    return render_template(
+        "result.html", exam_name=row["exam_name"], username=session.get("username"),
+        withheld=withheld, score=0 if withheld else row["score"] or 0,
+        total=0 if withheld else row["total"] or 0,
+        grade=None if withheld else row["grade_label"], details=details,
+    ), 200, {"Cache-Control": "private, no-store"}

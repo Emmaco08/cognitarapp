@@ -1,0 +1,97 @@
+{% from '_ct_shell.html' import ct_boot_script with context %}
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>{{ exam_name }} · {{ label }}</title>
+  {{ ct_boot_script() }}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/result-receipt.css') }}">
+  {% if details.review %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/katex/katex.min.css') }}">
+  <script defer src="{{ url_for('static', filename='vendor/katex/katex.min.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='vendor/katex/contrib/auto-render.min.js') }}"></script>
+  {% endif %}
+</head>
+<body>
+<main class="receipt">
+  <header>
+    <svg viewBox="0 0 200 200" width="34" height="34" aria-hidden="true"><use href="{{ url_for('static', filename='icons/cognitara-icons.svg') }}#ct-mark"/></svg>
+    {{ school_branding.school_name if school_branding else 'CogniTara' }}
+    <button id="theme" aria-label="Switch theme" title="Switch theme"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z"/></svg></button>
+  </header>
+  <article>
+    <div class="receipt-label"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path fill="none" d="m7 12 3.5 3.5L17 9"/></svg>{{ label }}</div>
+    <h1>{{ exam_name }}</h1>
+    {% if candidate %}<p>{{ candidate }}{% if session.get('class') and destination != '/ce_dashboard' %} · {{ session.get('class') }}{% endif %}</p>{% endif %}
+    {% if withheld %}
+    <div class="sent"><svg viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m11 24 9 9 18-19" pathLength="100"/></svg></div>
+    <h2>Your answers are saved</h2><p>Your school controls when scores are available.</p>
+    {% else %}
+    <div class="studio-score">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="60" cy="60" r="55"/>
+        <circle cx="60" cy="60" r="55" pathLength="100" style="stroke-dashoffset:{{ 100 - pct }}"/>
+      </svg>
+      <strong>{{ '%g'|format(pct) }}<small>%</small></strong>
+    </div>
+    <div class="summary">
+      <div>Score<strong>{{ score }} / {{ total }}</strong></div>
+      {% if grade %}<div>Grade<strong>{{ grade }}</strong></div>{% endif %}
+    </div>
+    {% endif %}
+    {% if details.subjects %}
+      <details><summary>Subject scores</summary>
+      <p>{{ details.raw_answered }} answered · {{ details.raw_correct }} correct out of {{ details.raw_total }}</p>
+      {% for subject in details.subjects %}
+      <section><b>{{ subject.name }}</b><strong>{{ subject.jamb_score }} / 100</strong>
+        <p>{{ subject.answered_count }} answered · {{ subject.correct_count }} correct out of {{ subject.total_questions }}</p></section>
+      {% endfor %}
+      </details>
+    {% endif %}
+    {% if details.review %}
+      <details id="answers"><summary>Review answers</summary>
+        {% for item in details.review %}
+        <section>
+          <b>{{ item.subject_name }} · Q{{ item.subject_number }}</b>
+          <strong>{{ 'Correct' if item.is_correct else 'Incorrect' }}</strong>
+          <p>{{ item.body }}</p>
+          {% for title, key in [('Your answer', item.user_answer),('Correct answer', item.correct_answer)] %}
+          <p>{{ title }} · {{ key or 'Blank' }}{% for option in item.options or [] if option.key == key %}. {{ option.text }}{% endfor %}</p>
+          {% endfor %}
+          {% if item.explanation %}<p>{{ item.explanation }}</p>{% endif %}
+        </section>
+        {% endfor %}
+      </details>
+    {% endif %}
+    <footer>
+      {% if not withheld %}<button onclick="window.print()">Print</button>{% endif %}
+      <a id="home" href="{{ destination }}">Back to dashboard <span aria-hidden="true">→</span></a>
+    </footer>
+  </article>
+</main>
+<script>
+  document.querySelector('#theme').onclick = () => {
+    const root = document.documentElement;
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  };
+  document.querySelector('#home').onclick = e => {
+    if (window.opener && !window.opener.closed) {
+      try {
+        if (window.opener.location.origin === location.origin) {
+          window.opener.location.assign(e.currentTarget.href);
+          window.close();
+        }
+      } catch (_) { /* Use the link in this tab. */ }
+    }
+  };
+  document.querySelector('#answers')?.addEventListener('toggle', event => {
+    if (event.target.open) window.renderMathInElement?.(event.target, {
+      delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},
+                  {left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}], throwOnError:false
+    });
+  }, {once:true});
+</script>
+</body>
+</html>

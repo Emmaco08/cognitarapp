@@ -2270,7 +2270,7 @@ document.addEventListener('keydown', function(event) {
         if (timerInterval) clearInterval(timerInterval);
         if (autoSaveTimer) clearInterval(autoSaveTimer);
         if (pauseCheckInterval) clearInterval(pauseCheckInterval);
-        setTimeout(() => { document.getElementById("examForm").submit(); }, 500);
+        window.finishPaper(() => document.getElementById("examForm").submit());
     }
 
     // ============ RESUME REQUEST LOGIC ============

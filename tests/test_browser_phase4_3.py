@@ -60,6 +60,18 @@ def setup_browser_test_db():
     
     exam_id = exam["id"]
     
+    # A fresh installation can have an empty active paper. Seed the isolated copy.
+    section = conn.execute(
+        "SELECT id FROM exam_sections WHERE exam_id=? AND active=1 LIMIT 1", (exam_id,)
+    ).fetchone()
+    if not conn.execute("SELECT 1 FROM questions WHERE exam_id=?", (exam_id,)).fetchone():
+        conn.executemany(
+            """INSERT INTO questions(exam_id,section_id,question,option1,option2,option3,option4,answer)
+            VALUES (?,?,?,?,?,?,?,?)""",
+            [(exam_id, section["id"] if section else None, f"What is {n} + 1?",
+              str(n+1), str(n), str(n+2), str(n+3), "A") for n in range(1, 7)],
+        )
+
     # Clean previous scores for this test student
     conn.execute("DELETE FROM scores WHERE student_id=9999")
     conn.execute("DELETE FROM exam_question_responses WHERE student_id=9999")

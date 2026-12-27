@@ -605,21 +605,23 @@ def ce_start_exam():
 @student_bp.route("/ce_submitted")
 def ce_submitted():
     student_id = session.get("ce_student_id")
-    attempt_id = session.get("ce_attempt_id") or request.args.get("attempt_id")
-    
+    if not student_id:
+        return redirect("/")
+    attempt_id = request.args.get("attempt_id", type=int)
+    if "attempt_id" in request.args and attempt_id is None:
+        return "Invalid attempt.", 400
     conn = get_db_connection()
     ce_settings_row = conn.execute("SELECT * FROM ce_settings WHERE id=1").fetchone()
     ce_settings = dict(ce_settings_row) if ce_settings_row else {}
-
-    attempt = None
-    if attempt_id:
-        attempt_row = conn.execute("SELECT * FROM ce_attempts WHERE id=?", (attempt_id,)).fetchone()
-        if attempt_row:
-            attempt = dict(attempt_row)
-    if not attempt and student_id:
-        attempt_row = conn.execute("SELECT * FROM ce_attempts WHERE student_id=? ORDER BY id DESC LIMIT 1", (student_id,)).fetchone()
-        if attempt_row:
-            attempt = dict(attempt_row)
+    attempt_row = conn.execute(
+        """SELECT * FROM ce_attempts WHERE student_id=? AND status!='in_progress'
+           AND (? IS NULL OR id=?) ORDER BY id DESC LIMIT 1""",
+        (student_id, attempt_id, attempt_id),
+    ).fetchone()
+    if not attempt_row:
+        conn.close()
+        return "No completed result found.", 404
+    attempt = dict(attempt_row)
 
     exam = None
     if attempt and attempt.get("exam_id"):

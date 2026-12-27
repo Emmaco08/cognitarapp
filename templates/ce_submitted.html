@@ -1,126 +1,13 @@
-{%- from '_ct_shell.html' import ico, ct_boot_script with context -%}
-{%- set ICONS = url_for('static', filename='icons/cognitara-icons.svg') -%}
-{%- set _school = school_branding if school_branding is defined and school_branding else {'school_name': 'CogniTara School'} -%}
-{%- set vis = ce_settings.result_visibility or 'hidden' -%}
-{%- set status = attempt.status if attempt else 'pending' -%}
-{%- set passed = attempt.passed if attempt else 0 -%}
-{%- set show_score = (vis in ['immediate', 'score_and_decision']) and attempt -%}
-{%- set show_decision = (vis in ['immediate', 'score_and_decision', 'decision_only']) and attempt -%}
-{%- set pct = (attempt.percentage|default(0)|round(1)) if attempt else 0 -%}
-{%- set pass_mark = exam.passing_score if (exam and exam.passing_score) else 50 -%}
-<!DOCTYPE html>
-<html lang="en" data-theme="light">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="csrf-token" content="{{ csrf_token() }}">
-  <meta name="color-scheme" content="light dark">
-  <title>Entrance Exam Completed | {{ ce_settings.portal_title or _school.school_name }}</title>
-  <link rel="icon" href="{{ url_for('static', filename='images/cognitara-favicon.ico') }}">
-  <link rel="preload" href="{{ url_for('static', filename='fonts/ui/PlusJakartaSans-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-student-studio.css') }}">
-  {{ ct_boot_script() }}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/studio-workspace.css') }}">
-  <script defer src="{{ url_for('static', filename='js/studio-motion.js') }}"></script>
-</head>
-<body class="st-body">
-  <div class="st-grain" aria-hidden="true"></div>
-
-  <div class="st-shell">
-    <header class="st-nav">
-      <a class="st-brand" href="/ce_dashboard" aria-label="Back to Candidate Portal">
-        <span class="st-brand__mark"><svg viewBox="0 0 200 200"><use href="{{ ICONS }}#ct-mark"/></svg></span>
-        <span class="st-brand__name">CogniTara</span>
-        <span class="st-brand__sep" aria-hidden="true"></span>
-        <span class="st-brand__meta">{{ ce_settings.portal_title or _school.school_name }}</span>
-      </a>
-      <div class="st-nav__right">
-        <span class="st-term-pill" style="text-transform:none;letter-spacing:0">Common Entrance · {{ ce_settings.admission_session or '2026/2027' }}</span>
-        <button type="button" class="st-icon-btn" data-ct-theme-toggle aria-label="Switch theme" title="Switch light or dark theme">
-          <span class="ct-theme-ico">{{ ico('i-moon', 'ct-theme-ico__moon') }}{{ ico('i-sun', 'ct-theme-ico__sun') }}</span>
-        </button>
-      </div>
-    </header>
-
-    <main class="st-folio-stage">
-      <section class="sc-min-card" aria-label="Entrance exam result">
-        <p class="sc-min-card__label">{{ exam.name if exam else (ce_settings.portal_title or 'Common Entrance') }}</p>
-
-        {% if show_score %}
-        <h1 class="result-heading">Exam submitted</h1>
-        <div class="studio-score">
-          <svg aria-hidden="true" viewBox="0 0 120 120">
-            <circle cx="60" cy="60" r="55" pathLength="100"/>
-            <circle cx="60" cy="60" r="55" pathLength="100" stroke-dasharray="{{ [pct, 100]|min }} 100"/>
-          </svg>
-          <strong class="sc-min-card__pct" data-ct-count data-ct-decimals="1" data-ct-suffix="%">{{ pct }}%</strong>
-        </div>
-
-        <div class="sc-min-card__bar" aria-hidden="true">
-          <div class="sc-min-card__fill" id="ceBenchFill" data-pct="{{ [pct, 100]|min }}"></div>
-        </div>
-
-        <div class="sc-min-card__facts">
-          <div class="sc-min-card__fact">
-            <span>Score</span>
-            <strong>{{ attempt.score or 0 }} / {{ attempt.total or 0 }}</strong>
-          </div>
-          <div class="sc-min-card__fact">
-            <span>{{ 'Status' if show_decision else 'Grade' }}</span>
-            <strong>
-              {% if show_decision %}
-                {% if status == 'approved' %}Approved{% elif status == 'rejected' %}Not Passed{% else %}Pending{% endif %}
-              {% else %}
-                {{ attempt.grade_label or ('Pass' if passed else 'Review') }}
-              {% endif %}
-            </strong>
-          </div>
-        </div>
-        {% else %}
-        <div class="sc-min-card__emblem" aria-hidden="true">
-          <div class="sc-min-card__core">
-            <svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7.5"/></svg>
-          </div>
-        </div>
-        <h1 class="sc-min-card__title">
-          {% if show_decision %}
-            {% if status == 'approved' %}Admission Approved{% elif status == 'rejected' %}Not Approved{% else %}Exam Submitted{% endif %}
-          {% else %}
-            Exam Submitted
-          {% endif %}
-        </h1>
-        {% endif %}
-
-        <div class="sc-min-card__actions">
-          <button type="button" class="st-btn st-btn--secondary st-btn--lg" onclick="window.print()">Print</button>
-          <a href="/ce_dashboard" class="st-btn st-btn--primary st-btn--lg">
-            <span>Dashboard</span>
-            {{ ico('i-arrow-right', 'ct-ico--sm st-arrow') }}
-          </a>
-        </div>
-      </section>
-    </main>
-
-    <footer class="st-foot">
-      <span>{{ _school.school_name }} · Common Entrance Portal</span>
-      <span class="st-mono" style="font-size:11.5px">VERIFIED LOCAL SERVER</span>
-    </footer>
-  </div>
-
-  <script src="{{ url_for('static', filename='js/cognitara-web.js') }}"></script>
-  <script>
-    (function () {
-      var bench = document.getElementById("ceBenchFill");
-      if (bench) {
-        var pct = Math.max(0, Math.min(100, Number(bench.getAttribute("data-pct")) || 0));
-        requestAnimationFrame(function () {
-          requestAnimationFrame(function () {
-            bench.style.transform = "scaleX(" + (pct / 100).toFixed(4) + ")";
-          });
-        });
-      }
-    })();
-  </script>
-</body>
-</html>
+{% set visibility = ce_settings.result_visibility or 'hidden' %}
+{% set withheld = not (attempt and visibility in ['immediate','score_and_decision']) %}
+{% set decision = attempt.status if attempt and visibility in ['immediate','score_and_decision','decision_only'] else '' %}
+{% set label = 'Admission approved' if decision == 'approved' else 'Admission not approved' if decision == 'rejected' else 'Exam submitted' %}
+{% set exam_name = exam.name or exam.exam_name or 'Common Entrance' %}
+{% set candidate = student.full_name if student else '' %}
+{% set destination = '/ce_dashboard' %}
+{% set score = attempt.score or 0 %}
+{% set total = attempt.total or 0 %}
+{% set grade = attempt.grade_label %}
+{% set pct = (attempt.percentage or 0)|round(1) %}
+{% set details = {} %}
+{% include '_result_receipt.html' %}

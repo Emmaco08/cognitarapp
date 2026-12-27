@@ -4,6 +4,9 @@
  */
 
 import fs from "fs";
+import { createHash, randomUUID } from "node:crypto";
+
+const PART = 2 * 1024 * 1024; // Base64 characters, aligned to complete blocks.
 import os from "os";
 import path from "path";
 import { app, safeStorage } from "electron";
@@ -512,53 +515,90 @@ export class CloudAuthManager {
     return res.ok ? res.data : { ok: false, error: res.data?.error, message: res.data?.message || "Could not load cloud backups." };
   }
 
+  private transferError(res: { status:number; data:any }) {
+    const message = res.status === 401 ? "Your cloud session expired. Sign in again from Cloud."
+      : res.status === 413 ? "The backup exceeded the cloud request limit."
+      : res.data?.message || "Could not complete the transfer. Check your connection and retry.";
+    return { ok:false, error:res.data?.error || "backup_transfer", message };
+  }
+
   public async uploadCloudBackup(payload: {
     filename: string;
     label?: string;
     raw_size_bytes: number;
     stats?: Record<string, unknown>;
     payload_b64: string;
-  }): Promise<any> {
-    const token = this.getAccessToken();
-    if (!token) {
-      return { ok: false, error: "unauthorized", message: "Sign in to CogniTara Cloud before backing up online." };
+    sha256: string;
+  }, progress: (stage:string) => void = () => {}): Promise<any> {
+    const token=this.getAccessToken();
+    if(!token) return this.transferError({status:401,data:{}});
+    const { payload_b64, ...meta }=payload;
+    const bytes=Buffer.from(payload_b64,"base64");
+    if(!bytes.length || bytes.length>15*1024*1024) return {ok:false,message:"Backups must contain data and fit within 15 MB compressed."};
+    if(createHash("sha256").update(bytes).digest("hex")!==meta.sha256)
+      return {ok:false,message:"The local snapshot did not pass verification. Create a new backup."};
+    const count=Math.ceil(payload_b64.length/PART);
+    const upload_id=randomUUID();
+    const transfer={upload_id,part_count:count,sha256:meta.sha256};
+    if(count>1) {
+      for(let i=0;i<count;i++){
+        const part={...transfer,payload_b64:payload_b64.slice(i*PART,(i+1)*PART)};
+        for(let attempt=0; ;attempt++) {
+          progress((attempt?"Retrying":"Sending")+" part "+(i+1)+" of "+count);
+          const res=await this.requestJson("/api/v1/backups?part="+i,"POST",part,token,60000);
+          if(res.ok && res.data?.part===i)break;
+          if(res.ok) return {ok:false,message:"The cloud service needs an update to receive large backups."};
+          if(attempt>=2 || (res.status>0 && res.status<500))return this.transferError(res);
+          await new Promise(resolve=>setTimeout(resolve,750*(attempt+1)));
+        }
+      }
     }
-    const res = await this.requestJson(
-      "/api/v1/backups",
-      "POST",
-      {
-        ...payload,
-        app_version: app.getVersion(),
-      },
-      token,
-      60_000
-    );
-    if (res.ok && this.cached && this.cached.school) {
-      const nowIso = new Date().toISOString();
-      this.writeCacheFile({
-        ...this.cached,
-        school: { ...this.cached.school, last_cloud_backup_at: nowIso },
-        directives: this.cached.directives
-          ? { ...this.cached.directives, last_cloud_backup_at: nowIso }
-          : { last_cloud_backup_at: nowIso },
-      });
+    progress(count>1?"Verifying cloud copy":"Sending and verifying");
+    const res=await this.requestJson("/api/v1/backups","POST",{
+      ...meta,app_version:app.getVersion(),...(count>1?transfer:{payload_b64})
+    },token,180000);
+    let receipt=res.data?.backup;
+    // The save can finish before the optional portal sync times out.
+    if(!res.ok && (res.networkError || res.status>=500)){
+      const recent=await this.requestJson("/api/v1/backups","GET",undefined,token);
+      if(recent.ok)receipt=recent.data.backups?.find((b:any)=>b.sha256===meta.sha256 && b.filename===meta.filename);
     }
-    return res.ok ? res.data : { ok: false, error: res.data?.error, message: res.data?.message || "Cloud backup upload failed." };
+    if(!res.ok && !receipt)return this.transferError(res);
+    if(!receipt?.id || receipt.sha256!==meta.sha256 || Number(receipt.compressed_bytes)!==bytes.length)
+      return {ok:false,message:"Cloud did not confirm this backup. Refresh your cloud copies before retrying."};
+    if(this.cached?.school && this.getAccessToken()===token){
+      const last_cloud_backup_at=receipt.created_at||new Date().toISOString();
+      this.writeCacheFile({...this.cached,school:{...this.cached.school,last_cloud_backup_at},
+        directives:{...this.cached.directives,last_cloud_backup_at}});
+    }
+    return {ok:true,backup:receipt,online_portal_synced:res.data?.online_portal_synced===true};
   }
 
-  public async downloadCloudBackup(backupId: string): Promise<any> {
-    const token = this.getAccessToken();
-    if (!token) {
-      return { ok: false, error: "unauthorized", message: "Sign in required." };
+  public async downloadCloudBackup(backupId:string,progress:(stage:string)=>void=()=>{}):Promise<any>{
+    const token=this.getAccessToken();
+    if(!token)return this.transferError({status:401,data:{}});
+    const chunks:string[]=[];
+    let count=1, receipt:any;
+    for(let i=0;i<count;i++){
+      progress(count===1?"Downloading backup":"Receiving part "+(i+1)+" of "+count);
+      const res=await this.requestJson(`/api/v1/backups/${encodeURIComponent(backupId)}/download?format=json&part=${i}`,"GET",undefined,token,60000);
+      if(!res.ok)return this.transferError(res);
+      const b=res.data?.backup;
+      if(!b?.payload_b64 || b.id!==backupId || (i && b.sha256!==receipt.sha256))return {ok:false,message:"Could not verify the downloaded parts."};
+      if(!i){
+        receipt=b;
+        if(res.data.part===0)count=Math.ceil(Math.ceil(Number(b.compressed_bytes)/3)*4/PART);
+        if(!Number.isInteger(count)||count<1||count>10)return {ok:false,message:"Invalid cloud backup size."};
+      }
+      chunks.push(b.payload_b64);
     }
-    const res = await this.requestJson(
-      `/api/v1/backups/${encodeURIComponent(backupId)}/download?format=json`,
-      "GET",
-      undefined,
-      token,
-      60_000
-    );
-    return res.ok ? res.data : { ok: false, error: res.data?.error, message: res.data?.message || "Could not download cloud backup." };
+    const payload_b64=chunks.join("");
+    const data=Buffer.from(payload_b64,"base64");
+    if(Number(receipt.compressed_bytes)!==data.length || createHash("sha256").update(data).digest("hex")!==receipt.sha256)
+      return {ok:false,message:"This copy failed verification. Your local data has not changed."};
+    if(this.getAccessToken()!==token)return this.transferError({status:401,data:{}});
+    progress("Checking and restoring");
+    return {ok:true,backup:{...receipt,payload_b64}};
   }
 
   public async deleteCloudBackup(backupId: string): Promise<any> {
