@@ -171,7 +171,7 @@ export default function AdminHomeScreen() {
       ) : null}
 
       {/* Constant 4-tile navigation grid renders immediately without waiting for network */}
-      <View style={styles.actionGrid}>
+      <TourTarget id="admin.home.quick"><View style={styles.actionGrid}>
         {[
           { path: '/(admin)/live', icon: 'activity', label: 'Live support' },
           { path: '/(admin)/entrance', icon: 'grad', label: 'Entrance' },
@@ -209,7 +209,7 @@ export default function AdminHomeScreen() {
             </Pressable>
           </StaggerItem>
         ))}
-      </View>
+      </View></TourTarget>
 
       <Subtitle
         title="Needs review"

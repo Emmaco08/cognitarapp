@@ -149,21 +149,21 @@ export default function TeacherPapersScreen() {
           title="Papers"
           description={term}
           right={
-            <CircleButton
+            <TourTarget id="teacher.papers.add"><CircleButton
               icon="plus"
               inverted
               accessibilityLabel="Create exam"
               onPress={() => setCreateOpen(true)}
-            />
+            /></TourTarget>
           }
         />
       }
     >
-      <SegmentedTabs
+      <TourTarget id="teacher.papers.tabs"><SegmentedTabs
         options={['All papers', 'Live', 'Inactive']}
         selectedIndex={tab}
         onChange={setTab}
-      />
+      /></TourTarget>
 
       <TourTarget id="teacher.papers.bar">
         <View style={styles.libraryBar}>

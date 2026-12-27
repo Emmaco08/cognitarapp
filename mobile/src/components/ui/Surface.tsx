@@ -1,4 +1,4 @@
-import { useGuideTarget, useGuideSection } from '../tour/GuideTargets';
+import { useGuideTarget } from '../tour/GuideTargets';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Pressable,
@@ -63,9 +63,8 @@ export const Subtitle: React.FC<{
   style?: StyleProp<ViewStyle>;
 }> = ({ title, actionLabel = 'See all', onAction, style }) => {
   const { colors } = useTheme();
-  const region=useGuideSection();
   return (
-    <View ref={region} collapsable={false} style={[styles.subtitleRow, style]}>
+    <View style={[styles.subtitleRow, style]}>
       <Text style={[styles.h3, { color: colors.ink }]}>{title}</Text>
       {onAction ? <LinkButton title={actionLabel} onPress={onAction} muted size={12} /> : null}
     </View>
@@ -561,9 +560,8 @@ export const StatRow: React.FC<{
   stagger?: boolean;
   style?: StyleProp<ViewStyle>;
 }> = ({ items, stagger = true, style }) => {
-  const region=useGuideSection();
   return (
-    <View ref={region} collapsable={false} style={[styles.statsRow, style]}>
+    <View style={[styles.statsRow, style]}>
       {items.map((item, idx) => (
         <StatButtonBox
           key={idx}
@@ -815,9 +813,8 @@ export const Panel: React.FC<{
   style?: StyleProp<ViewStyle>;
 }> = ({ children, bordered = false, style }) => {
   const { colors } = useTheme();
-  const region=useGuideSection();
   return (
-    <View ref={region} collapsable={false}
+    <View
       style={[
         styles.panel,
         bordered

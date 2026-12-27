@@ -59,3 +59,31 @@ it('requires verification before storing opt-in and refuses a device PIN', async
   );
   expect(await authenticate(user)).toBe(false);
 });
+
+it('requires an enrolled strong scanner for returning staff and excludes students', async () => {
+  const read = secure.getItemAsync as jest.Mock;
+  read.mockResolvedValue('yes');
+  (biometrics.getEnrolledLevelAsync as jest.Mock).mockResolvedValueOnce(2);
+  expect(await enabled(user)).toBe(false);
+  expect(await enabled({ ...user, role: 'student' })).toBe(false);
+  expect(await enabled({ ...user, role: 'admin' })).toBe(true);
+  (biometrics.isEnrolledAsync as jest.Mock).mockResolvedValueOnce(false);
+  expect(await enabled(user)).toBe(false);
+});
+it('prevents overlapping automatic prompts and releases the scanner after cancellation', async () => {
+  let finish!: (result: { success: boolean }) => void;
+  (biometrics.authenticateAsync as jest.Mock).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const pending = authenticate(user);
+  expect(await authenticate(user)).toBe(false);
+  finish({ success: false });
+  expect(await pending).toBe(false);
+  (biometrics.authenticateAsync as jest.Mock).mockResolvedValueOnce({
+    success: true,
+  });
+  expect(await authenticate(user)).toBe(true);
+});

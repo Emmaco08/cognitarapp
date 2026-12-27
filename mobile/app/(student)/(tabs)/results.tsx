@@ -19,7 +19,6 @@ import {
   ScreenFrame,
   SegmentedTabs,
   Subtitle,
-  TourTarget,
   usePagination,
 } from '../../../src/components/ui';
 import { StaggerItem } from '../../../src/motion/v11Motion';
@@ -108,7 +107,7 @@ export default function StudentResultsScreen() {
         <GlassResultsSkeleton />
       ) : (
         <>
-          <TourTarget id="student.results.performance">
+          <View>
             <ScoreDial
               average={avg}
               releasedCount={released.length}
@@ -130,7 +129,7 @@ export default function StudentResultsScreen() {
                 }
               }}
             />
-          </TourTarget>
+          </View>
 
           <Subtitle
             title="Transcript"

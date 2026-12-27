@@ -25,7 +25,6 @@ import {
   ScreenFrame,
   SecondaryButton,
   Tag,
-  TourTarget,
 } from '../../../src/components/ui';
 import { ProfilePrintField } from '../../../src/components/art/ProfilePrintField';
 import { EASE_CSS, SealView, StaggerItem } from '../../../src/motion/v11Motion';
@@ -90,7 +89,7 @@ export default function StudentProfileScreen() {
         <PageHead title="Profile" />
       }
     >
-      <TourTarget id="student.profile.top">
+      <View>
         <View style={styles.profileTop}>
           <ProfilePrintField height={isShortHeight ? 92 : 105} />
           <SealView variant="seal" duration={710}>
@@ -142,7 +141,7 @@ export default function StudentProfileScreen() {
             <Text style={[styles.editBtnText, { color: colors.ink }]}>Edit profile</Text>
           </Pressable>
         </View>
-      </TourTarget>
+      </View>
 
 
       <StaggerItem family="student" index={0}>

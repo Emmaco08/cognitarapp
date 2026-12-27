@@ -15,15 +15,15 @@ export default function AdminTabsLayout() {
   const { transition, listeners } = useDockTransition();
   return (
     <Tabs
-      detachInactiveScreens={false}
+      detachInactiveScreens
       screenListeners={listeners}
       screenOptions={{
         headerShown: false,
-        lazy: false,
+        lazy: true,
         freezeOnBlur: false,
         ...transition,
       }}
-      tabBar={(props) => <CustomBottomNav {...props} items={ADMIN_TABS} adminTourDock />}
+      tabBar={(props) => <CustomBottomNav {...props} items={ADMIN_TABS} />}
     >
       <Tabs.Screen name="home" options={{ title: 'Home' }} />
       <Tabs.Screen name="papers" options={{ title: 'Papers' }} />

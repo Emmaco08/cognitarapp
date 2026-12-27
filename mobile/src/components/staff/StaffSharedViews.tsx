@@ -326,6 +326,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
         </TourTarget>
       </StaggerItem>
 
+      <TourTarget id={roleScope+".live.filters"}>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -351,6 +352,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
           );
         })}
       </ScrollView>
+      </TourTarget>
 
       {isLoading && !data && !isTourSample ? (
         <GlassPeopleSkeleton label="Loading active sessions" />

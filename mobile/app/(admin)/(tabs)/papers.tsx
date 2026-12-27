@@ -163,13 +163,13 @@ export default function AdminPapersScreen() {
           description={isError || isPaused ? 'Papers unavailable' : !data ? 'Loading papers...' : `${allExams.length} exam${allExams.length === 1 ? '' : 's'} · ${liveCount} live`}
           right={
             <View style={styles.headRight}>
-              <LinkButton
+              <TourTarget id="admin.papers.select"><LinkButton
                 title={selectMode ? 'Done' : 'Select'}
                 onPress={() => {
                   setSelectMode((v) => !v);
                   setSelectedIds([]);
                 }}
-              />
+              /></TourTarget>
               <CircleButton
                 icon="filter"
                 size={40}

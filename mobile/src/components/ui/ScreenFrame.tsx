@@ -1,4 +1,4 @@
-import { useGuideTarget, GuideButton } from '../tour/GuideTargets';
+import { useViewport, GuideButton } from '../tour/GuideTargets';
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -21,7 +21,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { usePathname, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { NavigationContext, NavigationRouteContext } from '@react-navigation/native';
 import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts } from '../../theme/tokens';
@@ -52,7 +52,6 @@ export const TopBar: React.FC<{
 }> = ({ title, onBack, right, bordered = false }) => {
   const { colors, edge } = useTheme();
   const router = useRouter();
-  const isFocused = useSafeIsFocused();
   const handleBack = () => {
     setNextNavIntent('back');
     if (onBack) return onBack();
@@ -73,10 +72,10 @@ export const TopBar: React.FC<{
     >
       <CircleButton icon="chevron-left" onPress={handleBack} accessibilityLabel="Back" />
       <RiseView
-        y={15}
-        duration={V11_DURATIONS.topTitle}
+        y={5}
+        duration={165}
         curve="css"
-        triggerKey={isFocused ? title : 'blur'}
+        triggerKey={title}
         style={styles.topTitleWrap}
       >
         <Text accessibilityRole="header" numberOfLines={2} style={[styles.topTitle, { color: colors.ink }]}>
@@ -289,15 +288,12 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
   transitionKind = 'default',
   tabEntryNonce = 0,
 }) => {
-  const { colors, edge, width, reduceMotion } = useTheme();
+  const { colors, edge, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const isFocused = useSafeIsFocused();
   const navigation = NavigationContext ? useContext(NavigationContext) : undefined;
-  const inDock = hasBottomNav || navigation?.getState().type === 'tab';
-  const pathname = usePathname();
-  // usePathname() is global, even on hidden tabs. Different instances of
-  // /paper (and different roles' /home routes) must not share scroll state.
-  const routeKey = useContext(NavigationRouteContext)?.key ?? pathname;
+  const fallbackKey = React.useId();
+  const routeKey = useContext(NavigationRouteContext)?.key ?? fallbackKey;
   const tourActive = useTourStore((s) => s.active);
 
   const internalScrollRef = useRef<ScrollView>(null);
@@ -307,8 +303,7 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
   const getScrollOffset = useMotionNavStore((s) => s.getScrollOffset);
   useEffect(() => () => useMotionNavStore.getState().forgetScrollOffset(routeKey), [routeKey]);
 
-  const [focusEpoch, setFocusEpoch] = useState(0);
-  const wasFocusedRef = useRef(isFocused);
+  const focusEpoch = 0;
   const hasBlurredOnceRef = useRef(false);
 
   // Detect stack pops from Android hardware Back / swipe-back gestures via React Navigation beforeRemove
@@ -327,110 +322,44 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     return unsub;
   }, [navigation]);
 
-  // Track focus -> blur -> focus transitions for stack returns ONLY.
-  // Never increment focusEpoch on bottom-nav tab switches so cards never blink, reset to opacity 0, or re-stagger.
-  useEffect(() => {
-    const prev = wasFocusedRef.current;
-    wasFocusedRef.current = isFocused;
-    if (prev && !isFocused) {
-      hasBlurredOnceRef.current = true;
-    } else if (!prev && isFocused && !inDock && !useTourStore.getState().active) {
-      setFocusEpoch((ep) => ep + 1);
-    }
-  }, [isFocused, inDock]);
-
   const isQa =
     Platform.OS === 'web' &&
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('qa') === '1';
 
-  const entryStart = useSharedValue({ x: 0, y: 0, opacity: 1 });
   const progress = useSharedValue(1);
-  const screenX = useSharedValue(0);
-  const screenY = useSharedValue(0);
-  const screenOp = useSharedValue(1);
-
-  const lastEntry = useRef<{ tabNonce: number } | null>(null);
-
-  // Only an arriving screen can consume the intent. Neither a pathname
-  // change on the departing screen nor a focus-epoch update can replay it.
+  const lastEntry = useRef<number | null>(null);
+  // The native stack and dock each own their transitions. Only filters
+  // inside an already-visible page need a second, local animation.
   useLayoutEffect(() => {
-    const settle = () => {
-      progress.value = 1;
-      screenX.value = 0;
-      screenY.value = 0;
-      screenOp.value = 1;
-    };
     if (!isFocused) {
+      hasBlurredOnceRef.current = true;
       lastEntry.current = null;
-      settle();
+      progress.value = 1;
       return;
     }
-    const entered = lastEntry.current;
-    const localSwitch = entered !== null && entered.tabNonce !== tabEntryNonce && tabEntryNonce > 0;
-    lastEntry.current = { tabNonce: tabEntryNonce };
-    const arrival = !entered ? takeArrival(hasBlurredOnceRef.current, hasBottomNav) : null;
-    // Position is state, not an animation. It must survive Reduce Motion.
+    const previous = lastEntry.current;
+    lastEntry.current = tabEntryNonce;
+    const arrival = previous === null ? takeArrival(hasBlurredOnceRef.current, hasBottomNav) : null;
     if (arrival?.intent === 'back' && scroll) {
       const y = getScrollOffset(routeKey);
       if (y > 0) activeScrollRef.current?.scrollTo({ y, animated: false });
     }
-    if (reduceMotion || isQa || transitionKind === 'none' || tourActive || useTourStore.getState().active) {
-      settle();
+    if (reduceMotion || isQa || transitionKind === 'none' || tourActive) {
+      progress.value = 1;
       return;
     }
-    if (!arrival && !localSwitch) return;
-    settle();
-    if (transitionKind === 'copilot-library' || transitionKind === 'copilot-toolbox') {
-      const axis = transitionKind === 'copilot-library' ? screenX : screenY;
-      axis.value = transitionKind === 'copilot-library' ? -Math.round(width * 0.7) : 100;
-      screenOp.value = 0.3;
-      axis.value = withTiming(0, { duration: V11_DURATIONS.copilotMenu, easing: EASE_JS });
-      screenOp.value = withTiming(1, { duration: V11_DURATIONS.copilotMenu, easing: EASE_JS });
-      return;
+    const switchFilter = previous !== null && previous !== tabEntryNonce && tabEntryNonce > 0;
+    if (switchFilter || (Platform.OS === 'web' && arrival && ['push', 'back'].includes(arrival.intent))) {
+      progress.value = 0;
+      progress.value = withTiming(1, { duration: 160, easing: EASE_JS });
     }
+  }, [isFocused, routeKey, tabEntryNonce, transitionKind, hasBottomNav, reduceMotion,
+    tourActive, isQa, scroll, getScrollOffset, activeScrollRef, progress]);
 
-    // The tab navigator blends retained scenes, including their headers.
-    // Don't erase the incoming body and animate it again on focus. Local
-    // People/Classes filters are not route switches and retain their entry.
-    if (inDock && arrival?.intent === 'tab') return;
-    const intent = localSwitch ? 'tab' : arrival?.intent;
-    if (!intent || intent === 'still' || (transitionKind === 'gate' && intent === 'boot')) return;
-
-    // A single UI-thread clock keeps the body and its opacity in lockstep;
-    // the header and bottom dock never inherit the page displacement.
-    const bootHome = transitionKind === 'home' && intent === 'boot';
-    const track = bootHome ? remainingLaunchTrack(V11_DURATIONS.bootBodyDelay, V11_DURATIONS.bootBody) : null;
-    if (track && (useMotionNavStore.getState().bootComplete || !track.duration)) return;
-    entryStart.value = bootHome
-      ? { x: 0, y: 42, opacity: 0 }
-      : intent === 'tab'
-      ? { x: 0, y: 12, opacity: 0.12 }
-      : { x: intent === 'back' ? -32 : 32, y: 0, opacity: 0.12 };
-    progress.value = 0;
-    const animation = withTiming(1, {
-      duration: track?.duration ?? V11_DURATIONS.page,
-      easing: EASE_JS,
-    });
-    progress.value = track?.delay ? withDelay(track.delay, animation) : animation;
-  }, [
-    isFocused, routeKey, tabEntryNonce, transitionKind, hasBottomNav, inDock,
-    reduceMotion, tourActive, isQa, width, scroll, getScrollOffset, activeScrollRef,
-    entryStart, progress, screenX, screenY, screenOp,
-  ]);
-
-  const bodyAnimStyle = useAnimatedStyle(() => {
-    const remaining = 1 - progress.value;
-    const { x, y, opacity } = entryStart.value;
-    return {
-      opacity: 1 - (1 - opacity) * remaining,
-      transform: [{ translateX: x * remaining }, { translateY: y * remaining }],
-    };
-  });
-
-  const screenAnimStyle = useAnimatedStyle(() => ({
-    opacity: screenOp.value,
-    transform: [{ translateX: screenX.value }, { translateY: screenY.value }],
+  const bodyAnimStyle = useAnimatedStyle(() => ({
+    opacity: 0.86 + 0.14 * progress.value,
+    transform: [{ translateY: 6 * (1 - progress.value) }],
   }));
 
   // Never show Android's native SwipeRefreshLayout white circle during automatic background fetches
@@ -471,8 +400,9 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     [routeKey, saveScrollOffset]
   );
 
+  const bounds = useRef<View>(null);
   const body = scroll ? (
-    <Animated.View style={[styles.bodyFlex, bodyAnimStyle]}>
+    <Animated.View ref={bounds} collapsable={false} style={[styles.bodyFlex, bodyAnimStyle]}>
       <ScrollView
         ref={activeScrollRef}
         style={styles.scroll}
@@ -518,8 +448,8 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     </Animated.View>
   );
 
-  const headTarget = useGuideTarget('head');
-  const footTarget = useGuideTarget('foot');
+  const getY = useCallback(() => getScrollOffset(routeKey), [getScrollOffset,routeKey]);
+  useViewport(isFocused && scroll,activeScrollRef,getY,bounds);
   const inner = (
     <ScreenFocusEpochContext.Provider value={focusEpoch}>
       <Animated.View
@@ -529,13 +459,12 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
             backgroundColor: colors.paper,
             paddingTop: insets.top,
           },
-          screenAnimStyle,
         ]}
       >
-        {header && <View ref={headTarget} collapsable={false}>{header}</View>}
+        {header}
         {body}
         {footer ? (
-          <View ref={footTarget} collapsable={false}
+          <View
             style={[
               styles.foot,
               {

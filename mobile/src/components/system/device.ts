@@ -61,3 +61,14 @@ export async function setBiometrics(u: PortalUser, on: boolean) {
   }
   return true;
 }
+
+export async function biometricLabel() {
+  try {
+    const methods = await Local.supportedAuthenticationTypesAsync();
+    if (methods.includes(Local.AuthenticationType.FINGERPRINT))
+      return 'fingerprint unlock';
+    if (methods.includes(Local.AuthenticationType.FACIAL_RECOGNITION))
+      return Platform.OS === 'ios' ? 'Face ID' : 'face unlock';
+  } catch {}
+  return 'biometrics';
+}

@@ -363,13 +363,13 @@ export default function TeacherPaperDeskScreen() {
         <TopBar
           title="Paper details"
           right={
-            <CircleButton
+            <TourTarget id="teacher.paper.actions"><CircleButton
               icon="more"
               size={38}
               iconSize={18}
               accessibilityLabel="Paper actions"
               onPress={() => setActionsOpen(true)}
-            />
+            /></TourTarget>
           }
         />
       }

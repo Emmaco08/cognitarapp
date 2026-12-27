@@ -15,11 +15,11 @@ export default function TeacherTabsLayout() {
   const { transition, listeners } = useDockTransition();
   return (
     <Tabs
-      detachInactiveScreens={false}
+      detachInactiveScreens
       screenListeners={listeners}
       screenOptions={{
         headerShown: false,
-        lazy: false,
+        lazy: true,
         freezeOnBlur: false,
         ...transition,
       }}

@@ -143,7 +143,6 @@ export default function TeacherHomeScreen() {
       </RiseView>
 
       <HeroTiltView>
-        <TourTarget id="teacher.home.hero">
           <View
             style={[
               styles.teachHero,
@@ -158,6 +157,7 @@ export default function TeacherHomeScreen() {
               <Text style={[styles.heroTitle, isCompactWidth && styles.heroTitleCompact]}>
                 Set an <Text style={[styles.accent, isCompactWidth && styles.accentCompact]}>exam.</Text>
               </Text>
+              <TourTarget id="teacher.home.hero" style={styles.heroCta}>
               <PrimaryButton
                 variant="inverted"
                 pill
@@ -165,11 +165,10 @@ export default function TeacherHomeScreen() {
                 title="Create exam"
                 icon="plus"
                 onPress={() => setCreateOpen(true)}
-                style={styles.heroCta}
               />
+              </TourTarget>
             </View>
           </View>
-        </TourTarget>
       </HeroTiltView>
 
 
@@ -181,7 +180,7 @@ export default function TeacherHomeScreen() {
       {loadingTotals ? (
         <GlassStatsSkeleton labels={['Live exams', 'Students', 'Results']} />
       ) : (
-        <StatRow
+        <TourTarget id="teacher.home.totals"><StatRow
           items={[
             {
               value: examsQ.data ? activeCount : '-',
@@ -208,7 +207,7 @@ export default function TeacherHomeScreen() {
               },
             },
           ]}
-        />
+        /></TourTarget>
       )}
 
       <StaggerItem family="teacher" index={0}>

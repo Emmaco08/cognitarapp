@@ -212,7 +212,7 @@ export default function AdminCloudScreen() {
           </View>
 
           <StaggerItem family="admin" index={0}>
-            <Deck style={styles.adCard}>
+            <TourTarget id="admin.cloud.roles"><Deck style={styles.adCard}>
               <ToggleRow
                 title="Teachers"
                 subtitle={serverOn ? (teachersOn ? 'Sign-in enabled' : 'Access paused') : 'Server paused'}
@@ -228,7 +228,7 @@ export default function AdminCloudScreen() {
                 onChange={handleToggleStudents}
                 borderTop
               />
-            </Deck>
+            </Deck></TourTarget>
           </StaggerItem>
 
           <StaggerItem family="admin" index={1}>

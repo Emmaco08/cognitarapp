@@ -19,47 +19,33 @@ import {
   ScreenFrame,
   Subtitle,
   TopBar,
-  TourTarget,
 } from '../../src/components/ui';
 import { SignatureWeave } from '../../src/components/art/SignatureWeave';
 import { StaggerItem } from '../../src/motion/v11Motion';
 import { setNextNavIntent } from '../../src/motion/navigationIntent';
 
-const TOUR_SAMPLE_EXAM: ExamItem = {
-  id: -1,
-  title: 'Biology',
-  subject: 'Biology',
-  target_class: 'SS 3',
-  duration_minutes: 15,
-  question_count: 5,
-  is_active: true,
-  allow_calculator: true,
-};
 
 export default function ExamBriefingScreen() {
   const router = useRouter();
   const isFocused = useIsFocused();
-  const params = useLocalSearchParams<{ examId?: string; tourSample?: string }>();
+  const params = useLocalSearchParams<{ examId?: string }>();
   const { colors, isDark } = useTheme();
   const showToast = useUiStore((s) => s.showToast);
   const beginExam = useSittingStore((s) => s.beginExam);
   const startLock = useRef(false);
 
-  const isTourSample = params.tourSample === '1';
   const examId = Number(params.examId || 0);
 
   const { data, error, isLoading, isFetching, isPaused: queryPaused, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
-    enabled: !isTourSample,
   });
-  const loadingExam = !isTourSample && isLoading && !data;
+  const loadingExam = isLoading && !data;
 
   const exam = useMemo(() => {
-    if (isTourSample) return TOUR_SAMPLE_EXAM;
     const all = [...(data?.active_exams ?? []), ...(data?.available_exams ?? [])];
     return all.find((e) => e.id === examId);
-  }, [data, examId, isTourSample]);
+  }, [data, examId]);
 
   const isResuming = exam?.attempt_status === 'in_progress' || exam?.attempt_status === 'paused';
   const isPaused = exam?.attempt_status === 'paused';
@@ -95,7 +81,7 @@ export default function ExamBriefingScreen() {
   }
 
   const handleStart = async () => {
-    if (isTourSample || loadingExam || startLock.current) return;
+    if (loadingExam || startLock.current) return;
     if (!agreed) {
       showToast('Read and accept the instructions first.');
       return;
@@ -177,7 +163,7 @@ export default function ExamBriefingScreen() {
         </View>
       }
     >
-      <TourTarget id="student.brief.hero">
+      <View>
         <View style={styles.hero}>
           <Svg
             pointerEvents="none"
@@ -229,7 +215,7 @@ export default function ExamBriefingScreen() {
             </View>
           </View>
         </View>
-      </TourTarget>
+      </View>
 
       {exam.subjects && exam.subjects.length > 1 ? (
         <>

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef } from 'react';
-import { StyleProp, ViewStyle } from 'react-native';
+import { StyleProp, ViewStyle, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -171,14 +171,20 @@ export function computeStaggerDelay(family: StaggerFamily, index: number): numbe
  * Staggered entrance wrapper keeping the first frame at progress 0 before paint
  * (backwards fill) so delayed children never flash at their final layout.
  */
-export const StaggerItem: React.FC<{
+type StaggerProps = {
   family: StaggerFamily;
   index: number;
   triggerKey?: string | number;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
-}> = ({ family, index, triggerKey = 0, disabled = false, style, children }) => {
+};
+export const StaggerItem: React.FC<StaggerProps> = (props) =>
+  props.disabled || ['stat', 'student', 'teacher', 'admin'].includes(props.family)
+    ? <View style={props.style}>{props.children}</View>
+    : <AnimatedStaggerItem {...props} />;
+
+const AnimatedStaggerItem: React.FC<StaggerProps> = ({ family, index, triggerKey = 0, disabled = false, style, children }) => {
   const { reduceMotion } = useTheme();
   const focusEpoch = useScreenFocusEpoch();
   const tourActive = useTourStore((s) => s.active);
@@ -188,7 +194,7 @@ export const StaggerItem: React.FC<{
   const entryFamily = initialFamily === 'gateBoot' && family === 'gate' ? initialFamily : family;
   const preset = STAGGER_PRESETS[entryFamily];
   const delay = computeStaggerDelay(entryFamily, index);
-  const skip = ['stat','student','admin'].includes(family) || disabled || reduceMotion || tourActive || useTourStore.getState().active || delay === null;
+  const skip = disabled || reduceMotion || tourActive || useTourStore.getState().active || delay === null;
 
   const progress = useSharedValue(skip ? 1 : 0);
 

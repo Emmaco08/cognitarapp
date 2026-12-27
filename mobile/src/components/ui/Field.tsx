@@ -1,4 +1,3 @@
-import {useGuideSection} from '../tour/GuideTargets';
 import React, { useEffect, useState } from 'react';
 import {
   Pressable,
@@ -91,9 +90,8 @@ export const TextField: React.FC<FieldProps> = ({
   const iconColor = focused || invalid ? colors.ink : colors.muted;
   const hasValue = Boolean(value && String(value).length > 0);
 
-  const region=useGuideSection();
   return (
-    <View ref={region} collapsable={false} style={[styles.wrap, containerStyle]}>
+    <View style={[styles.wrap, containerStyle]}>
       {label || labelRight ? (
         <View style={styles.labelRow}>
           {label ? <Text style={[styles.label, { color: colors.ink }]}>{label}</Text> : <View />}
@@ -178,9 +176,8 @@ export const SelectField: React.FC<SelectFieldProps> = ({
   containerStyle,
 }) => {
   const { colors } = useTheme();
-  const region=useGuideSection();
   return (
-    <View ref={region} collapsable={false} style={[styles.wrap, containerStyle]}>
+    <View style={[styles.wrap, containerStyle]}>
       <Text style={[styles.label, { color: colors.ink, marginBottom: 7 }]}>{label}</Text>
       <ScrollView
         horizontal

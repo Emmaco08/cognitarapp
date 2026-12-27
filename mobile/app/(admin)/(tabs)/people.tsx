@@ -138,7 +138,7 @@ export default function AdminPeopleScreen() {
           title="People"
           description={school?.school_name || 'School directory'}
           right={
-            <CircleButton
+            <TourTarget id="admin.people.add"><CircleButton
               icon="plus"
               accessibilityLabel={`Add ${activeRole}`}
               onPress={() =>
@@ -147,7 +147,7 @@ export default function AdminPeopleScreen() {
                   params: { role: activeRole, mode: 'add' },
                 })
               }
-            />
+            /></TourTarget>
           }
         />
       }

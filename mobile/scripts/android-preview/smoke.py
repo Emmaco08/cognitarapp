@@ -260,9 +260,8 @@ def observe(apk, output):
         shell('dumpsys', 'gfxinfo', PKG, 'reset')
         t0 = time.monotonic()
         shell('input', 'tap', *skip)
-        shell('input', 'tap', *target('Skip tour'))
         target('Help', without='Skip tour')
-        result['school_tour_dismissed'] = True
+        result['school_without_tour'] = True
         result['skip_to_school_observed_ms'] = round((time.monotonic() - t0) * 1000)
         for phase in ('navigation', 'scroll'):
             if phase == 'scroll':

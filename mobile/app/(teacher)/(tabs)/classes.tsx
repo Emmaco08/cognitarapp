@@ -143,7 +143,7 @@ export default function TeacherClassesScreen() {
         />
       ) : (
         <>
-          <ScrollView
+          <TourTarget id="teacher.classes.tabs"><ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.pills}
@@ -173,7 +173,7 @@ export default function TeacherClassesScreen() {
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </ScrollView></TourTarget>
 
           <StaggerItem family="teacher" index={0} triggerKey={activeClass}>
             <TourTarget id="teacher.classes.header">

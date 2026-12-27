@@ -1,4 +1,3 @@
-import { GuideButton, useGuideTarget } from '../tour/GuideTargets';
 import {GlassSkeletonScope,GlassBox} from '../ui/GlassSkeleton';
 import * as Speech from 'expo-speech';
 import * as Clipboard from 'expo-clipboard';
@@ -1489,9 +1488,6 @@ export const CopilotWorkspace: React.FC<{
   const isCompactHeight = height <= 670;
   const isCompactWidth = width <= 354;
   const padH = isCompactWidth ? 16 : 22;
-  const composerGuide = useGuideTarget('foot');
-  const headerGuide = useGuideTarget('head');
-  const welcomeGuide = useGuideTarget('copilot.welcome');
   const headlineSize = isCompactHeight ? 29 : Math.min(41, Math.max(32, Math.round(width * 0.094)));
 
   if (!scopeMatches) return <View style={{ flex:1, backgroundColor:colors.paper }} />;
@@ -1500,7 +1496,7 @@ export const CopilotWorkspace: React.FC<{
     <View style={[styles.root, { backgroundColor: colors.paper }]}>
       <Animated.View style={[styles.mainColumn, mainAsideStyle]}>
         {/* V12 Header: 61dp (48dp compact), leading drawer, centered Copilot v / Private chat, trailing New chat */}
-        <View ref={headerGuide} collapsable={false}
+        <View
           style={[
             styles.header,
             {
@@ -1539,7 +1535,6 @@ export const CopilotWorkspace: React.FC<{
             <Icon name="chevron-down" size={14} color={colors.ink} />
           </Pressable>
 
-          <GuideButton />
           <Pressable
             onPress={handleNewChat}
             accessibilityRole="button"
@@ -1611,7 +1606,7 @@ export const CopilotWorkspace: React.FC<{
                     {greetingText}
                   </Text>
 
-                  <View ref={welcomeGuide} collapsable={false} style={styles.welcomeHeadlineWrap}>
+                  <View style={styles.welcomeHeadlineWrap}>
                     <Text
                       style={[
                         styles.welcomeLine1,
@@ -2120,7 +2115,7 @@ export const CopilotWorkspace: React.FC<{
             <Pressable onPress={stopAudio} accessibilityLabel="Stop reading" hitSlop={10} style={{padding:7}}><Icon name="x" size={19} color={colors.paper}/></Pressable>
           </Animated.View>}
           {/* V12 Composer (15dp horizontal inset, 11dp bottom, 27dp radius) */}
-          <View ref={composerGuide} collapsable={false} style={[styles.composerOuter, { paddingHorizontal: isCompactWidth ? 10 : 15 }]}>
+          <View style={[styles.composerOuter, { paddingHorizontal: isCompactWidth ? 10 : 15 }]}>
             <View
               style={[
                 styles.composerBox,

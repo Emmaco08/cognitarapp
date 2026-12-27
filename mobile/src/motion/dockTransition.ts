@@ -4,7 +4,7 @@ import type { BottomTabNavigationOptions } from '@react-navigation/bottom-tabs';
 import { useTheme } from '../theme/ThemeContext';
 import { useTourStore } from '../stores/tourStore';
 
-export const DOCK_DURATION = 220;
+export const DOCK_DURATION = 175;
 
 // Navigation owns the previous/current pair and reverses the same progress
 // values if another tab is pressed. Only opacity and scale run on that clock.
@@ -30,7 +30,7 @@ export function dockTransition(disabled: boolean, interrupted = false): BottomTa
         transform: [{
           scale: progress.interpolate({
             inputRange: [-1, 0, 1],
-            outputRange: [1.014, 1, 1.014],
+            outputRange: [1.004, 1, 1.004],
             extrapolate: 'clamp',
           }),
         }],

@@ -1,5 +1,4 @@
 import { StaffGuard } from '../src/components/system/StaffGuard';
-import { ScreenTour } from '../src/components/tour/ScreenTour';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
@@ -13,7 +12,6 @@ import { appQueryClient, prefetchRoleWorkspace } from '../src/api/queryClient';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeContext';
 import { useAuthStore } from '../src/stores/authStore';
 import { useCopilotStore } from '../src/stores/copilotStore';
-import { useTourStore } from '../src/stores/tourStore';
 import { ToastNotice } from '../src/components/ui/ToastNotice';
 import { OfflineGate } from '../src/components/system/OfflineGate';
 import { NotificationSheet } from '../src/components/system/NotificationSheet';
@@ -33,7 +31,6 @@ function AppShell() {
   const hydrated = useAuthStore((s) => s.hydrated);
   const user = useAuthStore((s) => s.user);
   const hydrateCopilot = useCopilotStore((s) => s.hydrateForAccount);
-  const hydrateTour = useTourStore((s) => s.hydrateForAccount);
   const setNavIntent = useMotionNavStore((s) => s.setIntent);
   const markBootComplete = useMotionNavStore((s) => s.markBootComplete);
   const [fontsLoaded, setFontsLoaded] = useState(false);
@@ -106,7 +103,6 @@ function AppShell() {
   useEffect(() => {
     if (!sessionChecked) return;
     if (user) {
-      hydrateTour(user.school_code, user.role, user.username).catch(() => {});
       if (user.role !== 'student') {
         hydrateCopilot(user.school_code, user.role, user.username).catch(() => {});
       } else {
@@ -116,7 +112,7 @@ function AppShell() {
     } else {
       resetCopilotSession();
     }
-  }, [sessionChecked, user?.school_code, user?.role, user?.username, hydrateTour, hydrateCopilot, resetCopilotSession]);
+  }, [sessionChecked, user?.school_code, user?.role, user?.username, hydrateCopilot, resetCopilotSession]);
 
   return (
     <View onLayout={() => setRootLaidOut(true)} style={{ flex: 1, backgroundColor: colors.paper }}>
@@ -144,7 +140,6 @@ function AppShell() {
       />}
       {routesReady && <>
       {!locked && <NotificationSheet />}
-      {!locked && <ScreenTour ready={launchMode === 'none'} />}
 
       <OfflineGate />
       <ToastNotice />

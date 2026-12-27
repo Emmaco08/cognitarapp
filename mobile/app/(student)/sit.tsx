@@ -1,4 +1,3 @@
-import { GuideButton } from '../../src/components/tour/GuideTargets';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
@@ -17,7 +16,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { ExamQuestion } from '../../src/api';
@@ -35,7 +34,6 @@ import {
   PrimaryButton,
   SecondaryButton,
   SegmentedTabs,
-  TourTarget,
 } from '../../src/components/ui';
 import { InlineMathText } from '../../src/components/exam/InlineMathText';
 import { CalculatorSheet } from '../../src/components/exam/CalculatorSheet';
@@ -53,53 +51,6 @@ import { setNextNavIntent } from '../../src/motion/navigationIntent';
 
 const FINAL_MINUTE_NOTICE = 'Final minute: your answers will submit automatically.';
 
-const SAMPLE_TOUR_QUESTIONS: ExamQuestion[] = [
-  {
-    id: -101,
-    question_text: 'Which structure controls what enters and leaves a cell?',
-    option_a: 'Cell wall',
-    option_b: 'Cell membrane',
-    option_c: 'Nucleus',
-    option_d: 'Cytoplasm',
-    subject_name: 'Biology',
-  },
-  {
-    id: -102,
-    question_text: 'Which factor did the class keep constant?',
-    option_a: 'Light intensity',
-    option_b: 'Plant height',
-    option_c: 'Water supply',
-    option_d: 'Leaf count',
-    subject_name: 'Biology',
-  },
-  {
-    id: -103,
-    question_text: 'What is the shape of the DNA molecule?',
-    option_a: 'Single strand',
-    option_b: 'Double helix',
-    option_c: 'Triple helix',
-    option_d: 'Closed ring',
-    subject_name: 'Biology',
-  },
-  {
-    id: -104,
-    question_text: 'Which organelle releases energy during aerobic respiration?',
-    option_a: 'Ribosome',
-    option_b: 'Chloroplast',
-    option_c: 'Vacuole',
-    option_d: 'Mitochondrion',
-    subject_name: 'Biology',
-  },
-  {
-    id: -105,
-    question_text: 'Which tissue carries water from the roots of a plant?',
-    option_a: 'Xylem',
-    option_b: 'Phloem',
-    option_c: 'Cambium',
-    option_d: 'Epidermis',
-    subject_name: 'Biology',
-  },
-];
 
 export function formatExamClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -563,8 +514,6 @@ function SubjectChip({
 
 export default function ExamSittingScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ tourSample?: string }>();
-  const isTourSample = params.tourSample === '1';
   const insets = useSafeAreaInsets();
   const { colors, edge, width, reduceMotion, isCompactWidth } = useTheme();
   const showToast = useUiStore((s) => s.showToast);
@@ -665,14 +614,14 @@ export default function ExamSittingScreen() {
   // One route change for all receipts: timer, manual submit, invigilator,
   // answer sync, or a reconnect while another screen has focus.
   useEffect(() => {
-    if (isTourSample || !receipt || routed.current) return;
+    if (!receipt || routed.current) return;
     routed.current = true;
     // A late resume can otherwise leave the timer warning covering the receipt.
     const ui = useUiStore.getState();
     if (ui.toastMessage === FINAL_MINUTE_NOTICE) ui.clearToast();
     setNextNavIntent('tab');
     router.replace('/(student)/finished' as any);
-  }, [isTourSample, receipt, router]);
+  }, [receipt, router]);
 
   const submitExpired = useCallback(() => {
     nextRetry.current = Date.now() + 12000;
@@ -682,7 +631,7 @@ export default function ExamSittingScreen() {
   }, [submitExam]);
 
   useEffect(() => {
-    if (isTourSample || !exam || receipt || isPaused) return;
+    if (!exam || receipt || isPaused) return;
     const tick = () => {
       const left = tickSecond();
       if (left <= 60 && left > 0 && !warnedFinalMinRef.current) {
@@ -697,10 +646,10 @@ export default function ExamSittingScreen() {
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [isTourSample, exam, receipt, isPaused, tickSecond, submitExpired, showToast, offline, locked]);
+  }, [exam, receipt, isPaused, tickSecond, submitExpired, showToast, offline, locked]);
 
   useEffect(() => {
-    if (isTourSample || !exam || receipt) return;
+    if (!exam || receipt) return;
     const heartbeat = () => {
       const state = useSittingStore.getState();
       if (state.isPaused || state.accessBlocked || state.warningsCount >= state.maxWarnings || state.remainingSeconds > 0) void syncNow();
@@ -714,17 +663,17 @@ export default function ExamSittingScreen() {
       clearInterval(id);
       sub.remove();
     };
-  }, [isTourSample, exam, receipt, syncNow]);
+  }, [exam, receipt, syncNow]);
 
   // Coalesce rapid edits, including changes made during an earlier save.
   useEffect(() => {
-    if (isTourSample || !exam || !syncPending || receipt) return;
+    if (!exam || !syncPending || receipt) return;
     const id = setTimeout(() => { void syncNow(); }, 450);
     return () => clearTimeout(id);
-  }, [answers, isTourSample, exam, syncPending, receipt, syncNow]);
+  }, [answers, exam, syncPending, receipt, syncNow]);
 
   useEffect(() => {
-    if (isTourSample || !exam || !exam.anti_cheat_enabled) return;
+    if (!exam || !exam.anti_cheat_enabled) return;
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'background' && !isPaused) {
         syncNow({ warning_event: 'app_backgrounded' }).catch(() => {});
@@ -744,10 +693,9 @@ export default function ExamSittingScreen() {
         document.removeEventListener('visibilitychange', onWebVis);
       }
     };
-  }, [isTourSample, exam, isPaused, syncNow]);
+  }, [exam, isPaused, syncNow]);
 
   useEffect(() => {
-    if (isTourSample) return;
     if (warningsCount > prevWarningsRef.current) {
       showToast(
         `Focus warning ${warningsCount} of ${maxWarnings} recorded. Stay on this exam screen.`,
@@ -755,12 +703,12 @@ export default function ExamSittingScreen() {
       );
     }
     prevWarningsRef.current = warningsCount;
-  }, [warningsCount, maxWarnings, isTourSample, showToast]);
+  }, [warningsCount, maxWarnings, showToast]);
 
-  const questions = isTourSample ? SAMPLE_TOUR_QUESTIONS : storeQuestions;
-  const activeExamName = isTourSample ? 'Biology' : exam?.title || 'Exam';
-  const allowCalculator = isTourSample ? true : exam?.allow_calculator !== false;
-  const clockSeconds = isTourSample ? 872 : remainingSeconds;
+  const questions = storeQuestions;
+  const activeExamName = exam?.title || 'Exam';
+  const allowCalculator = exam?.allow_calculator !== false;
+  const clockSeconds = remainingSeconds;
   const currentQ = questions[currentIndex] ?? questions[0];
 
   const subjectGroups = useMemo(() => {
@@ -802,10 +750,8 @@ export default function ExamSittingScreen() {
 
   const answeredCount = useMemo(
     () =>
-      isTourSample
-        ? 1
-        : questions.filter((q) => Boolean(answers[String(q.id)])).length,
-    [isTourSample, questions, answers]
+      questions.filter((q) => Boolean(answers[String(q.id)])).length,
+    [questions, answers]
   );
   const blankCount = Math.max(0, questions.length - answeredCount);
   const flaggedCount = flagged.length;
@@ -821,7 +767,7 @@ export default function ExamSittingScreen() {
   }));
 
   const handleChooseOption = (optionKey: string, optionText: string) => {
-    if (isTourSample || !currentQ) return;
+    if (!currentQ) return;
     // Regular exams grade by canonical option text; JAMB standardized exams grade by option letter ('A'..'E').
     const answerValue =
       currentQ.option_values?.[optionKey] ?? (exam?.is_jamb ? optionKey : optionText);
@@ -833,7 +779,7 @@ export default function ExamSittingScreen() {
   };
 
   const handleToggleFlag = () => {
-    if (isTourSample || !currentQ) return;
+    if (!currentQ) return;
     toggleFlag(currentQ.id);
     if (!reduceMotion) {
       flagScale.value = 0.82;
@@ -842,7 +788,7 @@ export default function ExamSittingScreen() {
   };
 
   const handleSubmit = async () => {
-    if (isTourSample || isSubmitting) return;
+    if (isSubmitting) return;
     setSubmitError('');
     try {
       await submitExam(tickSecond() === 0);
@@ -862,7 +808,7 @@ export default function ExamSittingScreen() {
     }
   };
 
-  if (!isTourSample && exam && locked && !receipt) {
+  if (exam && locked && !receipt) {
     return (
       <View style={[styles.pauseCenter, { backgroundColor: colors.paper }]}>
         <Icon name="shield" size={38} color={colors.ink} />
@@ -883,7 +829,7 @@ export default function ExamSittingScreen() {
   }
 
   // Paused View (exact V11 holdCenter screen with 14-ring M037 breatheHold + M038 860ms seal)
-  if (!isTourSample && isPaused) {
+  if (isPaused) {
     return (
       <View
         style={[
@@ -952,7 +898,7 @@ export default function ExamSittingScreen() {
     );
   }
 
-  if (!isTourSample && exam && remainingSeconds <= 0 && !receipt) {
+  if (exam && remainingSeconds <= 0 && !receipt) {
     return (
       <View style={[styles.pauseCenter, { backgroundColor: colors.paper }]}>
         <TickingWatch seconds={0} urgent ink={colors.ink} paper={colors.paper} reduceMotion={reduceMotion} />
@@ -1013,10 +959,9 @@ export default function ExamSittingScreen() {
     ...(currentQ.option_e ? [{ key: 'E', text: currentQ.option_e }] : []),
   ].filter((o) => Boolean(o.text));
 
-  const selectedRaw = isTourSample ? 'B' : answers[String(currentQ.id)];
+  const selectedRaw = answers[String(currentQ.id)];
   const isOptionSelected = (opt: { key: string; text: string }) => {
     if (!selectedRaw) return false;
-    if (isTourSample) return opt.key === 'B';
     const expectedVal = currentQ.option_values?.[opt.key] ?? (exam?.is_jamb ? opt.key : opt.text);
     return selectedRaw === expectedVal;
   };
@@ -1033,15 +978,14 @@ export default function ExamSittingScreen() {
   return (
     <View style={[styles.root, { backgroundColor: colors.paper, paddingTop: insets.top }]}>
       {/* Exam Header (student.css lines 42-49): bare ticking watch + solid black pill Submit */}
-      <TourTarget id="student.sit.head">
+      <View>
         <View style={[styles.examHead, { paddingHorizontal: edge }]}>
           <View style={styles.headLeft}>
             <CircleButton
               icon="chevron-left"
               accessibilityLabel="Leave exam"
-              onPress={() => (isTourSample ? null : setLeaveOpen(true))}
+              onPress={() => (setLeaveOpen(true))}
             />
-            <GuideButton />
           </View>
 
           <TickingWatch
@@ -1054,7 +998,7 @@ export default function ExamSittingScreen() {
 
           <View style={styles.headRight}>
             <Pressable
-              onPress={() => (isTourSample ? null : setSubmitOpen(true))}
+              onPress={() => (setSubmitOpen(true))}
               accessibilityRole="button"
               style={({ pressed }) => [
                 styles.doneBtn,
@@ -1068,9 +1012,9 @@ export default function ExamSittingScreen() {
             </Pressable>
           </View>
         </View>
-      </TourTarget>
+      </View>
 
-      {!isTourSample && (offline || syncError || (localSaveError && syncPending)) ? (
+      {(offline || syncError || (localSaveError && syncPending)) ? (
         <View style={[styles.connection, { backgroundColor: colors.wash, marginHorizontal: edge }]}>
           <Icon name={localSaveError ? 'alert' : 'wifi'} size={16} color={colors.ink} />
           <Text accessibilityLiveRegion="polite" testID="exam-connection"
@@ -1259,7 +1203,7 @@ export default function ExamSittingScreen() {
                   : answeredCount > 0 ? 'Answers saved' : 'Answers save automatically'}
               </Text>
             </View>
-            {!isTourSample && !offline && !isSyncing && (syncError || (localSaveError && syncPending)) ? (
+            {!offline && !isSyncing && (syncError || (localSaveError && syncPending)) ? (
               <SecondaryButton compact title="Retry sync" onPress={() => void syncNow()} style={{ alignSelf: 'center', marginTop: 10 }} />
             ) : null}
           </ShiftItem>
@@ -1267,7 +1211,7 @@ export default function ExamSittingScreen() {
       </Animated.View>
 
       {/* Bottom 4-Control Exam Dock (student.css lines 75-78: 50x50 rounded-17 squares + rounded-18 primary) */}
-      <TourTarget id="student.sit.dock">
+      <View>
         <View
           style={[
             styles.examDock,
@@ -1298,7 +1242,7 @@ export default function ExamSittingScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() => !isTourSample && setMapOpen(true)}
+            onPress={() => setMapOpen(true)}
             accessibilityRole="button"
             accessibilityLabel="Question map"
             style={({ pressed }) => [
@@ -1316,7 +1260,7 @@ export default function ExamSittingScreen() {
 
           {allowCalculator ? (
             <Pressable
-              onPress={() => !isTourSample && setCalcOpen(true)}
+              onPress={() => setCalcOpen(true)}
               accessibilityRole="button"
               accessibilityLabel="Calculator"
               style={({ pressed }) => [
@@ -1337,14 +1281,13 @@ export default function ExamSittingScreen() {
             title={isLast ? 'Review' : 'Next'}
             icon={isLast ? 'check' : 'arrow'}
             onPress={() => {
-              if (isTourSample) return;
               if (isLast) setSubmitOpen(true);
               else setCurrentIndex(currentIndex + 1);
             }}
             style={{ flex: 1, marginLeft: 4 }}
           />
         </View>
-      </TourTarget>
+      </View>
 
       {/* Question Map Sheet */}
       <BottomSheet visible={mapOpen} title="Question map" onClose={() => setMapOpen(false)}>

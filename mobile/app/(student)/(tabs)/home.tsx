@@ -34,7 +34,6 @@ import {
   Subtitle,
   Tag,
   TextField,
-  TourTarget,
 } from '../../../src/components/ui';
 import { SignatureWeave } from '../../../src/components/art/SignatureWeave';
 import { ClearSkyCard } from '../../../src/components/exam/ClearSkyCard';
@@ -230,7 +229,7 @@ export default function StudentHomeScreen() {
       ) : data ? (
         <>
           <View style={styles.heroWrap}>
-            <TourTarget id="student.home.hero">
+            <View>
               {featured ? (
                 <View
                   {...(countPapers > 1 ? heroPan.panHandlers : {})}
@@ -354,7 +353,7 @@ export default function StudentHomeScreen() {
                   }}
                 />
               )}
-            </TourTarget>
+            </View>
           </View>
 
           <StatRow

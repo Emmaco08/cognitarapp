@@ -18,7 +18,6 @@ import {
   ScreenFrame,
   SegmentedTabs,
   Tag,
-  TourTarget,
   usePagination,
 } from '../../../src/components/ui';
 import { SignatureWeave } from '../../../src/components/art/SignatureWeave';
@@ -122,13 +121,13 @@ export default function StudentExamsScreen() {
       onRefresh={() => refetch()}
       header={<PageHead title="My exams" description={termLabel} />}
     >
-      <TourTarget id="student.exams.tabs">
+      <View>
         <SegmentedTabs
           options={['Available', 'In progress', 'Completed']}
           selectedIndex={tab}
           onChange={setTab}
         />
-      </TourTarget>
+      </View>
 
       {error || isPaused ? (
         <StudentLoadIssue error={error} retry={refetch} busy={isFetching} stale={!!data} testID="exams-retry" />
