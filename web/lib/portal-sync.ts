@@ -1,3 +1,4 @@
+import {readBackup} from "./backup-transfer";
 import zlib from "node:zlib";
 import { getSql } from "./db";
 import { ensurePortalAuthoringSchema, ensurePortalCeSchema, ensurePortalCopilotSchema, ensurePortalV221Schema } from "./portal-schema";
@@ -1740,13 +1741,13 @@ export async function syncLatestCloudBackupToPortal(schoolId: string, backupId?:
   const sql = getSql();
   const rows = backupId
     ? await sql`
-        SELECT id, filename, payload_b64
+        SELECT id, filename, compressed_bytes, sha256
         FROM cloud_exam_backups
         WHERE school_id = ${schoolId}::uuid AND id = ${backupId}::uuid
         LIMIT 1
       `
     : await sql`
-        SELECT id, filename, payload_b64
+        SELECT id, filename, compressed_bytes, sha256
         FROM cloud_exam_backups
         WHERE school_id = ${schoolId}::uuid
         ORDER BY created_at DESC
@@ -1756,7 +1757,7 @@ export async function syncLatestCloudBackupToPortal(schoolId: string, backupId?:
     throw new Error("No cloud database backup found yet. Upload a backup from CogniTara Studio Desktop first.");
   }
   const row = rows[0] as Record<string, any>;
-  const buf = Buffer.from(String(row.payload_b64 || ""), "base64");
+  const buf = await readBackup(schoolId,row.id,Number(row.compressed_bytes),row.sha256);
   const summary = await syncSqliteBufferToOnlinePortal({
     schoolId,
     rawOrGzipBuffer: buf,
