@@ -5,7 +5,12 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ["sql.js"],
   async redirects() {
+    const portal = [{ type: "host" as const, value: "portal\\..*" }];
     return [
+      ...["/", "/student", "/teacher", "/admin"].map(source => ({
+        source, has: portal, destination: "/campus", permanent: false,
+      })),
+      { source: "/s/:code", has: portal, destination: "/campus?school=:code", permanent: false },
       {
         source: "/portal",
         has: [{ type: "host", value: "portal\\..*" }],
@@ -35,6 +40,7 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return {
       beforeFiles: [
+        { source: "/campus", destination: "/campus/index.html" },
         // Host-isolated Online Exam Portal exclusively on portal.cognitara.net
         // Zero Edge Middleware invocations on Free Vercel Hobby!
         {
@@ -103,6 +109,11 @@ const nextConfig: NextConfig = {
           missing: [{ type: "host", value: "portal\\..*" }],
           destination: "/__not_found__",
         },
+      ],
+      // Never rewrite missing chunks into HTML. Preserve existing exam invite links.
+      afterFiles: [
+        { source: "/campus/:role(teacher|student|admin)/:rest*", destination: "/campus/index.html" },
+        { source: "/campus/:auth(login|school|register|intro|pending)", destination: "/campus/index.html" },
       ],
     };
   },

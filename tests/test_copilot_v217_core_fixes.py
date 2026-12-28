@@ -102,6 +102,12 @@ def test_generate_questions_does_not_let_subject_chemistry_hijack_testing(tmp_pa
         }
 
     def fake_gen_questions(*args, **kwargs):
+        # The model proposed two despite a ten-question request. Verify the
+        # missing eight are recovered without changing the intended paper.
+        if kwargs["count"] == 8:
+            return [dict(question=f"Which element has atomic number {i}?", option1="H", option2="O",
+                         option3="N", option4="C", answer="A") for i in range(11, 19)]
+        assert kwargs["count"] == 10
         return [
             {
                 "question": "What is the atomic number of Carbon?",
@@ -140,6 +146,7 @@ def test_generate_questions_does_not_let_subject_chemistry_hijack_testing(tmp_pa
     done = [e["payload"] for e in events if e.get("event") == "done"][-1]
     assert done["ok"] is True
     qp = done["question_patch"]
+    assert len(qp["ops"]) == 10
     assert qp["target_exam_id"] == 20
     assert qp["exam_name"] == "Testing"
     assert qp["section_name"] == "Section A"

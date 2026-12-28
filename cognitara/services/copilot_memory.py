@@ -253,6 +253,23 @@ def _normalize_source(source: Any) -> str:
     return s if s in ALLOWED_MEMORY_SOURCES else "auto"
 
 
+def actor_controls(conn, actor, patch=None):
+    """Keep local consent independent of legacy synced recall preferences."""
+    enabled = get_memory_enabled(conn, actor)
+    conn.execute("""CREATE TABLE IF NOT EXISTS copilot_local_controls (
+        role TEXT NOT NULL, actor_id INTEGER NOT NULL, learning INTEGER NOT NULL,
+        recent INTEGER NOT NULL, PRIMARY KEY(role, actor_id))""")
+    key = (actor.role, int(actor.user_id))
+    row = conn.execute("SELECT learning,recent FROM copilot_local_controls WHERE role=? AND actor_id=?", key).fetchone()
+    learning, recent = (bool(row[0]), bool(row[1])) if row else (False, True)
+    if patch:
+        learning = patch.get("allow_learning", learning)
+        recent = patch.get("allow_recent_context", recent)
+        conn.execute("INSERT OR REPLACE INTO copilot_local_controls VALUES(?,?,?,?)", (*key, learning, recent))
+        enabled = set_memory_enabled(conn, actor, patch.get("allow_recall", patch.get("memory_enabled", enabled)))
+    return dict(memory_enabled=enabled, allow_recall=enabled, allow_learning=learning, allow_recent_context=recent)
+
+
 def get_memory_enabled(conn: sqlite3.Connection, actor: ActorContext) -> bool:
     ensure_copilot_memory_tables(conn)
     row = conn.execute(

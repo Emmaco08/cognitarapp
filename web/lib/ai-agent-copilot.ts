@@ -1447,7 +1447,7 @@ export async function* runPortalAgentCopilot(params: {
       if(!extra?.ok)break;
       valid=distinctQuestions([...valid,...extra.questions],count);
     }
-    if (!valid.length || (isMobileSurface && valid.length!==count)) {
+    if (valid.length !== count) {
       return {
         ok:true, mode:"local", proposed_actions:[], question_patch:null,
         reply_markdown:genRes.ok ? "I could verify only "+valid.length+" of "+count+" distinct questions. Nothing was added." :
@@ -1832,6 +1832,10 @@ export async function* runPortalAgentCopilot(params: {
   }
 
   const counts=questionBatches(cleanMsg);
+  if (request.generation && counts.includes(0)) {
+    yield {event:"done",payload:{ok:true,mode:"local",reply_markdown:"How many questions should I prepare? Choose between 1 and 25.",proposed_actions:[]}};
+    return;
+  }
   const compound=/\b(?:then|also|after that|and (?:generate|draft|write|prepare|create|add|make|start|set|check|show|compare|give|list|update|rename|delete|publish|explain))\b|[;\n]/i.test(cleanMsg);
   if (isMobileSurface && params.actor.role==='teacher' && !attachmentsList.length && !ctx.web_search_requested) {
     const destination=matchPortalTargetExam(cleanMsg,ctx,actorProfile as any,undefined,undefined,undefined,params.history,wsLive,params.actor.role);
@@ -1876,7 +1880,7 @@ export async function* runPortalAgentCopilot(params: {
         } catch {return [];}
       }));
       const ops=results.flat();
-      const unique=new Set(ops.map(op=>String(op.question["question"]).toLowerCase().trim().replace(/\s+/g,' ')));
+      const unique=new Set(ops.map(op=>String(op.question.question).normalize("NFC").replace(/^\s*(?:Q(?:uestion)?\s*)?\d+[.)]\s+/i,"").toLowerCase().trim().replace(/\s+/g," ")));
       if(ops.length!==total || unique.size!==total){
         yield {event:'done',payload:{...ask("I verified "+unique.size+" of "+total+" distinct questions. Nothing was added.").payload,
           followup_mode:"yes_no",closing_question:"Retry both the generation and section checks?",followups:[{label:"Yes",prompt:cleanMsg}]}};

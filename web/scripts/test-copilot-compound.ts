@@ -41,6 +41,9 @@ async function turn(message:string) {
 }
 async function test(){
   global.fetch=async()=>Response.json({choices:[{message:{content:JSON.stringify(mock)}}]});
+  assert.deepEqual(questionBatches("Grade 12 maths questions"),[]);
+  assert.deepEqual(questionBatches("Generate twenty-one calculus questions and four physics MCQs"),[21,4]);
+  assert.deepEqual(questionBatches("Add twelve questions to section 2"),[12]);
   assert.deepEqual(questionBatches(message),[5,20]);
   assert.equal(validateBatches(groups,[20,5],[],message),null);
   const result=await turn(message);

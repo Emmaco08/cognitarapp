@@ -5282,9 +5282,39 @@
     syncBodyDockClasses();
   }
 
+  // Keep the current exam page mounted while the shared mobile workspace is open.
+  var workspace = null;
+  function toggleWorkspace() {
+    if (workspace) { workspace.close(); return; }
+    var ctx = inferRouteContext();
+    var dialog = document.createElement("dialog");
+    workspace = dialog;
+    dialog.setAttribute("aria-label", "Copilot");
+    dialog.className = "ct-workspace";
+    dialog.innerHTML = '<div class="ct-workspace-bar"><button type="button">← Back to Studio</button><button type="button">Classic tools</button></div><iframe title="Copilot"></iframe>';
+    var frame = dialog.querySelector("iframe");
+    var buttons = dialog.querySelectorAll("button");
+    var classic = false;
+    buttons[0].onclick = function () { dialog.close(); };
+    buttons[1].onclick = function () { classic = true; dialog.close(); };
+    dialog.onclose = function () {
+      workspace = null;
+      dialog.remove();
+      if (classic) openPane();
+    };
+    frame.src = "/campus/assistant" + (ctx.exam_id ? "?examId=" + encodeURIComponent(ctx.exam_id) : "");
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    frame.onload = function () {
+      if (frame.contentDocument) frame.contentDocument.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && !event.defaultPrevented) dialog.close();
+      });
+    };
+  }
+
   function togglePane() {
     if (state.open) closePane();
-    else openPane();
+    else toggleWorkspace();
   }
 
   function mountStagedLauncher(mountEl, opts) {

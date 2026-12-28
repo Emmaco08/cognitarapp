@@ -5,11 +5,7 @@ export function isSocialTurn(text: string) {
 }
 
 export function questionRequest(text: string) {
-  const quantity = /\b(\d{1,3}|twenty(?:[ -](?:one|two|three|four|five))?|ten|fifteen|five)\s+(?:(?:more|new|extra|additional|different|original|objective|multiple[- ]choice|mcq|easy|hard|medium|short|exam|[a-z][a-z'-]*)\s+){0,6}(?:questions?|mcqs?|items?)\b/i.exec(text);
-  const words = ['twenty','twenty one','twenty two','twenty three','twenty four','twenty five'];
-  const value = quantity?.[1].toLowerCase().replace('-', ' ') || '';
-  const count = !value ? 0 : /^\d+$/.test(value) ? Number(value) :
-    value==='five'?5:value==='ten'?10:value==='fifteen'?15:20+words.indexOf(value);
+  const count = questionBatches(text)[0] ?? 0;
   const generation = /\b(?:generate|draft|prepare|write|make|create|set|add|give me|produce)\b/i.test(text)
     && /\b(?:questions?|mcqs?|items?)\b/i.test(text)
     && !/\b(?:do not|don't|never|how (?:do|can|to)|explain how|why|instead of|without generating|review|delete|remove|replace|rewrite|edit|translate|explain these|from (?:my|the) (?:bank|file)|these questions|existing questions)\b/i.test(text);
@@ -39,9 +35,14 @@ export function separateFollowup(text:string) {
 }
 
 // Collect each explicit quantity independently. Never treat section indices as counts.
+const units = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ");
+const numberNames = [...units, ...units.slice(1,10).map(unit => "twenty " + unit)];
+const numbers = [...numberNames].reverse().join("|").replaceAll(" ", "[ -]");
+const quantity = new RegExp(String.raw`\b(\d{1,4}|${numbers})\s+(?:(?!and\b|section\b|questions?\b|or\b)[a-zA-Z'-]+\s+){0,9}(?:questions?|mcqs?|items?)\b`, "ig");
 export function questionBatches(text:string) {
-  const groups=Array.from(text.matchAll(/\b(\d{1,3}|twenty|ten|five|fifteen)\s+(?:(?!and\b|section\b|questions?\b)[a-zA-Z'-]+\s+){0,9}(?:questions?|mcqs?|items?)\b/gi));
-  return groups.map(m=>Number(m[1]) || ({five:5,ten:10,fifteen:15,twenty:20} as Record<string,number>)[m[1].toLowerCase()]);
+  return Array.from(text.matchAll(quantity))
+    .filter(m=>!/\b(?:grade|section|year|class|ss|jss|paper|form|term)\s*$/i.test(text.slice(0,m.index)))
+    .map(m=>/^\d+$/.test(m[1]) ? Number(m[1]) : numberNames.indexOf(m[1].toLowerCase().replace("-"," ")));
 }
 
 export function validateBatches(plan:unknown, counts:number[], sections:string[], message:string) {

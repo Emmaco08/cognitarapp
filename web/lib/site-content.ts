@@ -15,6 +15,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.28.0",
+    date: "December 28, 2026",
+    title: "Copilot across Studio and the school portal",
+    summary: "Teachers and administrators can use the mobile Copilot workspace in their browser.",
+    newItems: [
+      "Open Copilot from a Studio dashboard without leaving your current page.",
+      "Choose whether Copilot recalls preferences, learns from conversations or uses recent chats for suggestions.",
+    ],
+    improvedItems: [
+      "Review question groups in one draft before saving them.",
+      "Check for missing questions, duplicate wording and incomplete choices.",
+      "Keep your current paper in context without repeating a previous action when you say hello.",
+    ],
+  },
+  {
     version: "v2.27.0",
     date: "December 27, 2026",
     title: "Backups and exam results",

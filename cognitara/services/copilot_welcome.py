@@ -273,6 +273,7 @@ def _state_fingerprint(snapshot: Dict[str, Any]) -> str:
     key_obj = {
         "r": snapshot.get("role"),
         "tb": snapshot.get("time_bucket"),
+        "titles": snapshot.get("recent_thread_titles", []),
         "pt": snapshot.get("page_type"),
         "ex": snapshot.get("current_exam_name"),
         "te": snapshot.get("total_exams"),
@@ -636,6 +637,7 @@ def _sanitize_ai_welcome(raw_ai: Dict[str, Any], snapshot: Dict[str, Any], fallb
         if len(cleaned) >= 4:
             break
 
+    ai_count = len(cleaned)
     # Top up to at least 3 starters from deterministic live-state fallback if AI returned fewer
     for fb_s in fallback["starters"]:
         if len(cleaned) >= 3:
@@ -649,6 +651,7 @@ def _sanitize_ai_welcome(raw_ai: Dict[str, Any], snapshot: Dict[str, Any], fallb
         "greeting_lead": lead,
         "greeting_name": display_name,
         "starters": cleaned[:4],
+        "ai_count": ai_count,
         "source": "ai",
         "cached": False,
     }
@@ -666,6 +669,10 @@ def build_welcome_payload(
 ) -> Dict[str, Any]:
     """Build cached, page-aware, time-of-day personalized welcome payload (AI + deterministic fallback)."""
     snapshot = _collect_live_snapshot(conn, actor, local_hour=local_hour, page_type=page_type, exam_id=exam_id)
+    from cognitara.services.copilot_memory import actor_controls
+    controls = actor_controls(conn, actor)
+    if not controls["allow_recall"] or not controls["allow_recent_context"]:
+        snapshot["recent_thread_titles"] = []
     actor_key = f"{actor.role}:{actor.user_id}"
     fp = _state_fingerprint(snapshot)
     cache_key = f"{actor_key}:{fp}"

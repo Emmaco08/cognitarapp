@@ -63,7 +63,7 @@ def test_v217_css_mirrors_topbar_fix_and_new_classes():
     assert "cognitara-teacher-studio.css?v=2.19.0" in layout_tsx
     assert "cognitara-web.css?v=2.19.0" in layout_tsx
     for tpl in ("templates/_ct_shell.html", "templates/exam_questions.html", "templates/import_exam.html"):
-        assert "cognitara-ai-copilot.js') }}?v=2.19.0" in (REPO / tpl).read_text(encoding="utf-8")
+        assert "cognitara-ai-copilot.js') }}?v=2.28.0" in (REPO / tpl).read_text(encoding="utf-8")
 
 
 def test_circled_copilot_header_and_live_sources_pill_removed_everywhere():

@@ -934,7 +934,7 @@ def test_copilot_v214_css_and_cache_buster():
     ):
         txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert (
-            "cognitara-ai-copilot.js') }}?v=2.19.0" in txt
+            "cognitara-ai-copilot.js') }}?v=2.28.0" in txt
             or "cognitara-ai-copilot.js') }}?v=2.16.0" in txt
         ), f"Missing v2.17.0 cache-buster in {rel}"
 

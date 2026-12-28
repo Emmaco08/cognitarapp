@@ -122,6 +122,7 @@ jobs:
             tests/test_v2102_fixes.py `
             tests/test_document_question_importer.py `
             tests/test_admin_copilot_v219.py `
+            tests/test_campus_workspace.py `
             -v
 
       - name: Run Rust unit tests & build native Win32 updater helper (cognitara-updater.exe)
@@ -593,10 +594,10 @@ jobs:
 
           Download **CogniTara-Studio-Setup-__VER__-x64.exe** for Windows. Back up your school data before upgrading. The other files are for Studio's built-in updater.
 
-          - Use the new question map, bottom controls and simpler review flow in standard, Common Entrance and JAMB exams.
-          - Follow a guided first setup and switch between Studio tools from the top bar.
-          - See Cloud verification and backup reminders without moving the rest of the page.
-          - Check submission results and use classroom dialogs on smaller displays.
+          - Open the mobile Copilot workspace from the teacher or administrator dashboard.
+          - Keep school permissions and local chat history in Studio. Switch to Classic tools for the original editor.
+          - Review generated questions together. Copilot checks the number of distinct questions before offering to save them.
+          - Control memory, recent suggestions and learning separately.
           - Compatible installations can use the __PATCH_MB__ MB patch.
           '@.Replace("__VER__", $pkgVer).Replace("__PATCH_MB__", "$patchMb")
           gh release view $tag 2>$null

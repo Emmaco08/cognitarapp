@@ -13,6 +13,7 @@ ICON_PATH = os.path.join(ROOT_DIR, "CogniTara-Brand-Identity", "cognitara-favico
 datas = [
     (os.path.join(ROOT_DIR, "templates"), "templates"),
     (os.path.join(ROOT_DIR, "static"), "static"),
+    (os.path.join(ROOT_DIR, "web", "public", "campus"), "static/campus"),
 ]
 datas += collect_data_files("bleach")
 datas += collect_data_files("tinycss2")

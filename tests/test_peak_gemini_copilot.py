@@ -793,7 +793,7 @@ def test_shared_css_mirror_byte_identical_and_v213_cache_busted():
         "templates/import_exam.html",
     ):
         txt = (repo_root / rel).read_text(encoding="utf-8")
-        assert "cognitara-ai-copilot.js') }}?v=2.19.0" in txt, f"Missing ?v=2.19.0 JS cache buster in {rel}"
+        assert "cognitara-ai-copilot.js') }}?v=2.28.0" in txt, f"Missing ?v=2.28.0 JS cache buster in {rel}"
     layout_txt = (repo_root / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
     assert "cognitara-teacher-studio.css?v=2.19.0" in layout_txt, "Missing ?v=2.19.0 CSS cache buster in web/app/p-host/layout.tsx"
 

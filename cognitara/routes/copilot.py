@@ -17,6 +17,10 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+from pathlib import Path
+from flask import send_from_directory, abort
+from flask_wtf.csrf import generate_csrf
 import time
 from collections import defaultdict
 from typing import Dict, List, Optional
@@ -45,6 +49,7 @@ from cognitara.services.copilot_memory import (
     delete_saved_prompt,
     delete_school_playbook,
     get_memory_enabled,
+    actor_controls,
     get_thread_working_state,
     list_memories,
     list_saved_prompts,
@@ -173,6 +178,31 @@ def _require_copilot_actor(conn, *, check_origin: bool = False):
     return actor, None
 
 
+def _campus_root():
+    if getattr(sys, "frozen", False):
+        return Path(sys._MEIPASS) / "static" / "campus"
+    return Path(__file__).resolve().parents[2] / "web" / "public" / "campus"
+
+
+@copilot_bp.get("/campus/<path:resource>")
+def studio_assistant(resource):
+    root = _campus_root()
+    if resource.startswith(("assets/", "_expo/")) or resource == "favicon.ico":
+        return send_from_directory(root, resource)
+    if resource != "assistant":
+        abort(404)
+    conn = get_db_connection()
+    try:
+        _, err = _require_copilot_actor(conn)
+        if err:
+            return err
+    finally:
+        conn.close()
+    html = (root / "index.html").read_text(encoding="utf-8")
+    return Response(html.replace("</head>", f'<meta name="ct-studio"><meta name="csrf-token" content="{generate_csrf()}"></head>'),
+                    headers={"Cache-Control": "private, no-store"}, mimetype="text/html")
+
+
 @copilot_bp.route("/api/copilot/profile", methods=["GET"])
 def api_copilot_profile():
     conn = get_db_connection()
@@ -181,7 +211,7 @@ def api_copilot_profile():
         if err:
             return err
         profile = build_actor_profile(conn, actor)
-        return jsonify({"ok": True, "profile": profile}), 200
+        return jsonify({"ok": True, "profile": {**profile, "user_id": actor.user_id}}), 200
     finally:
         try:
             conn.close()
@@ -430,7 +460,7 @@ def api_copilot_memories():
         if request.method == "GET":
             return jsonify({
                 "ok": True,
-                "memory_enabled": get_memory_enabled(conn, actor),
+                **actor_controls(conn, actor),
                 "memories": list_memories(conn, actor, active_only=False),
             }), 200
 
@@ -457,9 +487,11 @@ def api_copilot_memories():
 
         if request.method == "PATCH":
             body = request.get_json(silent=True) or {}
-            if "memory_enabled" in body and not body.get("id"):
-                enabled = set_memory_enabled(conn, actor, bool(body.get("memory_enabled")))
-                return jsonify({"ok": True, "memory_enabled": enabled}), 200
+            flags = ("allow_recall", "allow_learning", "allow_recent_context", "memory_enabled")
+            if not body.get("id") and any(k in body for k in flags):
+                if any(type(body[k]) is not bool for k in flags if k in body):
+                    return jsonify(ok=False, message="Choose on or off."), 400
+                return jsonify(ok=True, **actor_controls(conn, actor, body)), 200
             mid = str(body.get("id") or "").strip()
             updated, uerr = update_memory(
                 conn,
@@ -656,7 +688,7 @@ def api_copilot_chat():
         message = "Extract questions from the attached file."
     client_history = body.get("history") if isinstance(body.get("history"), list) else []
     page_context = dict(body.get("page_context")) if isinstance(body.get("page_context"), dict) else {}
-    page_context.setdefault("platform", "offline")
+    page_context["platform"] = "offline"
     req_thread_id = str(body.get("thread_id") or "").strip()
     regenerate_message_id = str(body.get("regenerate_message_id") or "").strip() or None
 
@@ -664,6 +696,11 @@ def api_copilot_chat():
         conn.close()
         return jsonify({"ok": False, "message": "Enter a message for Copilot."}), 400
 
+    private = body.get("privacy") == "private"
+    page_context["private"] = private
+    if private:
+        req_thread_id = ""
+        regenerate_message_id = None
     # Strict ownership check before invoking the agent if thread_id is provided
     verified_thread = None
     history = client_history[-20:]
@@ -690,6 +727,10 @@ def api_copilot_chat():
     wants_ndjson = "application/x-ndjson" in str(request.headers.get("Accept") or "").lower()
 
     def _persist_done_payload(payload: dict) -> dict:
+        if private:
+            if isinstance(payload, dict):
+                payload.pop("working_state_patch", None)
+            return payload
         if not isinstance(payload, dict) or not payload.get("ok"):
             return payload
         ws_patch = payload.pop("working_state_patch", None)
@@ -875,6 +916,14 @@ def api_copilot_execute():
                         merge_thread_working_state(conn, actor, thread_id, ws_patch)
                 except Exception:
                     pass
+        operation_id = str(body.get("operation_id") or "")[:80]
+        if operation_id and result.get("ok"):
+            result["receipt"] = {
+                "operation_id": operation_id,
+                "status": "succeeded",
+                "public_summary": result.get("summary") or result.get("message") or "Saved",
+                "counts": {"applied": result.get("inserted_count", 1), "failed": 0},
+            }
         return jsonify(result), 200
     except PermissionError as pe:
         return jsonify({"ok": False, "error": "forbidden", "message": str(pe)}), 403

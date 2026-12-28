@@ -1,0 +1,17 @@
+dialog.ct-workspace {
+  color-scheme:light dark;
+  width:min(960px,calc(100vw - 48px)); height:min(960px,calc(100dvh - 44px));
+  max-width:none;max-height:none;padding:0;margin:auto;
+  overflow:hidden; border:1px solid #8884;border-radius:26px;
+  color:light-dark(#131313,#fff);background:light-dark(white,#141414);
+  box-shadow:0 24px 96px #0004;
+}
+dialog.ct-workspace[open] { display:flex;flex-direction:column;animation:ct-reveal .24s cubic-bezier(.22,.8,.24,1) }
+.ct-workspace::backdrop { background:rgba(10,10,12,.45);backdrop-filter:blur(6px) }
+.ct-workspace iframe {width:100%;border:0;min-height:0;flex:1}
+.ct-workspace-bar {display:flex;align-items:center;justify-content:space-between;padding:7px 14px;border-bottom:1px solid #8883}
+.ct-workspace-bar button {font:inherit;font-size:13px;color:inherit;background:transparent;border:none;cursor:pointer;padding:9px 14px;border-radius:24px}
+.ct-workspace-bar button:is(:hover,:focus-visible){background:#8882}
+@keyframes ct-reveal {from{opacity:0;transform:translateY(10px) scale(.993)}}
+@media (max-width:640px),(max-height:550px){ dialog.ct-workspace{width:100vw;height:100dvh;border-radius:0;border:none} }
+@media (prefers-reduced-motion:reduce){ dialog.ct-workspace[open]{animation:none} }
