@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = buildMetadata({
   title: "CogniTara | Offline & Hybrid School CBT Exam Software from One Windows PC",
   description:
-    "Install CogniTara Studio on one Windows PC to run offline LAN CBT exams for up to 300 student devices over school Wi-Fi. Instant WAEC/NECO grading, KaTeX STEM equations, cross-device crash recovery, and flat school pricing.",
+    "Install CogniTara Studio on one Windows PC to run offline LAN CBT exams for up to 300 student devices over school Wi-Fi. Draft questions with Copilot, grade exams and access the school portal on the web or Android.",
   path: "/",
   keywords: [
     "offline CBT exam software",

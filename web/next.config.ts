@@ -6,7 +6,48 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["sql.js"],
   async redirects() {
     const portal = [{ type: "host" as const, value: "portal\\..*" }];
+    // Keep invite links and in-progress exam URLs intact. Use the same screens
+    // as the app when a saved dashboard link has an exact mobile equivalent.
+    const screens: Record<string, string> = {
+      "/teacher/add-student": "/teacher/add-person",
+      "/teacher/common-entrance": "/teacher/entrance",
+      "/teacher/create-exam": "/teacher/create",
+      "/teacher/import-exam": "/teacher/import",
+      "/teacher/jamb-cbt": "/teacher/jamb",
+      "/teacher/analytics": "/teacher/analytics",
+      "/teacher/progression": "/teacher/progression",
+      "/teacher/exams-management": "/teacher/papers",
+      "/teacher/exam/:examId/questions": "/teacher/bank?examId=:examId",
+      "/teacher/exam/:examId/groups": "/teacher/organise?examId=:examId",
+      "/teacher/exam/:examId/settings": "/teacher/paper?examId=:examId",
+      "/teacher/support": "/teacher/live",
+      "/admin/add-admin": "/admin/member-form?role=admin",
+      "/admin/add-teacher": "/admin/member-form?role=teacher",
+      "/admin/add-student": "/admin/member-form?role=student",
+      "/admin/edit-teacher/:id": "/admin/member-form?role=teacher&mode=edit&id=:id",
+      "/admin/edit-student/:id": "/admin/member-form?role=student&mode=edit&id=:id",
+      "/admin/student/:id": "/admin/member?role=student&id=:id",
+      "/admin/support": "/admin/live",
+      "/admin/cloud": "/admin/cloud",
+      "/admin/common-entrance": "/admin/entrance",
+      "/admin/school-settings": "/admin/settings",
+      "/admin/pending-students": "/admin/pending-list",
+      "/admin/exams-management": "/admin/papers",
+      "/admin/students": "/admin/people",
+      "/admin/teachers": "/admin/people",
+      "/admin/school-analytics": "/admin/analytics",
+      "/admin/usage-insights": "/admin/usage",
+      "/admin/audit-logs": "/admin/logs",
+      "/admin/warning-logs": "/admin/warnings",
+      "/admin/results": "/admin/reports",
+      "/admin/exam-attempts": "/admin/reports",
+      "/student/exam/:examId/start": "/student/brief?examId=:examId",
+      "/result/:attemptId": "/student/score?attemptId=:attemptId",
+    };
     return [
+      ...Object.entries(screens).map(([source, path]) => ({
+        source, has: portal, destination: "/campus" + path, permanent: false,
+      })),
       ...["/", "/student", "/teacher", "/admin"].map(source => ({
         source, has: portal, destination: "/campus", permanent: false,
       })),

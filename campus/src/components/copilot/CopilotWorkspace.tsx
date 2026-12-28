@@ -119,7 +119,8 @@ function mapPortalHrefToMobileRoute(href: string, roleScope: 'teacher' | 'admin'
   const clean = (href || '').trim();
   if (!clean) return null;
   if (clean.startsWith('/(admin)') || clean.startsWith('/(teacher)') || clean.startsWith('/(student)')) {
-    return canRoleVisitPath(roleScope, clean) ? clean : null;
+    const route = clean.replace(/^\/\((teacher|student|admin)\)/, '/$1');
+    return canRoleVisitPath(roleScope, route) ? route : null;
   }
   const lower = clean.toLowerCase();
   if (roleScope === 'admin') {
@@ -144,7 +145,13 @@ function mapPortalHrefToMobileRoute(href: string, roleScope: 'teacher' | 'admin'
   if (lower.includes('/jamb')) return '/teacher/jamb';
   if (lower.includes('/support')) return '/teacher/live';
   if (lower.includes('/progression')) return '/teacher/progression';
-  if (lower.includes('/analytics') || lower.includes('/results')) return '/teacher/results';
+  const exam = /^\/teacher\/exam\/(\d+)\/(questions|groups|settings)/.exec(lower);
+  if (exam) {
+    const page = exam[2] === 'questions' ? 'bank' : exam[2] === 'groups' ? 'organise' : 'paper';
+    return '/teacher/' + page + '?examId=' + exam[1];
+  }
+  if (lower.includes('/analytics')) return '/teacher/analytics';
+  if (lower.includes('/results')) return '/teacher/reports';
   if (lower.includes('/common-entrance')) return '/teacher/entrance';
   if (lower.includes('/student')) return '/teacher/(tabs)/classes';
   if (lower.includes('/exams')) return '/teacher/(tabs)/papers';

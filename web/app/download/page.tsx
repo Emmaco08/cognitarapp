@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = buildMetadata({
   title: `Download CogniTara Studio ${LATEST_WINDOWS_RELEASE.tag} for Windows`,
   description:
-    "Download CogniTara Studio for Windows 10 and 11 (64-bit). Turn one school lab PC into an offline LAN CBT exam server for up to 300 student devices with automatic firewall setup and ~4 MB delta updates.",
+    "Download CogniTara Studio for Windows 10 and 11 (64-bit). Turn one school lab PC into an offline LAN CBT exam server for up to 300 student devices with automatic firewall setup and smaller incremental updates for compatible installations.",
   path: "/download",
   keywords: [
     "download CogniTara Studio",

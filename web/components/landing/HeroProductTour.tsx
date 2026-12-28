@@ -25,7 +25,7 @@ const SLIDES: TourSlide[] = [
   {
     id: "admin",
     label: "Admin Dashboard",
-    caption: "Supervise every scheduled paper, student cohort, and school-wide metric with instant zero-reload navigation.",
+    caption: "Check scheduled papers, review pending registrations and manage staff access.",
     image: "/tour/02-admin-dashboard.webp",
     thumb: "/tour/thumbs/02-admin-dashboard.webp",
     alt: "CogniTara Admin Dashboard showing total exams, approved students, teachers, and the Examinations Directory",
@@ -34,7 +34,7 @@ const SLIDES: TourSlide[] = [
   {
     id: "control-center",
     label: "Exam Control Center",
-    caption: "Start, pause, inspect, or audit every active and draft examination across classes from one calm control desk.",
+    caption: "Start a paper, pause it for the class or check an individual attempt.",
     image: "/tour/03-exam-control.webp",
     thumb: "/tour/thumbs/03-exam-control.webp",
     alt: "Admin Exam Control Center with live status filters, class selectors, and quick actions",
@@ -90,7 +90,7 @@ const SLIDES: TourSlide[] = [
   {
     id: "licence",
     label: "Offline Licence Vault",
-    caption: "Purchase or renew on cognitara.net, then paste your Ed25519 licence key in Studio to unlock offline LAN leases.",
+    caption: "Activate your licence and check how long your school can run exams offline.",
     image: "/tour/10-licence-activation.webp?v=240",
     thumb: "/tour/thumbs/10-licence-activation.webp?v=240",
     alt: "CogniTara Studio Licence view showing days remaining, offline lease check-in window, inline licence key renewal, and hardware protection",
@@ -100,6 +100,15 @@ const SLIDES: TourSlide[] = [
 export default function HeroProductTour() {
   const [active, setActive] = useState(0);
   const [playing, setPlaying] = useState(true);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [visible,setVisible] = useState(false);
+  useEffect(() => {
+    const el = viewport.current;
+    if (!el || !("IntersectionObserver" in window)) { setVisible(true); return; }
+    const observer = new IntersectionObserver(([entry])=>setVisible(entry.isIntersecting), {threshold:.1});
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const [readyMap, setReadyMap] = useState<Record<string, boolean>>({});
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const thumbRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -110,7 +119,7 @@ export default function HeroProductTour() {
     setActive(wrapped);
     const btn = thumbRefs.current[wrapped];
     if (btn) {
-      btn.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+      btn.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest", inline: "center" });
     }
   }, []);
 
@@ -127,13 +136,13 @@ export default function HeroProductTour() {
       if (!slide.video) return;
       const vid = videoRefs.current[slide.id];
       if (!vid) return;
-      if (idx === active && playing) {
+      if (idx === active && playing && visible) {
         vid.play().catch(() => {});
       } else {
         vid.pause();
       }
     });
-  }, [active, playing]);
+  }, [active, playing, visible]);
 
   const current = SLIDES[active];
 
@@ -148,7 +157,7 @@ export default function HeroProductTour() {
   };
 
   return (
-    <div className="rs-tour-wrap">
+    <div className="rs-tour-wrap" ref={viewport}>
       <div
         className="rs-tour"
         role="region"

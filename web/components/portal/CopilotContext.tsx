@@ -75,8 +75,13 @@ export function CopilotProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const toggle = useCallback(() => {
+    if (!open && shellMeta && pageBinding?.mode !== "staged") {
+      const exam = pageBinding?.examId ? "?examId=" + pageBinding.examId : "";
+      window.open("/campus/" + shellMeta.role + "/copilot" + exam, "_blank", "noopener,noreferrer");
+      return;
+    }
     setOpenState((v) => !v);
-  }, []);
+  }, [open, pageBinding, shellMeta]);
 
   const setWide = useCallback((next: boolean) => {
     setWideState(next);

@@ -6,13 +6,13 @@ export default function MultiDeviceShowcase() {
       <div className="rs-devices-panel">
         <h2 className="rs-h2">Built for every classroom device.</h2>
         <p className="rs-section-sub">
-          Host from one Windows lab PC while students connect from laptops, Chromebooks, iPads, and Android tablets over school Wi-Fi. No internet required during exams.
+          Students can open the local exam link in a browser on school Wi-Fi. For online exams, use the school portal or the CogniTara Android app with your School ID.
         </p>
 
         <div className="rs-device-pills">
           <span className="rs-device-pill">Native Windows Studio</span>
-          <span className="rs-device-pill">Fully offline LAN</span>
-          <span className="rs-device-pill">Encrypted cloud backups</span>
+          <span className="rs-device-pill">School portal</span>
+          <span className="rs-device-pill">Android app</span>
         </div>
 
         <div className="rs-devices-stage">

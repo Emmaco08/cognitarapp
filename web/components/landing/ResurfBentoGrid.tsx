@@ -5,12 +5,10 @@ export default function ResurfBentoGrid() {
     <section id="features" className="rs-container">
       <div className="rs-section-head" data-rs-reveal>
         <h2 className="rs-h2">
-          Built for real exam halls,
-          <br />
-          not ideal internet labs.
+          When exam day gets interrupted.
         </h2>
         <p className="rs-section-sub">
-          Every feature inside CogniTara solves a real exam-day failure: dead workstations, power cuts, side-by-side copying, and slow Wi-Fi.
+          Help students resume after a power cut, move to another computer or reconnect to the school network.
         </p>
       </div>
 

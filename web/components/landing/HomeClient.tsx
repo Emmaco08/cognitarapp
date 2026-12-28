@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import CampusTour from "./CampusTour";
 import LandingNav from "./LandingNav";
 import LandingFooter from "./LandingFooter";
 import LenisGsapScope from "./LenisGsapScope";
@@ -126,10 +127,9 @@ const FALLBACK_PLANS: Plan[] = [
 ];
 
 const HERO_CYCLE_LINES = [
-  "that works offline.",
-  "on one Windows PC.",
-  "built for real exam halls.",
-  "with data you own.",
+  "without internet.",
+  "on school Wi-Fi.",
+  "from one PC.",
 ];
 
 function planTitle(plan: Plan): string {
@@ -186,14 +186,13 @@ export default function HomeClient() {
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [heroIdx, setHeroIdx] = useState(0);
 
-  // Kinetic hero line cycle matching resurf.so
+  // Keep the heading still while the page is hidden or reduced motion is enabled.
   useEffect(() => {
-    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      return;
-    }
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const id = window.setInterval(() => {
+      if (reduced.matches || document.hidden || window.scrollY > 520) return;
       setHeroIdx((i) => (i + 1) % HERO_CYCLE_LINES.length);
-    }, 2800);
+    }, 4200);
     return () => window.clearInterval(id);
   }, []);
 
@@ -260,6 +259,13 @@ export default function HomeClient() {
         {/* 1. QUIET EDITORIAL HERO */}
         <section className="rs-hero">
           <div className="rs-hero-copy">
+            {!showPromoBanner && <a href="#campus-tour" className="rs-campus-jump">
+              <svg viewBox="0 0 36 36" width="20" height="20" aria-hidden="true" fill="currentColor">
+                <path opacity=".48" d="M6 6L21 14L17 25Z"/><path opacity=".77" d="M3 17L17 21L12 26Z"/>
+                <path d="M23 23L28 14L34 17L29 18L20 28L14 28Z M4 12L18 16L29 4L22 22L15 26Z"/>
+              </svg>
+              Explore the school portal <span aria-hidden="true">↓</span>
+            </a>}
             {showPromoBanner ? (
               <Link href={promoHref} className="rs-pill-badge">
                 {platform?.promo_banner_event ? (
@@ -274,7 +280,7 @@ export default function HomeClient() {
             ) : null}
 
             <div className="rs-h1-group">
-              <h1 className="rs-h1">A Local School Exam Server</h1>
+              <h1 className="rs-h1">Run school exams</h1>
               <span className="rs-h1-cycle" aria-hidden="true">
                 {HERO_CYCLE_LINES.map((line, idx) => {
                   const prevIdx = (heroIdx - 1 + HERO_CYCLE_LINES.length) % HERO_CYCLE_LINES.length;
@@ -289,7 +295,7 @@ export default function HomeClient() {
             </div>
 
             <p className="rs-lead">
-              Install CogniTara Studio on one lab computer to serve timed exams to up to 300 student devices over school Wi-Fi. Instant grading, math formulas, and encrypted cloud backups.
+              Host up to 300 student devices with CogniTara Studio for Windows. Prepare papers online with Copilot, then run timed exams on your school network.
             </p>
           </div>
 
@@ -302,7 +308,7 @@ export default function HomeClient() {
                 <span>Download for Windows</span>
               </Link>
               <Link href="/license" className="rs-btn rs-btn--soft">
-                <span>Buy a license</span>
+                <span>View licences</span>
               </Link>
             </div>
 
@@ -324,7 +330,7 @@ export default function HomeClient() {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z" />
                 </svg>
-                Ed25519 offline licensing
+                Offline grading
               </span>
             </p>
           </div>
@@ -335,7 +341,7 @@ export default function HomeClient() {
 
         {/* 3..8. RESURF SECTION STACK */}
         <div className="rs-sections">
-          {/* 3. 12-CARD SOFTLY SHADED BENTO GRID */}
+          <CampusTour />
           <ResurfBentoGrid />
 
           {/* 4. DUAL-ROW FORMAT MARQUEE */}
