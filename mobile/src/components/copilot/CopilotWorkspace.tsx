@@ -76,6 +76,7 @@ import { completedHistory, focusChoices, focusLabel, resolveFocus, scopeFor, typ
 import { CopilotFocusSheet } from './CopilotFocusSheet';
 import { matchingChoice, suggestedTurns, isAtLatest } from './copilotConversation';
 import { uploadLimit, attachmentRequest, uploadStatus, imageMime } from '../../api/copilotAttachments';
+import { cleanBase64String, isSupportedCopilotAttachment, readWebUriAsBase64 } from '../../utils/importFileUtils';
 import { toolDraft, workflowIdeas } from './copilotWorkflows';
 import { canRoleVisitPath } from '../../utils/rbac';
 import { patchKey } from '../../api/copilotReview';
@@ -640,21 +641,24 @@ export const CopilotWorkspace: React.FC<{
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       if (!current()) return;
       const uri = item.local_uri || item.preview_uri || '';
-      let data = item.file_base64 || item.data_url?.split(',')[1] || '';
-      if (!data && uri.startsWith('data:')) data = uri.slice(uri.indexOf(',') + 1);
+      let data = cleanBase64String(item.file_base64 || item.data_url?.split(',')[1] || '');
+      if (!data && uri.startsWith('data:')) data = cleanBase64String(uri);
+      if (!data && uri && Platform.OS === 'web') {
+        data = await readWebUriAsBase64(uri);
+      }
       if (!data && uri && Platform.OS !== 'web') {
         const info = await FileSystem.getInfoAsync(uri);
         if (!current()) return;
         if (!info.exists) throw Error('File is no longer available. Choose it again.');
-        if (info.size <= uploadLimit) data = await FileSystem.readAsStringAsync(uri, {encoding:'base64'});
-        else return update({state:'unsupported', error_message:'Over 2.4 MB. Choose a smaller file.'});
+        if (info.size <= uploadLimit) data = cleanBase64String(await FileSystem.readAsStringAsync(uri, {encoding:'base64'}));
+        else return update({state:'unsupported', error_message:'Over 3.2 MB. Choose a smaller file.'});
       }
       if (!current()) return;
       if (!data) throw Error('Could not read this file. Choose it again.');
       const bytes = Math.floor(data.length * .75) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
       if (bytes > uploadLimit) {
         return update({ state: 'unsupported', file_base64: undefined, error_message:
-          item.kind === 'image' ? 'Over 2.4 MB. Crop the photo or try Compact.' : 'Choose a file under 2.4 MB.' });
+          item.kind === 'image' ? 'Over 3.2 MB. Crop the photo or try Compact.' : 'Choose a file under 3.2 MB.' });
       }
       const image = item.kind === 'image';
       const mime = image ? imageMime(data) : item.mime_type;
@@ -699,16 +703,23 @@ export const CopilotWorkspace: React.FC<{
       // The system photo picker grants access to the selected image only.
       // On Android its JPEG export does not carry the original file's EXIF.
       const options: ImagePicker.ImagePickerOptions = {
-        mediaTypes: ['images'], base64: Platform.OS !== 'web', quality: detailed ? .91 : .66,
+        mediaTypes: ['images'], base64: Platform.OS !== 'web', quality: detailed ? .72 : .52,
       };
       const res = fromCamera ? await ImagePicker.launchCameraAsync(options) :
         await ImagePicker.launchImageLibraryAsync(options);
       if (res.canceled || !res.assets?.length || !currentChat()) return;
       const asset = res.assets[0];
+      let b64 = asset.base64 ? cleanBase64String(asset.base64) : undefined;
+      if (!b64 && Platform.OS === 'web') {
+        const webFile = (asset as any).file as Blob | undefined;
+        if (webFile || asset.uri) {
+          b64 = await readWebUriAsBase64(asset.uri || '', webFile).catch(() => '');
+        }
+      }
       attach({
         local_id: generateClientUuid(), name: asset.fileName || 'Photo.jpg', kind:'image',
         mime_type:asset.mimeType || 'image/jpeg', state:'preparing', progress:0,
-        preview_uri:asset.uri, file_base64:asset.base64 || undefined,
+        local_uri:asset.uri, preview_uri:asset.uri, file_base64:b64 || undefined,
       });
     } catch {
       if (currentChat()) showToast('Could not read the image. Try a JPG or PNG.');
@@ -719,18 +730,39 @@ export const CopilotWorkspace: React.FC<{
     if (attachments.length >= 5) return showToast('You can attach up to 5 files per message.');
     try {
       const res = await DocumentPicker.getDocumentAsync({
-        type: ['application/pdf', 'text/plain', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'image/*'],
+        type: Platform.OS === 'android'
+          ? '*/*'
+          : [
+              'application/pdf',
+              'text/plain',
+              'text/csv',
+              'application/json',
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              'image/*',
+            ],
         copyToCacheDirectory: true,
       });
       if (res.canceled || !res.assets?.length || !currentChat()) return;
       const asset = res.assets[0];
       const name = asset.name || 'Document';
       const mime = asset.mimeType || 'application/octet-stream';
+      if (!isSupportedCopilotAttachment(name, mime)) {
+        showToast('Choose a PDF, DOCX, XLSX, CSV, JSON, TXT, or image file.');
+        return;
+      }
       const isImg = mime.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(name);
       const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(name);
+      let b64: string | undefined;
+      if (Platform.OS === 'web') {
+        const webFile = (asset as any).file as Blob | undefined;
+        if (webFile || asset.uri) {
+          b64 = await readWebUriAsBase64(asset.uri || '', webFile).catch(() => '');
+        }
+      }
       attach({
         local_id:generateClientUuid(), name, kind: isImg ? 'image' : isPdf ? 'pdf' : 'document',
-        mime_type:mime, local_uri:asset.uri, size_bytes:asset.size, state:'preparing', progress:0,
+        mime_type:mime, local_uri:asset.uri, file_base64:b64 || undefined, size_bytes:asset.size, state:'preparing', progress:0,
         preview_uri:isImg ? asset.uri : undefined,
       });
     } catch {
@@ -1136,7 +1168,11 @@ export const CopilotWorkspace: React.FC<{
       if (!targetMsg) return;
 
       if (!params.undo && res.receipt.status === 'succeeded' &&
-          (params.actionType === 'create_exam' || params.actionType === 'create_ce_exam')) {
+          (params.actionType === 'create_exam' ||
+            params.actionType === 'create_ce_exam' ||
+            Boolean(params.actionPayload?.create_exam) ||
+            Boolean(params.actionPayload?.create_ce_exam) ||
+            Boolean(res.created_exam_id))) {
         setProfileReload(n => n + 1);
       }
 

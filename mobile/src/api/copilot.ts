@@ -662,6 +662,7 @@ function normalizeCopilotProfile(p: any, role?: UserRole): CopilotActorProfile |
       : [],
     form_class: String(p.form_class ?? ''),
     subjects: Array.isArray(p.subjects) ? p.subjects.map(String) : [],
+    registered_subjects: Array.isArray(p.registered_subjects) ? p.registered_subjects.map(String) : [],
     exam_count: Number(p.exam_count ?? 0),
     ce_exam_count: p.ce_exam_count != null ? Number(p.ce_exam_count) : undefined,
     active_exam_count: Number(p.active_exam_count ?? NaN),
@@ -1149,9 +1150,26 @@ export async function dismissCopilotCard(
 }
 
 export async function parseQuestionsWithAI(
-  payload: { text?: string; file_base64?: string; file_name?: string; exam_id?: number },
+  payload: {
+    text?: string;
+    file_base64?: string;
+    file_name?: string;
+    images?: string[];
+    force_ai?: boolean;
+    instruction_hint?: string;
+    exam_id?: number;
+  },
   role?: UserRole
-): Promise<{ questions: Array<Record<string, unknown>> }> {
+): Promise<{
+  questions: Array<Record<string, unknown>>;
+  provider?: string;
+  exam_meta?: {
+    name?: string;
+    exam_class?: string;
+    subject_tag?: string;
+    duration?: number;
+  } | null;
+}> {
   assertStaffRole(role);
   const data = await apiRequest<any>('/api/v1/ai/parse-questions', {
     method: 'POST',
@@ -1159,23 +1177,32 @@ export async function parseQuestionsWithAI(
       ...(payload.text ? { text: payload.text } : {}),
       ...(payload.file_base64 ? { file_base64: payload.file_base64 } : {}),
       ...(payload.file_name ? { file_name: payload.file_name } : {}),
+      ...(Array.isArray(payload.images) && payload.images.length ? { images: payload.images } : {}),
+      ...(payload.force_ai ? { force_ai: true } : {}),
+      ...(payload.instruction_hint ? { instruction_hint: payload.instruction_hint } : {}),
     },
     timeoutMs: 60000,
   });
   if (data?.ok !== true || !Array.isArray(data.questions) || !data.questions.length) {
-    throw new ApiError('No usable questions were extracted. Check the document and try again.');
+    throw new ApiError(data?.message || 'No usable questions were extracted. Check the document and try again.');
   }
   return {
-    questions: data.questions.map((q: any) => ({
-      ...normalizeStaffQuestion(q),
-      // Parsing is not a verified exam record: do not guess A on incomplete keys.
-      correct_option: answerLetter(q?.correct_option ?? q?.answer),
-      question_text: typeof q?.question_text === 'string' ? q.question_text.trim() : cleanOption(q?.question),
-      option_a: cleanOption(q?.option_a ?? q?.option1),
-      option_b: cleanOption(q?.option_b ?? q?.option2),
-      option_c: cleanOption(q?.option_c ?? q?.option3),
-      option_d: cleanOption(q?.option_d ?? q?.option4),
-    })),
+    provider: typeof data?.provider === 'string' ? data.provider : undefined,
+    exam_meta: data?.exam_meta && typeof data.exam_meta === 'object' ? data.exam_meta : null,
+    questions: data.questions.map((q: any) => {
+      const letter = answerLetter(q?.correct_option ?? q?.answer);
+      return {
+        ...normalizeStaffQuestion(q),
+        // Parsing is not a verified exam record: do not guess A on incomplete keys.
+        correct_option: letter,
+        answer_detected: q?.answer_detected !== false && Boolean(letter),
+        question_text: typeof q?.question_text === 'string' ? q.question_text.trim() : cleanOption(q?.question),
+        option_a: cleanOption(q?.option_a ?? q?.option1),
+        option_b: cleanOption(q?.option_b ?? q?.option2),
+        option_c: cleanOption(q?.option_c ?? q?.option3),
+        option_d: cleanOption(q?.option_d ?? q?.option4),
+      };
+    }),
   };
 }
 

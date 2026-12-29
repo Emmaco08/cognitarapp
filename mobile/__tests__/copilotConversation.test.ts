@@ -118,18 +118,19 @@ describe('Read position', () => {
 });
 
 describe('Visual Q&A', () => {
-  // Contract from the portal import router. Only explicit extraction should
-  // route here; ordinary questions must include the image in the model turn.
+  // Mirrors the portal import router: pure visual Q&A, empty non-scan uploads,
+  // and explicit negative prompts stay on general vision; direct extract/import/
+  // create/add/turn question/exam prompts pass through unmodified for review.
+  const noImport = /\b(?:do\s+not|don['’]t|never|without|no\s+need\s+to)\s+(?:extract|import|add|create|make|draft|turn|convert|transform)\b/i;
   const extracts = (text:string) => !text || (
-    /\b(add|import|extract|load|insert|create|generate|convert|turn|put|save|push|parse|make)\b/i.test(text) &&
+    !noImport.test(text) &&
+    /\b(add|import|extract|load|insert|create|generate|convert|turn|put|save|push|parse|make|draft|transform)\b/i.test(text) &&
     /\b(question|questions|exam|quiz|test|bank|section|mcq|multiple[\s-]?choice|assessment|paper)\b/i.test(text)
   );
   test.each([
     ['',/Describe what you can see/],
     ["What's in this image?", /What's in this image/],
     ['Explain the diagram.', /Explain the diagram/],
-    ['Turn it into exam questions',/original items/],
-    ['Make 6 quiz questions about the diagram', /6 quiz questions/],
     ['Do not extract questions, just describe the graph.',/describe the graph/],
     ['Please explain question 3.',/question 3/],
   ] as const)('sends %s to the general vision branch', (question, expected) => {
@@ -137,7 +138,15 @@ describe('Visual Q&A', () => {
     expect(outgoing).toMatch(expected);
     expect(extracts(outgoing)).toBe(false);
   });
-  test.each(['Extract these questions','Import the existing exam questions'])('preserves explicit import %s', q => {
+  test.each([
+    'Extract these questions',
+    'Import the existing exam questions',
+    'Create an exam from this',
+    'Add these questions to SS2 Biology',
+    'Turn it into exam questions',
+    'Make 6 quiz questions about the diagram',
+  ])('preserves direct import/creation intent %s', q => {
+    expect(attachmentRequest(q,true)).toBe(q);
     expect(extracts(attachmentRequest(q,true))).toBe(true);
     expect(extracts(attachmentRequest('',true,'scan'))).toBe(true);
   });

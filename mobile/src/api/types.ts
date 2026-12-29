@@ -655,6 +655,7 @@ export interface CopilotActorProfile {
   available_classes: string[];
   form_class: string;
   subjects: string[];
+  registered_subjects?: string[];
   exam_count: number;
   ce_exam_count?: number;
   active_exam_count: number;
