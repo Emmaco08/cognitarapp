@@ -2152,9 +2152,11 @@ const CLOSING_Q_LEAD_RE =
 const ANAPHORIC_EXAM_RE =
   /\b(?:the\s+exam\s+(?:i|we)\s+(?:just\s+)?(?:told\s+you\s+to\s+create|created|made|set\s+up|asked\s+(?:you\s+)?to\s+create)|(?:recently|newly|just)\s+created\s+exam|that\s+(?:new\s+)?exam|this\s+(?:new\s+)?exam|the\s+new\s+exam\s+(?:i|we)\s+(?:just\s+)?(?:created|made)|(?:add|put|save|insert)\s+(?:them|these|it|the\s+questions?)\s+(?:into|to|in)\s+it\b|(?:add|put|save|insert)\s+(?:them|these|it|the\s+questions?)\s+there\b)/i;
 const EXPLICIT_NEW_EXAM_RE =
-  /\b(?:create|make|start|set\s+up)\s+(?:a\s+)?new\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?exam\b|\bto\s+(?:a\s+)?new\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?exam\b/i;
+  /\b(?:create|make|start|set\s+up|build|draft)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:(?:common\s+entrance|entrance|ce)\s+)?(?:exam|paper|test|quiz)\b|\b(?:create|make|start|set\s+up|build|draft)\s+(?:a\s+|an\s+)?(?:new\s+)?(?!(?:questions?|mcqs?|items?|for|to|into|in|from|on|the|this|that)\b)[a-z][a-z0-9&/'-]*(?:\s+(?!(?:for|to|into|in|from|on|with|and)\b)[a-z0-9&/'-]+){0,3}\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?(?:exam|paper|test|quiz)\b|\badd\s+(?:a\s+|an\s+)?(?:new\s+)?(?:(?:common\s+entrance|entrance|ce)\s+)?(?:exam|paper)\b|\badd\s+(?:a\s+|an\s+)?(?:new\s+)?(?!(?:questions?|mcqs?|items?|these|them|this|it|to|into|in|for|from)\b)[a-z][a-z0-9&/'-]*(?:\s+(?!(?:to|into|in|for|from|with|and)\b)[a-z0-9&/'-]+){0,2}\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?(?:exam|paper)\b|\b(?:turn|convert|transform)\s+(?:this|these|it|them|the\s+(?:file|doc|document|image|photo|pdf|sheet))\s+into\s+(?:a\s+|an\s+)?(?:new\s+)?(?:[a-z0-9&/'-]+\s+){0,4}(?:common\s+entrance\s+|entrance\s+|ce\s+)?(?:exam|paper|test|quiz)\b|\b(?:to|into)\s+(?:a\s+|an\s+)?new\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?(?:exam|paper|test|quiz)\b/i;
 const NEW_EXAM_NAME_RE =
-  /\b(?:create|make|start)\s+(?:a\s+)?new\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?exam\s+(?:called|named|titled)\s+['"]?([^'",.!?\n]{2,80})/i;
+  /\b(?:create|make|start|set\s+up|build|add|draft)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:common\s+entrance\s+|entrance\s+|ce\s+)?(?:exam|paper|test|quiz)\s+(?:called|named|titled)\s+['"]?([^'",.!?\n]{2,80})/i;
+const NEW_EXAM_MODIFIER_NAME_RE =
+  /\b(?:create|make|start|set\s+up|build|add|draft|into)\s+(?:a\s+|an\s+)?(?:new\s+)?([a-z][a-z0-9&/'-]*(?:\s+[a-z0-9&/'-]+){0,3})\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?(exam|paper|test|quiz)\b/i;
 const HISTORY_CREATED_EXAM_RE =
   /Created\s+(?:Common\s+Entrance\s+)?(?:exam\s+)?['"]([^'"]{2,90})['"](?:[^\n]{0,40}\(ID\s*#?(\d+))?/i;
 const HISTORY_DUPLICATED_EXAM_RE = /Duplicated\s+(?:exam\s+)?[^\n]{0,80}?(?:as|into)\s+['"]([^'"]{2,90})['"](?:[^\n]{0,40}\(ID\s*#?(\d+))?/i;
@@ -2753,9 +2755,26 @@ export function resolveTargetExamFromContext(params: {
   }
   if (!isAnaphoric && EXPLICIT_NEW_EXAM_RE.test(cleanPrompt)) {
     const nm = NEW_EXAM_NAME_RE.exec(cleanPrompt);
-    const reqName = nm
+    let reqName = nm
       ? nm[1].replace(/\s+(?:and\s+add|with\s+these|for\s+my).*$/i, "").trim().slice(0, 90)
       : "";
+    if (!reqName) {
+      const mm = NEW_EXAM_MODIFIER_NAME_RE.exec(cleanPrompt);
+      if (mm) {
+        const mod = mm[1]
+          .replace(/^(?:a|an|the|my|this|that|new|common\s+entrance|entrance|ce)\s+/i, "")
+          .trim();
+        const noun = mm[2] ? mm[2][0].toUpperCase() + mm[2].slice(1).toLowerCase() : "Exam";
+        const modLow = mod.toLowerCase();
+        if (
+          mod &&
+          mod.length >= 2 &&
+          !["new", "this", "that", "these", "them", "it", "one", "some", "my", "the", "a", "an"].includes(modLow)
+        ) {
+          reqName = `${mod} ${noun}`.slice(0, 90);
+        }
+      }
+    }
     return {
       mode: "new",
       exam_id: null,

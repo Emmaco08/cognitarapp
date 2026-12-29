@@ -33,5 +33,5 @@ export async function POST(
     const status = res.code === "invalid_id" ? 400 : res.code === "expired" ? 410 : 404;
     return NextResponse.json({ ok: false, error: res.code, message: res.error }, { status, headers: NO_STORE });
   }
-  return NextResponse.json({ ok: true, ...res.session }, { status: 200, headers: NO_STORE });
+  return NextResponse.json({ ok: true, ...res.session, upload: res.session }, { status: 200, headers: NO_STORE });
 }

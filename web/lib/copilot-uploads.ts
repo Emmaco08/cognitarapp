@@ -8,7 +8,7 @@
  * - Sanitizes relayed actor profiles with an explicit field allowlist.
  */
 
-import { extractTextFromBase64Document } from "./document-extract";
+import { extractDocumentFromBase64, parseStructuredQuestionsFromText } from "./document-extract";
 
 export interface ValidatedAttachment {
   kind: "image" | "document" | "pdf";
@@ -44,12 +44,14 @@ export type ValidateAttachmentsResult =
 
 export const MAX_ATTACHMENTS = 5;
 export const MAX_VISION_IMAGES = 5;
-const MAX_SINGLE_IMAGE_BYTES = 2_400_000;
+const MAX_SINGLE_IMAGE_BYTES = 3_200_000;
 const MAX_EXTRACTED_TEXT_CHARS = 24000;
 const DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i;
 
-const IMPORT_VERB_RE = /\b(add|import|extract|load|insert|create|generate|convert|turn|put|save|push|parse|make)\b/i;
+const IMPORT_VERB_RE = /\b(add|import|extract|load|insert|create|generate|convert|turn|put|save|push|parse|make|upload|build|set\s+up|draft|transform)\b/i;
 const IMPORT_TARGET_RE = /\b(question|questions|exam|quiz|test|bank|section|mcq|multiple[\s-]?choice|assessment|paper)\b/i;
+const NON_IMPORT_NOUN_RE = /\b(summary|summarize|summarise|explanation|explain|study\s+guide|notes|outline|review|translation|translate|brief|letter|email|report)\b/i;
+const NO_IMPORT_RE = /\b(?:do\s+not|don['’]t|never|without|no\s+need\s+to)\s+(?:extract|import|add|create|make|draft|turn|convert|transform)\b/i;
 const QA_ONLY_RE = /\b(solve|explain|summarize|summarise|answer\s+(?:this|question\s*\d+|#\d+)|what\s+does|describe|read\s+this|check\s+this|help\s+me\s+understand)\b/i;
 
 export function sanitizeFilename(raw: unknown): string {
@@ -99,6 +101,7 @@ export function validateDataUrlImage(raw: unknown): { ok: true; dataUrl: string 
   if (!m) {
     return { ok: false, error: "Invalid image format. Upload a PNG, JPG, or WEBP image." };
   }
+  const rawSubtype = m[1].toLowerCase();
   const b64 = m[2].replace(/\s+/g, "");
   if (!b64 || b64.length % 4 === 1) {
     return { ok: false, error: "Malformed image encoding." };
@@ -110,13 +113,15 @@ export function validateDataUrlImage(raw: unknown): { ok: true; dataUrl: string 
   if (buf.length > MAX_SINGLE_IMAGE_BYTES) {
     return { ok: false, error: "Image is too large after compression." };
   }
-  if (!sniffImageMagic(buf)) {
+  const sniffed = sniffImageMagic(buf);
+  if (!sniffed) {
     return { ok: false, error: "Image header verification failed. Disguised or unsupported files are blocked." };
   }
-  return { ok: true, dataUrl: s };
+  const normalizedSubtype = rawSubtype === "jpg" ? "jpeg" : sniffed;
+  return { ok: true, dataUrl: `data:image/${normalizedSubtype};base64,${b64}` };
 }
 
-export function validateOnlineAttachments(raw: unknown, maxTotalBytes = 3_500_000): ValidateAttachmentsResult {
+export function validateOnlineAttachments(raw: unknown, maxTotalBytes = 4_000_000): ValidateAttachmentsResult {
   if (raw == null || (Array.isArray(raw) && raw.length === 0)) {
     return { ok: true, attachments: [], images: [], combinedText: "", localQuestions: [], meta: [] };
   }
@@ -149,12 +154,17 @@ export function validateOnlineAttachments(raw: unknown, maxTotalBytes = 3_500_00
           : "document";
     let rawText = String(obj.extracted_text ?? obj.text ?? "").trim();
     const fileBase64 = typeof obj.file_base64 === "string" ? obj.file_base64.trim() : "";
+    let extractedDocImages: string[] = [];
+    let extractedDocQuestions: Array<Record<string, unknown>> = [];
     if (!rawText && fileBase64) {
       const approxB64Bytes = Math.floor((fileBase64.length * 3) / 4);
       if (approxB64Bytes > maxTotalBytes || totalBytes + approxB64Bytes > maxTotalBytes) {
         return { ok: false, error: "Attachment payload exceeds the maximum size limit." };
       }
-      rawText = extractTextFromBase64Document(fileBase64, filename);
+      const doc = extractDocumentFromBase64(fileBase64, filename);
+      rawText = doc.text;
+      extractedDocImages = doc.images;
+      extractedDocQuestions = doc.structuredQuestions as unknown as Array<Record<string, unknown>>;
       totalBytes += approxB64Bytes;
     }
     const rawTextBytes = Buffer.byteLength(rawText, "utf8");
@@ -164,7 +174,7 @@ export function validateOnlineAttachments(raw: unknown, maxTotalBytes = 3_500_00
     const extractedText = rawText.slice(0, MAX_EXTRACTED_TEXT_CHARS);
     totalBytes += rawTextBytes;
 
-    const rawImgs = Array.isArray(obj.images) ? obj.images : [];
+    const rawImgs = Array.isArray(obj.images) && obj.images.length > 0 ? obj.images : extractedDocImages;
     const validImgs: string[] = [];
     for (const rawImg of rawImgs) {
       if (allImages.length >= MAX_VISION_IMAGES) break;
@@ -177,23 +187,31 @@ export function validateOnlineAttachments(raw: unknown, maxTotalBytes = 3_500_00
       allImages.push(check.dataUrl);
     }
 
-    const rawQs = Array.isArray(obj.local_questions) ? obj.local_questions : [];
+    const rawQs =
+      Array.isArray(obj.local_questions) && obj.local_questions.length > 0
+        ? obj.local_questions
+        : extractedDocQuestions.length > 0
+          ? extractedDocQuestions
+          : extractedText
+            ? (parseStructuredQuestionsFromText(extractedText).questions as unknown as Array<Record<string, unknown>>)
+            : [];
     const cleanQs: Array<Record<string, unknown>> = [];
     for (const rq of rawQs.slice(0, 100)) {
       if (!rq || typeof rq !== "object" || Array.isArray(rq)) continue;
       const qObj = rq as Record<string, unknown>;
-      const qTxt = String(qObj.question || "").trim();
-      const o1 = String(qObj.option1 || "").trim();
-      const o2 = String(qObj.option2 || "").trim();
+      const qTxt = String(qObj.question || qObj.question_text || "").trim();
+      const o1 = String(qObj.option1 || qObj.option_a || "").trim();
+      const o2 = String(qObj.option2 || qObj.option_b || "").trim();
       if (!qTxt || (!o1 && !o2)) continue;
       cleanQs.push({
-        section: String(qObj.section || "Section A").trim().slice(0, 80) || "Section A",
+        section: String(qObj.section || qObj.section_name || "Section A").trim().slice(0, 80) || "Section A",
         question: qTxt.slice(0, 2000),
         option1: o1.slice(0, 600),
         option2: o2.slice(0, 600),
-        option3: String(qObj.option3 || "").trim().slice(0, 600),
-        option4: String(qObj.option4 || "").trim().slice(0, 600),
-        answer: String(qObj.answer || "A").trim().toUpperCase().slice(0, 1) || "A",
+        option3: String(qObj.option3 || qObj.option_c || "").trim().slice(0, 600),
+        option4: String(qObj.option4 || qObj.option_d || "").trim().slice(0, 600),
+        answer: String(qObj.answer || qObj.correct_option || "A").trim().toUpperCase().slice(0, 1) || "A",
+        answer_detected: qObj.answer_detected !== false,
         explanation: String(qObj.explanation || "").trim().slice(0, 1000),
         mandatory: Boolean(qObj.mandatory),
       });
@@ -209,6 +227,10 @@ export function validateOnlineAttachments(raw: unknown, maxTotalBytes = 3_500_00
     localQuestions.push(...cleanQs);
 
     const sizeBytes = Number(obj.size_bytes) > 0 ? Number(obj.size_bytes) : Buffer.byteLength(extractedText, "utf8");
+    const inferredNeedsAi =
+      obj.needs_ai_rescue !== undefined
+        ? Boolean(obj.needs_ai_rescue)
+        : cleanQs.length === 0 || cleanQs.some((q) => q.answer_detected === false);
     attachments.push({
       kind,
       filename,
@@ -216,7 +238,7 @@ export function validateOnlineAttachments(raw: unknown, maxTotalBytes = 3_500_00
       extracted_text: extractedText,
       images: validImgs,
       local_questions: cleanQs,
-      needs_ai_rescue: Boolean(obj.needs_ai_rescue),
+      needs_ai_rescue: inferredNeedsAi,
     });
     meta.push({
       kind,
@@ -285,10 +307,12 @@ export function isQuestionImportIntent(message: string, attachments: ValidatedAt
   if (!attachments.length) return false;
   const msg = String(message || "").trim();
   if (!msg) return true;
+  if (NO_IMPORT_RE.test(msg)) return false;
   const hasVerb = IMPORT_VERB_RE.test(msg);
   const hasTarget = IMPORT_TARGET_RE.test(msg);
   if (hasVerb && hasTarget) return true;
   if (QA_ONLY_RE.test(msg) && !hasVerb) return false;
+  if (hasVerb && !NON_IMPORT_NOUN_RE.test(msg)) return true;
   if (attachments.some((a) => a.local_questions.length > 0) && hasVerb) return true;
   return false;
 }

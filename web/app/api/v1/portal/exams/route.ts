@@ -245,9 +245,12 @@ export async function POST(req: NextRequest) {
     const rawSubjectTag = String(body.subject_tag || "").trim().slice(0, 80);
     const rawSubjectLocalId = body.subject_local_id != null ? Number(body.subject_local_id) : null;
     const activeCatalog = await listPortalSubjects(session.schoolId, false, false);
-    const resolvedSubj = await resolvePortalSubject(session.schoolId, rawSubjectTag || "General", {
+    let resolvedSubj = await resolvePortalSubject(session.schoolId, rawSubjectTag || "General", {
       subjectLocalId: rawSubjectLocalId && Number.isInteger(rawSubjectLocalId) ? rawSubjectLocalId : null,
     });
+    if (activeCatalog.length > 0 && !resolvedSubj && (!rawSubjectTag || rawSubjectTag.toLowerCase() === "general")) {
+      resolvedSubj = activeCatalog[0];
+    }
     if (activeCatalog.length > 0 && !resolvedSubj) {
       return NextResponse.json(
         {
@@ -406,13 +409,19 @@ export async function POST(req: NextRequest) {
       let nextQId = Number(maxQRows[0]?.max_id || 500000);
       const preparedQs = (body.questions as Record<string, unknown>[])
         .map((item, idx) => {
-          const qText = String(item.question || "").trim();
-          const o1 = String(item.option1 || "").trim();
-          const o2 = String(item.option2 || "").trim();
-          const o3 = String(item.option3 || "").trim();
-          const o4 = String(item.option4 || "").trim();
+          const qText = String(item.question || item.question_text || item.text || "").trim();
+          const o1 = String(item.option1 || item.option_a || item.a || "").trim();
+          const o2 = String(item.option2 || item.option_b || item.b || "").trim();
+          const o3 = String(item.option3 || item.option_c || item.c || "").trim();
+          const o4 = String(item.option4 || item.option_d || item.d || "").trim();
           if (!qText || !o1 || !o2) return null;
-          const ans = resolveCanonicalAnswer(item.answer, o1, o2, o3, o4);
+          const ans = resolveCanonicalAnswer(
+            item.answer ?? item.correct_option ?? item.correct_answer ?? item.correct,
+            o1,
+            o2,
+            o3,
+            o4
+          );
           const secKey = String(item.section_name || item.section || "").trim().toLowerCase();
           const sectionLocalId =
             (secKey ? sectionNameToLocalId.get(secKey) : undefined) ?? defaultSectionLocalId ?? null;

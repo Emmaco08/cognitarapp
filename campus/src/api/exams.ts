@@ -292,6 +292,8 @@ export async function createRegularExam(
     show_result_immediately?: boolean;
     max_warnings?: number;
     anti_cheating_profile?: string;
+    sections?: Array<{ section_name: string; questions_to_show?: number; randomize?: boolean }>;
+    questions?: Array<Partial<ExamQuestion> & { section_name?: string }>;
   },
   actorRole?: UserRole
 ): Promise<{ ok: boolean; exam: ExamItem }> {
@@ -313,6 +315,15 @@ export async function createRegularExam(
       max_warnings: payload.max_warnings ?? 5,
       anti_cheating_profile: payload.anti_cheating_profile ?? 'medium',
       active: false,
+      ...(Array.isArray(payload.sections) && payload.sections.length ? { sections: payload.sections } : {}),
+      ...(Array.isArray(payload.questions) && payload.questions.length
+        ? {
+            questions: payload.questions.map((q) => ({
+              ...toBackendQuestionPayload(q),
+              ...(q.section_name ? { section_name: q.section_name } : {}),
+            })),
+          }
+        : {}),
     },
   });
   return {

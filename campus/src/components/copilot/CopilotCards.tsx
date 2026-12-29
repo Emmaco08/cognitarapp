@@ -938,9 +938,33 @@ export const QuestionPatchCard: React.FC<{
     return Array.from(new Set(raw));
   }, [profile]);
 
+  const availableSubjects = useMemo(() => {
+    const raw = [
+      ...(profile?.registered_subjects ?? []),
+      ...(profile?.subjects ?? []),
+    ]
+      .map((s) => String(s || '').trim())
+      .filter(Boolean);
+    return Array.from(new Set(raw));
+  }, [profile]);
+
   const [newExamClass, setNewExamClass] = useState(
     patch.class_name || availableClasses[0] || (isCe ? 'JSS 1' : '')
   );
+  const [newExamSubject, setNewExamSubject] = useState(availableSubjects[0] || '');
+
+  useEffect(() => {
+    if (!newExamClass && availableClasses.length > 0) {
+      setNewExamClass(availableClasses[0]);
+    }
+  }, [availableClasses, newExamClass]);
+
+  useEffect(() => {
+    if (!newExamSubject && availableSubjects.length > 0) {
+      setNewExamSubject(availableSubjects[0]);
+    }
+  }, [availableSubjects, newExamSubject]);
+
   const [showTargetPicker, setShowTargetPicker] = useState(false);
   // Keep partial edits local until the teacher explicitly accepts them. Back cancels edits.
   const [editor, setEditor] = useState<{ index: number; draft: CopilotQuestionPatchOp } | null>(null);
@@ -1089,6 +1113,7 @@ export const QuestionPatchCard: React.FC<{
         params.create_exam = {
           name: cleanName,
           class_name: cleanClass,
+          ...(newExamSubject.trim() ? { subject_tag: newExamSubject.trim() } : {}),
           duration: 45,
           section_name: patch.section_name || 'Section A',
         };
@@ -1213,6 +1238,32 @@ export const QuestionPatchCard: React.FC<{
               style={[styles.fieldInput, { color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule }]}
             />
           )}
+          {!isCe && availableSubjects.length > 0 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={styles.chipPickRow}>
+                {availableSubjects.map((subj) => {
+                  const active = newExamSubject === subj;
+                  return (
+                    <Pressable
+                      key={subj}
+                      onPress={() => setNewExamSubject(subj)}
+                      style={[
+                        styles.chipPick,
+                        {
+                          backgroundColor: active ? colors.ink : colors.wash,
+                          borderColor: active ? colors.ink : colors.rule,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.chipPickText, { color: active ? colors.paper : colors.ink }]}>
+                        {subj}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          ) : null}
         </View>
       ) : null}
 
@@ -1333,10 +1384,12 @@ export const QuestionPatchCard: React.FC<{
         <PrimaryButton
           title={
             busy
-              ? 'Adding...'
+              ? creating ? 'Creating...' : 'Adding...'
               : blockedByFlags
               ? 'Review Q' + (unresolvedFlaggedIndices[0] + 1)
               : !selectedExam && !creating ? 'Choose paper'
+              : creating
+              ? `Create & add ${selectedOps.length}`
               : `Approve & add ${selectedOps.length}`
           }
           icon={blockedByFlags ? 'alert' : 'plus'}

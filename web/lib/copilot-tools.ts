@@ -391,6 +391,18 @@ async function getTeacherAssignedClasses(actor: PortalActor): Promise<string[]> 
   if (Array.isArray(r.classes_json)) {
     for (const c of r.classes_json) push(c);
   }
+  if (out.length === 0) {
+    const settingsRows = await sql`
+      SELECT classes_json
+      FROM portal_school_settings
+      WHERE school_id = ${actor.schoolId}::uuid
+      LIMIT 1
+    `.catch(() => []);
+    const schoolClasses = settingsRows[0]?.classes_json;
+    if (Array.isArray(schoolClasses)) {
+      for (const c of schoolClasses) push(c);
+    }
+  }
   return out;
 }
 
@@ -1515,18 +1527,34 @@ async function runLegacyPortalWriteAction(
       return { ok: true, message: `Removed newly created exam '${ex.name}'.`, refresh_hint: "exams" };
     }
     const name = String(params.name || "").trim().slice(0, 140);
-    const className = String(params.class_name || params.class || "").trim().slice(0, 60);
-    if (!name || !className) throw new CopilotBadRequestError("Exam name and class_name are required.");
+    let className = String(params.class_name || params.class || "").trim().slice(0, 60);
+    if (!name) throw new CopilotBadRequestError("Exam name and class_name are required.");
     if (actor.role === "teacher") {
-      const assigned = new Set((await getTeacherAssignedClasses(actor)).map((c) => c.trim().toLowerCase()));
+      const assignedList = await getTeacherAssignedClasses(actor);
+      const assigned = new Set(assignedList.map((c) => c.trim().toLowerCase()));
+      if ((!className || className.toLowerCase() === "general") && !assigned.has("general") && assignedList.length > 0) {
+        className = assignedList[0];
+      }
+      if (!className) throw new CopilotBadRequestError("Exam name and class_name are required.");
       if (!assigned.has(className.toLowerCase())) {
         throw new CopilotForbiddenError(`You are not assigned to create exams for '${className}'.`);
       }
+    } else if (!className) {
+      throw new CopilotBadRequestError("Exam name and class_name are required.");
     }
     const duration = Math.max(5, Math.min(360, Number(params.duration || 30)));
-    const rawSubj = String(params.subject_tag || "General").trim().slice(0, 60) || "General";
+    const rawSubjInput = String(params.subject_tag || "").trim().slice(0, 60);
+    const rawSubj = rawSubjInput || "General";
     const reqSubjId = params.subject_id ? requirePositiveInt(params.subject_id, "subject_id") : null;
-    const resolvedSubj = await resolvePortalSubject(actor.schoolId, rawSubj, { subjectLocalId: reqSubjId });
+    let resolvedSubj = await resolvePortalSubject(actor.schoolId, rawSubj, { subjectLocalId: reqSubjId });
+    if (!resolvedSubj && (!rawSubjInput || rawSubj.toLowerCase() === "general")) {
+      const catalog = await listPortalSubjects(actor.schoolId, false, false);
+      const nameLow = name.toLowerCase();
+      const matchedFromTitle = catalog.find(
+        (s) => s.name && s.name.length >= 3 && nameLow.includes(s.name.toLowerCase())
+      );
+      resolvedSubj = matchedFromTitle || catalog[0] || null;
+    }
     if (!resolvedSubj) {
       const catalog = await listPortalSubjects(actor.schoolId, false, false);
       const sample = catalog.slice(0, 12).map((s) => s.name).join(", ");
@@ -2468,6 +2496,7 @@ async function runLegacyPortalWriteAction(
       ok: true,
       exam_id: eid,
       exam_name: examName,
+      ...(createdExamId ? { created_exam_id: createdExamId, created_exam_name: examName } : {}),
       section_id: secId,
       section_name: defaultSecName,
       created_section_ids: createdSectionIds,

@@ -1133,28 +1133,82 @@ export async function parseTeacherDocumentInBrowser(
 
   if (lower.endsWith(".pdf")) {
     const buf = await file.arrayBuffer();
-    const pdfRes = await extractPdfInBrowser(buf);
-    if (pdfRes.isScanned) {
-      result = {
+    try {
+      const pdfRes = await extractPdfInBrowser(buf);
+      if (pdfRes.isScanned) {
+        result = {
+          filename: name,
+          questions: [],
+          sections: [defaultSection],
+          confidence: 0,
+          needsAiRescue: true,
+          missingAnswersCount: 0,
+          diagramsCount: 0,
+          sourceMode: "scan_needs_ai",
+          rawText: pdfRes.text.slice(0, 24000),
+          imagesForAi: pdfRes.pageImages,
+        };
+      } else {
+        const parsed = parseExamTextClient(pdfRes.text, { defaultSection });
+        result = {
+          filename: name,
+          ...parsed,
+          sourceMode: "local_pdf",
+          rawText: pdfRes.text.slice(0, 24000),
+          imagesForAi: pdfRes.pageImages,
+        };
+      }
+    } catch {
+      // Browser pdf.js worker failed (e.g. restrictive mobile WebView): fall back to server-side PDF parser
+      const bytes = new Uint8Array(buf);
+      let bin = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+      }
+      const b64 = typeof btoa === "function" ? btoa(bin) : "";
+      const srvRes = await fetch("/api/v1/ai/parse-questions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          file_base64: b64,
+          file_name: name,
+          instruction_hint: opts?.instructionHint || "",
+        }),
+      });
+      const srvJson = await srvRes.json().catch(() => null);
+      if (!srvRes.ok || !srvJson?.ok || !Array.isArray(srvJson.questions)) {
+        throw new Error(srvJson?.message || "Could not extract questions from this PDF.");
+      }
+      const srvQs: ParsedDocQuestion[] = srvJson.questions.map((q: any) => ({
+        section: String(q.section || defaultSection).trim() || defaultSection,
+        question: String(q.question || "").trim(),
+        option1: String(q.option1 || "").trim(),
+        option2: String(q.option2 || "").trim(),
+        option3: String(q.option3 || "").trim(),
+        option4: String(q.option4 || "").trim(),
+        answer: (["A", "B", "C", "D"].includes(String(q.answer || "").toUpperCase())
+          ? String(q.answer).toUpperCase()
+          : "A") as "A" | "B" | "C" | "D",
+        answer_detected: q.answer_detected !== false,
+        explanation: String(q.explanation || "").trim(),
+        mandatory: Boolean(q.mandatory),
+        image_data: typeof q.image_data === "string" ? q.image_data : null,
+      }));
+      return {
         filename: name,
-        questions: [],
-        sections: [defaultSection],
-        confidence: 0,
-        needsAiRescue: true,
-        missingAnswersCount: 0,
+        questions: srvQs,
+        sections: Array.from(new Set(srvQs.map((q) => q.section))),
+        confidence: srvQs.length ? 92 : 0,
+        needsAiRescue: false,
+        missingAnswersCount: srvQs.filter((q) => !q.answer_detected).length,
         diagramsCount: 0,
-        sourceMode: "scan_needs_ai",
-        rawText: pdfRes.text.slice(0, 24000),
-        imagesForAi: pdfRes.pageImages,
-      };
-    } else {
-      const parsed = parseExamTextClient(pdfRes.text, { defaultSection });
-      result = {
-        filename: name,
-        ...parsed,
-        sourceMode: "local_pdf",
-        rawText: pdfRes.text.slice(0, 24000),
-        imagesForAi: pdfRes.pageImages,
+        sourceMode: srvJson.provider_id === "local" ? "local_pdf" : "ai_rescue",
+        rawText: "",
+        imagesForAi: [],
+        aiUsed: srvJson.provider_id !== "local",
+        aiProvider: String(srvJson.provider || ""),
       };
     }
   } else if (lower.endsWith(".docx")) {

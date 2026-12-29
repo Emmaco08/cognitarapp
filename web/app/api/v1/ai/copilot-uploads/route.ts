@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "invalid_upload", message: res.error }, { status: 400, headers: NO_STORE });
   }
   return NextResponse.json(
-    { ok: true, ...res.session, capabilities: getCopilotV12Capabilities() },
+    { ok: true, ...res.session, upload: res.session, capabilities: getCopilotV12Capabilities() },
     { status: 201, headers: NO_STORE }
   );
 }

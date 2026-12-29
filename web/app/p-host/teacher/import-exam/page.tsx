@@ -157,16 +157,28 @@ export default function TeacherImportExamPage() {
           ? obj
           : Array.isArray(obj.questions)
             ? obj.questions
-            : [];
+            : obj.exam && Array.isArray(obj.exam.questions)
+              ? obj.exam.questions
+              : [];
         if (obj && !Array.isArray(obj)) {
-          if (obj.name || obj.exam_name) setExamName(String(obj.name || obj.exam_name));
-          if (obj.exam_class || obj.class) setExamClass(String(obj.exam_class || obj.class));
-          if (obj.duration) setDuration(Number(obj.duration) || 45);
-          if (obj.subject_tag) setSubjectTag(String(obj.subject_tag));
+          const meta = obj.exam && typeof obj.exam === "object" ? obj.exam : obj;
+          const importedName = String(meta.title || meta.name || meta.exam_name || "").trim();
+          const importedClass = String(meta.target_class || meta.exam_class || meta.class_name || meta.class || "").trim();
+          const importedDur = Number(meta.duration_minutes ?? meta.duration ?? 0);
+          const importedSubj = String(meta.subject || meta.subject_tag || "").trim();
+          if (importedName) setExamName(importedName);
+          if (importedClass) setExamClass(importedClass);
+          if (importedDur > 0) setDuration(importedDur);
+          if (importedSubj) {
+            const matched = subjects.find((s) => s.name.toLowerCase() === importedSubj.toLowerCase());
+            setSubjectTag(matched ? matched.name : importedSubj);
+          }
         }
         const parsed: ParsedDocQuestion[] = rawQs
           .map((q) => {
-            const ansRaw = String(q.answer || q.correct || "A").trim().toUpperCase();
+            const ansRaw = String(q.answer ?? q.correct_option ?? q.correct_answer ?? q.correct ?? "A")
+              .trim()
+              .toUpperCase();
             const ans: "A" | "B" | "C" | "D" =
               ansRaw === "B" || ansRaw === "2"
                 ? "B"
@@ -177,11 +189,11 @@ export default function TeacherImportExamPage() {
                     : "A";
             return {
               section: String(q.section_name || q.section || "Section A").trim() || "Section A",
-              question: String(q.question || q.text || "").trim(),
-              option1: String(q.option1 || q.a || q.A || "").trim(),
-              option2: String(q.option2 || q.b || q.B || "").trim(),
-              option3: String(q.option3 || q.c || q.C || "").trim(),
-              option4: String(q.option4 || q.d || q.D || "").trim(),
+              question: String(q.question || q.question_text || q.text || "").trim(),
+              option1: String(q.option1 || q.option_a || q.a || q.A || "").trim(),
+              option2: String(q.option2 || q.option_b || q.b || q.B || "").trim(),
+              option3: String(q.option3 || q.option_c || q.c || q.C || "").trim(),
+              option4: String(q.option4 || q.option_d || q.d || q.D || "").trim(),
               answer: ans,
               answer_detected: true,
               explanation: String(q.explanation || "").trim(),

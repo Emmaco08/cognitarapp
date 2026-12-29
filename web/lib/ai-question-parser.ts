@@ -55,15 +55,16 @@ export function normalizeNvidiaModel(rawModel: string | null | undefined, hasVis
 }
 
 const AI_SYSTEM_PROMPT = [
-  "You are an expert exam question extractor for CogniTara CBT.",
-  "Extract ALL multiple-choice questions from the provided exam text or scanned page images.",
+  "You are an expert exam question extractor and author for CogniTara CBT.",
+  "Your primary job is to extract ALL existing multiple-choice questions verbatim from the provided exam text or scanned page images.",
+  "If the provided text or image contains study notes, a textbook page, a passage, or a diagram WITHOUT printed A/B/C/D options AND the teacher's instruction asks to create, make, generate, draft, turn, convert, or transform it into questions or an exam, author original, high-quality multiple-choice questions grounded strictly in the provided content (respecting any requested question count, subject, or difficulty).",
   "Return ONLY a valid JSON array (no markdown fences, no commentary) where each item has:",
   '{"section":"Section A","question":"...","option1":"...","option2":"...","option3":"...","option4":"...","answer":"A","explanation":"","mandatory":false}',
   "Rules:",
-  "1. Preserve exact wording and meaning, but remove leading question numbers (like '1.') and option prefixes (like 'A.').",
+  "1. For printed questions, preserve exact wording and meaning while removing leading question numbers (like '1.') and option prefixes (like 'A.').",
   "2. Format math formulas with KaTeX LaTeX inside $...$ (double-escape backslashes in JSON, e.g. $\\\\frac{3}{4}$, $x^2 + 5x + 6 = 0$) and chemistry formulas with $\\\\ce{H2O}$.",
   '3. Set answer strictly to \'A\', \'B\', \'C\', or \'D\'. If an answer key is present, use it; if missing, solve accurately to set the answer letter ONLY. Leave "explanation" as "" unless the source document itself prints an explicit explanation or the teacher asked for explanations.',
-  "4. For 2- or 3-option questions (like True/False), leave unused option3/option4 as empty strings.",
+  "4. For 2- or 3-option questions (like True/False), leave unused option3/option4 as empty strings; for newly authored questions, always provide 4 distinct, plausible options.",
   "5. Group questions under detected section headings (or 'Section A' if none).",
 ].join("\n");
 
@@ -144,6 +145,54 @@ export function repairLatexJson(str: string): string {
   return out;
 }
 
+function salvageTruncatedJsonArray(text: string): unknown[] | null {
+  const start = text.indexOf("[");
+  if (start === -1) return null;
+  const items: unknown[] = [];
+  let inStr = false;
+  let escape = false;
+  let depth = 0;
+  let objStart = -1;
+
+  for (let i = start + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (escape) {
+        escape = false;
+      } else if (ch === "\\") {
+        escape = true;
+      } else if (ch === '"') {
+        inStr = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      continue;
+    }
+    if (ch === "{") {
+      if (depth === 0) objStart = i;
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0 && objStart !== -1) {
+        const rawObj = text.slice(objStart, i + 1);
+        try {
+          items.push(JSON.parse(rawObj));
+        } catch {
+          try {
+            items.push(JSON.parse(repairLatexJson(rawObj)));
+          } catch {
+            // skip malformed element
+          }
+        }
+        objStart = -1;
+      }
+    }
+  }
+  return items.length > 0 ? items : null;
+}
+
 function tryParseJsonArrayOrObject(text: string): unknown {
   const candidates: string[] = [text];
   const start = text.indexOf("[");
@@ -163,7 +212,7 @@ function tryParseJsonArrayOrObject(text: string): unknown {
       }
     }
   }
-  return null;
+  return salvageTruncatedJsonArray(text);
 }
 
 function extractOptionValues(obj: Record<string, unknown>): [string, string, string, string] {
@@ -269,7 +318,16 @@ export async function callSingleAiProvider(params: {
   instructionHint?: string;
 }): Promise<{ provider: AiProviderId; model: string; questions: ExtractedAiQuestion[] }> {
   const { spec, text, images, instructionHint } = params;
-  const cleanImgs = images.filter((i) => typeof i === "string" && i.startsWith("data:image/")).slice(0, 6);
+  const cleanImgs = images
+    .filter((i) => typeof i === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(i.trim()))
+    .map((i) => {
+      const trimmed = i.trim();
+      const comma = trimmed.indexOf(",");
+      const header = trimmed.slice(0, comma).replace(/image\/jpg/i, "image/jpeg");
+      const b64 = trimmed.slice(comma + 1).replace(/\s+/g, "");
+      return `${header},${b64}`;
+    })
+    .slice(0, 6);
   const hasVision = cleanImgs.length > 0;
   const rawModel = hasVision ? spec.visionModel : spec.textModel;
   const model = spec.id === "nvidia" ? normalizeNvidiaModel(rawModel, hasVision) : rawModel;
@@ -292,7 +350,7 @@ export async function callSingleAiProvider(params: {
       const mimeMatch = header.match(/data:(image\/[a-zA-Z0-9.+-]+);base64/);
       parts.push({
         inline_data: {
-          mime_type: mimeMatch ? mimeMatch[1] : "image/jpeg",
+          mime_type: (mimeMatch ? mimeMatch[1] : "image/jpeg").replace(/image\/jpg/i, "image/jpeg"),
           data: b64,
         },
       });
@@ -316,7 +374,7 @@ export async function callSingleAiProvider(params: {
             contents: [{ role: "user", parts }],
             generationConfig: {
               temperature: 0.1,
-              maxOutputTokens: 4096,
+              maxOutputTokens: 8192,
               responseMimeType: "application/json",
             },
           }),
@@ -388,7 +446,7 @@ export async function callSingleAiProvider(params: {
       const bodyPayload: Record<string, unknown> = {
         model: m,
         temperature: 0.1,
-        max_tokens: 4096,
+        max_tokens: 8192,
         messages: [
           { role: "system", content: AI_SYSTEM_PROMPT },
           { role: "user", content: userContent },

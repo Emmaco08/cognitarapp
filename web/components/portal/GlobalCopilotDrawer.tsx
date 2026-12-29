@@ -918,9 +918,21 @@ async function parseFileForCopilotOnline(file: File): Promise<PendingAttachment>
     };
   }
 
-  const allowedExt = /\.(pdf|docx|xlsx|csv|txt)$/i.test(lower);
+  const allowedExt = /\.(pdf|docx|xlsx|csv|txt|json)$/i.test(lower);
   if (!allowedExt) {
-    throw new Error(`Unsupported file "${name}". Use PNG, JPG, WEBP, PDF, DOCX, XLSX, CSV, or TXT.`);
+    throw new Error(`Unsupported file "${name}". Use PNG, JPG, WEBP, PDF, DOCX, XLSX, CSV, JSON, or TXT.`);
+  }
+  if (lower.endsWith(".json")) {
+    const jsonText = await file.text();
+    return {
+      kind: "document",
+      filename: name,
+      size_bytes: file.size || jsonText.length,
+      extracted_text: jsonText.slice(0, 24000),
+      images: [],
+      local_questions: [],
+      needs_ai_rescue: false,
+    };
   }
 
   const parsed = await parseTeacherDocumentInBrowser(file, { skipAiRescue: true });
@@ -6261,7 +6273,7 @@ export function GlobalCopilotDrawer() {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".pdf,.docx,.xlsx,.csv,.txt"
+            accept=".pdf,.docx,.xlsx,.csv,.txt,.json"
             multiple
             hidden
             onChange={(e) => {

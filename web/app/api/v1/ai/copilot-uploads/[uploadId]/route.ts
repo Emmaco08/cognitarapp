@@ -35,6 +35,7 @@ export async function GET(
     {
       ok: true,
       ...found.session,
+      upload: found.session,
       ...(found.preview_data_url ? { preview_data_url: found.preview_data_url } : {}),
       ...(found.preview_text ? { preview_text: found.preview_text } : {}),
     },

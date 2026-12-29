@@ -149,20 +149,65 @@ export async function POST(req: NextRequest) {
     }
 
     let text = String(body.text || "").slice(0, 32000);
-    if (!text.trim() && typeof body.file_base64 === "string" && body.file_base64.trim()) {
-      const { extractTextFromBase64Document } = await import("@/lib/document-extract");
-      text = extractTextFromBase64Document(body.file_base64, String(body.file_name || "")).slice(0, 32000);
-    }
-    const images = Array.isArray(body.images)
+    const fileName = String(body.file_name || "").trim();
+    const forceAi = Boolean(body.force_ai);
+    const rawImages = Array.isArray(body.images)
       ? body.images.filter((x): x is string => typeof x === "string" && x.startsWith("data:image/")).slice(0, 8)
       : [];
     const instructionHint = String(body.instruction_hint || "").trim().slice(0, 300);
 
-    if (!text.trim() && !images.length) {
+    const {
+      extractDocumentFromBase64,
+      parseStructuredQuestionsFromText,
+    } = await import("@/lib/document-extract");
+
+    let docImages: string[] = [];
+    let structuredQuestions: Awaited<ReturnType<typeof extractDocumentFromBase64>>["structuredQuestions"] = [];
+    let examMeta: Awaited<ReturnType<typeof extractDocumentFromBase64>>["examMeta"] = undefined;
+    let deterministicNeedsAi = true;
+
+    if (!text.trim() && typeof body.file_base64 === "string" && body.file_base64.trim()) {
+      const extracted = extractDocumentFromBase64(body.file_base64, fileName);
+      text = extracted.text.slice(0, 32000);
+      docImages = extracted.images;
+      structuredQuestions = extracted.structuredQuestions;
+      examMeta = extracted.examMeta;
+      deterministicNeedsAi = extracted.needsAiRescue;
+    } else if (text.trim()) {
+      const parsed = parseStructuredQuestionsFromText(text);
+      structuredQuestions = parsed.questions;
+      examMeta = parsed.examMeta;
+      deterministicNeedsAi = parsed.needsAiRescue;
+    }
+
+    const images = [...rawImages, ...docImages]
+      .filter((x): x is string => typeof x === "string" && x.startsWith("data:image/"))
+      .map((img) => {
+        const comma = img.indexOf(",");
+        if (comma === -1) return img;
+        return `${img.slice(0, comma).replace(/image\/jpg/i, "image/jpeg")},${img.slice(comma + 1).replace(/\s+/g, "")}`;
+      })
+      .slice(0, 8);
+
+    if (!text.trim() && !images.length && !structuredQuestions.length) {
       return NextResponse.json(
-        { ok: false, message: "Provide extracted document text, a DOCX/PDF file, or scanned page images." },
+        { ok: false, message: "Could not read text or page images from that file. Upload a DOCX, XLSX, CSV, JSON, unlocked PDF, or clear photo." },
         { status: 400 }
       );
+    }
+
+    // Fast-path deterministic parse for clean structured files (JSON, CSV, XLSX, clean numbered MCQs with answers)
+    const allAnswersDetected = structuredQuestions.length > 0 && structuredQuestions.every((q) => q.answer_detected);
+    if (!forceAi && structuredQuestions.length > 0 && !deterministicNeedsAi && allAnswersDetected && !instructionHint) {
+      return NextResponse.json({
+        ok: true,
+        provider: "CogniTara Local Parser",
+        provider_id: "local",
+        model: "deterministic",
+        count: structuredQuestions.length,
+        questions: structuredQuestions,
+        ...(examMeta ? { exam_meta: examMeta } : {}),
+      });
     }
 
     const settings = await getPlatformSettings();
@@ -173,6 +218,17 @@ export async function POST(req: NextRequest) {
     const rlKey = caller.isTrial ? `ai-parse-trial:${ip}` : `ai-parse:${caller.actorKey}:${ip}`;
     const rl = checkRateLimit(rlKey, maxPerHour, 60 * 60 * 1000);
     if (!rl.allowed) {
+      if (structuredQuestions.length > 0) {
+        return NextResponse.json({
+          ok: true,
+          provider: "CogniTara Local Parser",
+          provider_id: "local",
+          model: "deterministic",
+          count: structuredQuestions.length,
+          questions: structuredQuestions,
+          ...(examMeta ? { exam_meta: examMeta } : {}),
+        });
+      }
       return NextResponse.json(
         {
           ok: false,
@@ -193,6 +249,17 @@ export async function POST(req: NextRequest) {
     });
 
     if (!result.ok) {
+      if (structuredQuestions.length > 0) {
+        return NextResponse.json({
+          ok: true,
+          provider: "CogniTara Local Parser",
+          provider_id: "local",
+          model: "deterministic",
+          count: structuredQuestions.length,
+          questions: structuredQuestions,
+          ...(examMeta ? { exam_meta: examMeta } : {}),
+        });
+      }
       return NextResponse.json(
         {
           ok: false,
@@ -211,6 +278,7 @@ export async function POST(req: NextRequest) {
       model: result.model,
       count: result.questions.length,
       questions: result.questions,
+      ...(examMeta ? { exam_meta: examMeta } : {}),
     });
   } catch (err: any) {
     console.error("AI parse-questions error:", err);

@@ -18,20 +18,24 @@ import crypto from "node:crypto";
 import { getSql } from "./db";
 import { decryptSecret, encryptSecret } from "./crypto";
 import { ensurePortalCopilotSchema } from "./portal-schema";
-import { extractTextFromBase64Document } from "./document-extract";
+import {
+  extractDocumentFromBase64,
+  parseStructuredQuestionsFromText,
+} from "./document-extract";
 import {
   AttachmentMetaSummary,
   MAX_ATTACHMENTS,
   MAX_VISION_IMAGES,
   ValidateAttachmentsResult,
   ValidatedAttachment,
+  deduplicateExtractedQuestions,
   sanitizeFilename,
   validateDataUrlImage,
 } from "./copilot-uploads";
 import type { PortalActor } from "./copilot-tools";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_UPLOAD_BYTES = 2_400_000;
+const MAX_UPLOAD_BYTES = 3_200_000;
 const MAX_EXTRACTED_CHARS = 24_000;
 const UPLOAD_TTL_MINUTES = 45;
 
@@ -50,6 +54,23 @@ export interface UploadSessionSummary {
   expires_at: string;
 }
 
+function decodeEncryptedDataUrls(enc: unknown): string[] {
+  if (!enc || typeof enc !== "string") return [];
+  const dec = decryptSecret(enc).trim();
+  if (!dec) return [];
+  if (dec.startsWith("[")) {
+    try {
+      const arr = JSON.parse(dec);
+      if (Array.isArray(arr)) {
+        return arr.filter((x): x is string => typeof x === "string" && x.startsWith("data:image/"));
+      }
+    } catch {
+      return [];
+    }
+  }
+  return dec.startsWith("data:image/") ? [dec] : [];
+}
+
 export function sniffDocumentMagic(buf: Buffer, filename: string, mimeType: string): {
   ok: boolean;
   kind: "image" | "pdf" | "document";
@@ -57,6 +78,8 @@ export function sniffDocumentMagic(buf: Buffer, filename: string, mimeType: stri
 } {
   const lowerName = filename.toLowerCase();
   const lowerMime = mimeType.toLowerCase();
+  const isZip = buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b;
+
   if (lowerMime.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(lowerName)) {
     const isPng = buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
     const isJpg = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
@@ -80,7 +103,39 @@ export function sniffDocumentMagic(buf: Buffer, filename: string, mimeType: stri
     }
     return { ok: true, kind: "pdf" };
   }
-  if (lowerMime === "text/plain" || lowerName.endsWith(".txt") || lowerName.endsWith(".md") || lowerName.endsWith(".csv")) {
+  if (
+    lowerName.endsWith(".docx") ||
+    lowerMime.includes("wordprocessingml")
+  ) {
+    if (!isZip) {
+      return { ok: false, kind: "document", error: "Damaged DOCX archive." };
+    }
+    return { ok: true, kind: "document" };
+  }
+  if (
+    lowerName.endsWith(".xlsx") ||
+    lowerMime.includes("spreadsheetml")
+  ) {
+    if (!isZip) {
+      return { ok: false, kind: "document", error: "Damaged XLSX workbook." };
+    }
+    return { ok: true, kind: "document" };
+  }
+  if (
+    lowerMime === "text/plain" ||
+    lowerMime === "text/csv" ||
+    lowerMime === "text/comma-separated-values" ||
+    lowerMime === "application/csv" ||
+    lowerMime === "application/json" ||
+    lowerMime === "text/json" ||
+    lowerMime === "application/rtf" ||
+    lowerMime === "text/rtf" ||
+    lowerName.endsWith(".txt") ||
+    lowerName.endsWith(".md") ||
+    lowerName.endsWith(".csv") ||
+    lowerName.endsWith(".json") ||
+    lowerName.endsWith(".rtf")
+  ) {
     // Reject binary disguised as text
     const nullBytes = buf.subarray(0, Math.min(buf.length, 2048)).includes(0x00);
     if (nullBytes) {
@@ -88,14 +143,11 @@ export function sniffDocumentMagic(buf: Buffer, filename: string, mimeType: stri
     }
     return { ok: true, kind: "document" };
   }
-  if (lowerName.endsWith(".docx") || lowerMime.includes("wordprocessingml")) {
-    const isZip = buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b;
-    if (!isZip) {
-      return { ok: false, kind: "document", error: "Damaged DOCX archive." };
-    }
-    return { ok: true, kind: "document" };
-  }
-  return { ok: false, kind: "document", error: "Unsupported file format. Choose PNG, JPEG, WEBP, PDF, DOCX, or TXT." };
+  return {
+    ok: false,
+    kind: "document",
+    error: "Unsupported file format. Choose PNG, JPEG, WEBP, PDF, DOCX, XLSX, CSV, JSON, or TXT.",
+  };
 }
 
 export async function createDurableUploadSession(params: {
@@ -115,14 +167,14 @@ export async function createDurableUploadSession(params: {
   let extractedText = String(params.extractedText || "").trim().slice(0, MAX_EXTRACTED_CHARS);
 
   let rawBuf: Buffer;
-  let validatedDataUrl = "";
+  let validatedDataUrlPayload = "";
   let kind: "image" | "pdf" | "document" = "document";
 
   if (rawDataUrl && rawDataUrl.toLowerCase().startsWith("data:image/")) {
     const chk = validateDataUrlImage(rawDataUrl);
     if (!chk.ok) return { ok: false, error: chk.error };
-    validatedDataUrl = chk.dataUrl;
-    const b64Part = validatedDataUrl.split(",", 2)[1] || "";
+    validatedDataUrlPayload = chk.dataUrl;
+    const b64Part = chk.dataUrl.split(",", 2)[1] || "";
     rawBuf = Buffer.from(b64Part, "base64");
     kind = "image";
   } else if (rawBase64) {
@@ -130,7 +182,7 @@ export async function createDurableUploadSession(params: {
     rawBuf = Buffer.from(cleanedB64.replace(/\s+/g, ""), "base64");
     if (!rawBuf.length) return { ok: false, error: "Uploaded file is empty." };
     if (rawBuf.length > MAX_UPLOAD_BYTES) {
-      return { ok: false, error: "File exceeds the 2.4 MB limit." };
+      return { ok: false, error: "File exceeds the 3.2 MB limit." };
     }
     const sniff = sniffDocumentMagic(rawBuf, filename, mimeType);
     if (!sniff.ok) return { ok: false, error: sniff.error || "Unsupported file format." };
@@ -140,9 +192,24 @@ export async function createDurableUploadSession(params: {
       const dataUrl = `data:${m};base64,${rawBuf.toString("base64")}`;
       const chk = validateDataUrlImage(dataUrl);
       if (!chk.ok) return { ok: false, error: chk.error };
-      validatedDataUrl = chk.dataUrl;
-    } else if (!extractedText) {
-      extractedText = extractTextFromBase64Document(rawBuf.toString("base64"), filename).slice(0, MAX_EXTRACTED_CHARS);
+      validatedDataUrlPayload = chk.dataUrl;
+    } else {
+      const doc = extractDocumentFromBase64(rawBuf.toString("base64"), filename);
+      if (!extractedText && doc.text) {
+        extractedText = doc.text.slice(0, MAX_EXTRACTED_CHARS);
+      }
+      if (!validatedDataUrlPayload && doc.images.length > 0) {
+        const cleanPages: string[] = [];
+        for (const img of doc.images.slice(0, 4)) {
+          const chk = validateDataUrlImage(img);
+          if (chk.ok) cleanPages.push(chk.dataUrl);
+        }
+        if (cleanPages.length === 1) {
+          validatedDataUrlPayload = cleanPages[0];
+        } else if (cleanPages.length > 1) {
+          validatedDataUrlPayload = JSON.stringify(cleanPages);
+        }
+      }
     }
   } else if (extractedText) {
     rawBuf = Buffer.from(extractedText, "utf8");
@@ -152,13 +219,13 @@ export async function createDurableUploadSession(params: {
   }
 
   if (rawBuf.length > MAX_UPLOAD_BYTES) {
-    return { ok: false, error: "File exceeds the 2.4 MB limit." };
+    return { ok: false, error: "File exceeds the 3.2 MB limit." };
   }
 
   const sha256 = crypto.createHash("sha256").update(rawBuf).digest("hex");
   const expiresAt = new Date(Date.now() + UPLOAD_TTL_MINUTES * 60 * 1000);
   const initialState: UploadSessionState = params.autoComplete === false ? "checking" : "ready";
-  const encryptedDataUrl = validatedDataUrl ? encryptSecret(validatedDataUrl) : "";
+  const encryptedDataUrl = validatedDataUrlPayload ? encryptSecret(validatedDataUrlPayload) : "";
 
   const sql = getSql();
   const rows = (await sql`
@@ -194,7 +261,7 @@ export async function createDurableUploadSession(params: {
       size_bytes: Number(r.size_bytes || 0),
       sha256: String(r.sha256 || ""),
       state: r.state as UploadSessionState,
-      preview_available: Boolean(validatedDataUrl || extractedText),
+      preview_available: Boolean(validatedDataUrlPayload || extractedText),
       expires_at: new Date(r.expires_at).toISOString(),
     },
   };
@@ -263,8 +330,8 @@ export async function getDurableUploadSession(
   const r = rows[0];
   const expired = new Date(r.expires_at).getTime() <= Date.now();
   const state: UploadSessionState = expired ? "expired" : (String(r.state || "failed") as UploadSessionState);
-  const previewDataUrl =
-    includePreview && !expired && r.data_url_enc ? decryptSecret(String(r.data_url_enc)) : undefined;
+  const previewImgs = includePreview && !expired && r.data_url_enc ? decodeEncryptedDataUrls(String(r.data_url_enc)) : [];
+  const previewDataUrl = previewImgs[0] || undefined;
   const previewText =
     includePreview && !expired && r.extracted_text ? String(r.extracted_text).slice(0, 6000) : undefined;
   return {
@@ -349,6 +416,7 @@ export async function resolveReadyUploadIdsForAgent(
   const attachments: ValidatedAttachment[] = [];
   const allImages: string[] = [];
   const textParts: string[] = [];
+  const allLocalQuestions: Array<Record<string, unknown>> = [];
   const meta: AttachmentMetaSummary[] = [];
 
   for (const id of cleanIds) {
@@ -361,30 +429,50 @@ export async function resolveReadyUploadIdsForAgent(
     }
     const filename = sanitizeFilename(r.filename);
     const kind = (r.kind === "image" || r.kind === "pdf" ? r.kind : "document") as "image" | "pdf" | "document";
-    const dataUrl = r.data_url_enc ? decryptSecret(String(r.data_url_enc)) : "";
+    const decodedImgs = r.data_url_enc ? decodeEncryptedDataUrls(String(r.data_url_enc)) : [];
     const images: string[] = [];
-    if (dataUrl && allImages.length < MAX_VISION_IMAGES) {
-      images.push(dataUrl);
-      allImages.push(dataUrl);
+    for (const img of decodedImgs) {
+      if (allImages.length >= MAX_VISION_IMAGES) break;
+      images.push(img);
+      allImages.push(img);
     }
     const extracted = String(r.extracted_text || "").trim().slice(0, MAX_EXTRACTED_CHARS);
     if (extracted) {
       textParts.push(`--- File: ${filename} ---\n${extracted}`);
     }
+
+    const structured = extracted ? parseStructuredQuestionsFromText(extracted) : { questions: [], confidence: 0, needsAiRescue: true };
+    const localQs = structured.questions.slice(0, 100).map((q) => ({
+      section: q.section,
+      question: q.question,
+      option1: q.option1,
+      option2: q.option2,
+      option3: q.option3,
+      option4: q.option4,
+      answer: q.answer,
+      answer_detected: q.answer_detected,
+      explanation: q.explanation,
+      mandatory: q.mandatory,
+    }));
+    allLocalQuestions.push(...localQs);
+
+    const hasMissingAnswers = localQs.some((q) => !q.answer_detected);
+    const needsAiRescue = localQs.length === 0 || (images.length > 0 && extracted.length < 40) || hasMissingAnswers;
+
     attachments.push({
       kind,
       filename,
       size_bytes: Number(r.size_bytes || 0),
       extracted_text: extracted,
       images,
-      local_questions: [],
-      needs_ai_rescue: images.length > 0 && extracted.length < 40,
+      local_questions: localQs,
+      needs_ai_rescue: needsAiRescue,
     });
     meta.push({
       kind,
       filename,
       size_bytes: Number(r.size_bytes || 0),
-      question_count: 0,
+      question_count: localQs.length,
       image_count: images.length,
     });
   }
@@ -392,9 +480,9 @@ export async function resolveReadyUploadIdsForAgent(
   return {
     ok: true,
     attachments,
-    images: allImages,
+    images: allImages.slice(0, MAX_VISION_IMAGES),
     combinedText: textParts.join("\n\n").slice(0, MAX_EXTRACTED_CHARS),
-    localQuestions: [],
+    localQuestions: deduplicateExtractedQuestions(allLocalQuestions).slice(0, 100),
     meta,
   };
 }

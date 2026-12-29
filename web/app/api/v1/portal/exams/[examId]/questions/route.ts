@@ -133,12 +133,12 @@ export async function POST(
 
   const validItems = rawItems
     .map((item) => {
-      const q = String(item.question || "").trim();
-      const o1 = String(item.option1 || "").trim();
-      const o2 = String(item.option2 || "").trim();
-      const o3 = String(item.option3 || "").trim();
-      const o4 = String(item.option4 || "").trim();
-      const ans = resolveCanonicalAnswer(item.answer, o1, o2, o3, o4);
+      const q = String(item.question || item.question_text || item.text || "").trim();
+      const o1 = String(item.option1 || item.option_a || "").trim();
+      const o2 = String(item.option2 || item.option_b || "").trim();
+      const o3 = String(item.option3 || item.option_c || "").trim();
+      const o4 = String(item.option4 || item.option_d || "").trim();
+      const ans = resolveCanonicalAnswer(item.answer ?? item.correct_option ?? item.correct_answer, o1, o2, o3, o4);
       const imageData = sanitizePortalImageData(item.image_data);
       return {
         question: q,

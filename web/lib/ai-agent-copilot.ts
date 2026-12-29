@@ -1082,27 +1082,60 @@ export async function* runPortalAgentCopilot(params: {
     const incUploadExp = shouldIncludeExplanations(cleanMsg, undefined, permanentMemories, schoolPlaybooks);
 
     if (needsAi) {
-      yield { event: "status", label: "Extracting questions from your upload..." };
-      const aiRes = await parseQuestionsWithFreeAiWaterfall({
-        pool: params.pool,
-        text: attText,
-        images: attImages,
-        instructionHint: cleanMsg,
-        includeExplanations: incUploadExp,
-      });
-      if (aiRes.ok && aiRes.questions.length) {
-        extracted = aiRes.questions as unknown as Array<Record<string, unknown>>;
-        usedMode = "ai";
-        usedProvider = "ai";
-      } else if (!extracted.length) {
-        yield {
-          event: "done",
-          payload: {
-            ok: false,
-            message: sanitizeCopilotError(aiRes.errors?.[0] || "Could not extract questions from that upload."),
-          },
-        };
-        return;
+      if (!attText.trim() && !attImages.length) {
+        if (!extracted.length) {
+          const fup = normalizeFollowupsV2({
+            role: params.actor.role,
+            followupMode: "cards",
+            rawFollowups: ["Upload a photo of the page", "Paste the questions directly"],
+            contextHint: "upload",
+            pageContext: ctx,
+          });
+          yield {
+            event: "done",
+            payload: {
+              ok: true,
+              mode: "local",
+              provider: "local",
+              provider_label: "",
+              reply_markdown:
+                "I could not read text or page images from that file. If it is a scanned or password-protected PDF, take a clear photo of the pages or upload a DOCX, XLSX, CSV, or unlocked PDF.",
+              closing_question: fup.closing_question,
+              followup_mode: fup.followup_mode,
+              thread_title: "Uploaded File Review",
+              tool_trace: [],
+              question_patch: null,
+              proposed_actions: [],
+              memory_events: [],
+              working_state_patch: wsPatchAccum,
+              followups: fup.followups,
+            },
+          };
+          return;
+        }
+      } else {
+        yield { event: "status", label: "Extracting questions from your upload..." };
+        const aiRes = await parseQuestionsWithFreeAiWaterfall({
+          pool: params.pool,
+          text: attText,
+          images: attImages,
+          instructionHint: cleanMsg,
+          includeExplanations: incUploadExp,
+        });
+        if (aiRes.ok && aiRes.questions.length) {
+          extracted = aiRes.questions as unknown as Array<Record<string, unknown>>;
+          usedMode = "ai";
+          usedProvider = "ai";
+        } else if (!extracted.length) {
+          yield {
+            event: "done",
+            payload: {
+              ok: false,
+              message: sanitizeCopilotError(aiRes.errors?.[0] || "Could not extract questions from that upload."),
+            },
+          };
+          return;
+        }
       }
     }
 
@@ -1406,11 +1439,14 @@ export async function* runPortalAgentCopilot(params: {
     const webResearchBlock = webFactsParts.length
       ? `VERIFIED WEB RESEARCH FACTS (strictly base all questions and correct answer keys on these verified facts):\n${webFactsParts.join("\n").slice(0, 2600)}`
       : "";
+    const uploadedSourceBlock = attText.trim()
+      ? `UPLOADED SOURCE MATERIAL (ground questions strictly in this content):\n${attText.trim().slice(0, 2600)}`
+      : "";
     const baseInstr =
       spec.with_passage || spec.passage_content
         ? `${spec.instructions || ""} Base all questions strictly on the shared comprehension passage about ${topic}.`.trim()
         : spec.instructions || "";
-    const passageInstr = [baseInstr, webResearchBlock].filter(Boolean).join("\n\n").slice(0, 3200);
+    const passageInstr = [baseInstr, uploadedSourceBlock, webResearchBlock].filter(Boolean).join("\n\n").slice(0, 3200);
     const targetMeta = matchPortalTargetExam(
       cleanMsg,
       ctx,
