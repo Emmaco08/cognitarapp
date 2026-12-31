@@ -849,8 +849,22 @@ export class StudioUpdater {
   }
 
   public async fetchUpdatePolicy(): Promise<UpdatePolicyInfo | null> {
-    const cloudBase = this.callbacks.getCloudUrl().replace(/\/+$/, "");
-    const raw = await this.fetchTextWithRedirects(`${cloudBase}/api/v1/updates/policy`);
+    const primary = this.callbacks.getCloudUrl().replace(/\/+$/, "");
+    if (!primary) return null;
+    const officialHosts = [
+      "https://cognitara.net",
+      "https://portal.cognitara.net",
+      "https://cognitara-cloud.vercel.app",
+    ];
+    const normalizedPrimary = primary.toLowerCase();
+    const candidates = officialHosts.includes(normalizedPrimary)
+      ? [primary, ...officialHosts.filter((h) => h !== normalizedPrimary)]
+      : [primary];
+    let raw: string | null = null;
+    for (const cloudBase of candidates) {
+      raw = await this.fetchTextWithRedirects(`${cloudBase}/api/v1/updates/policy`);
+      if (raw) break;
+    }
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw);

@@ -733,3 +733,61 @@ def test_repair_corrupt_vault_allowed_only_when_clock_valid_and_not_revoked(tmp_
     assert r_refuse_rev.status_code == 403
     assert r_refuse_rev.get_json()["error"] == "license_revoked_by_hq"
 
+
+def test_license_guard_cloud_host_failover(tmp_path, monkeypatch):
+    import io
+    import urllib.error
+    import urllib.request
+
+    env = _make_guard(tmp_path)
+    lease = _build_signed_lease(env["priv"], env["fp"])
+
+    # Official hosts expand with Cloudflare portal.cognitara.net mirror; custom URLs stay single-host
+    assert env["guard"]._resolve_cloud_api_bases("https://www.cognitara.net") == [
+        "https://cognitara.net",
+        "https://portal.cognitara.net",
+        "https://cognitara-cloud.vercel.app",
+    ]
+    assert env["guard"]._resolve_cloud_api_bases("http://127.0.0.1:9999") == ["http://127.0.0.1:9999"]
+
+    seen_urls = []
+
+    class _FakeResp:
+        def __init__(self, payload: dict):
+            self._buf = json.dumps(payload).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._buf
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=12.0):
+        seen_urls.append(req.full_url)
+        if req.full_url.startswith("https://cognitara.net/"):
+            raise urllib.error.URLError("simulated ISP block on primary host")
+        if req.full_url.endswith("/api/v1/licenses/activate"):
+            return _FakeResp({"ok": True, "signed_lease": lease})
+        return _FakeResp({"ok": True, "signed_lease": lease, "directives": {"maintenance_mode": False}})
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    act = env["guard"].activate_online("CT-TEST-KEY-1234", cloud_base_url="https://cognitara.net")
+    assert act["ok"] is True
+    assert seen_urls == [
+        "https://cognitara.net/api/v1/licenses/activate",
+        "https://portal.cognitara.net/api/v1/licenses/activate",
+    ]
+
+    seen_urls.clear()
+    hb = env["guard"].perform_heartbeat(cloud_base_url="https://cognitara.net")
+    assert hb["ok"] is True
+    assert seen_urls == [
+        "https://cognitara.net/api/v1/licenses/heartbeat",
+        "https://portal.cognitara.net/api/v1/licenses/heartbeat",
+    ]
+
+

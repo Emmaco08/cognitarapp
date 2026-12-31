@@ -192,6 +192,7 @@ jobs:
           npm run build
           node scripts/test-release-integrity.cjs
           node scripts/test-cloud-recovery.cjs
+          node scripts/test-cloud-connectivity.cjs
 
       - name: Verify cross-runtime Python <-> Electron Ed25519 signature verification
         shell: pwsh
@@ -594,11 +595,11 @@ jobs:
 
           Download **CogniTara-Studio-Setup-__VER__-x64.exe** for Windows. Back up your school data before upgrading. The other files are for Studio's built-in updater.
 
-          - Open the mobile Copilot workspace from the teacher or administrator dashboard.
-          - Keep school permissions and local chat history in Studio. Switch to Classic tools for the original editor.
-          - Review generated questions together. Copilot checks the number of distinct questions before offering to save them.
-          - Control memory, recent suggestions and learning separately.
-          - Compatible installations can use the __PATCH_MB__ MB patch.
+          - Fixed Cloud Sign-In and Create Account showing false "You appear to be offline" errors on Windows PCs.
+          - Added automatic multi-host failover across cognitara.net, Cloudflare-routed portal.cognitara.net, and cognitara-cloud.vercel.app for Cloud Auth, Backups, Online Portal sync, and Licence Activation.
+          - Added 3-layer Windows network resilience: Electron Chromium network stack (respecting Windows proxy, VPN, and antivirus Root CAs), direct fetch bypass for broken proxy/NLA states, and forced IPv4 HTTPS fallback for broken IPv6 routers.
+          - Fixed Import Exam and Copilot file/photo question extraction workflows.
+          - Compatible installations can use the __PATCH_MB__ MB delta patch.
           '@.Replace("__VER__", $pkgVer).Replace("__PATCH_MB__", "$patchMb")
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {

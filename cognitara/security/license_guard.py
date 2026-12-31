@@ -56,7 +56,12 @@ logger = logging.getLogger("cognitara.security.license_guard")
 # Matches the live CogniTara Cloud Ed25519 signing authority keypair.
 DEFAULT_ED25519_PUBLIC_KEY_B64 = "cUDQSjHQMeXyWg3Ydptk-APs7Pd_lEyIp_XqBErD00g"
 DEFAULT_KEY_ID = "ct-ed25519-2026-01"
-DEFAULT_CLOUD_API_BASE = os.environ.get("COGNITARA_CLOUD_URL", "https://cognitara-cloud.vercel.app")
+PRODUCTION_CLOUD_API_BASES = (
+    "https://cognitara.net",
+    "https://portal.cognitara.net",
+    "https://cognitara-cloud.vercel.app",
+)
+DEFAULT_CLOUD_API_BASE = os.environ.get("COGNITARA_CLOUD_URL", PRODUCTION_CLOUD_API_BASES[0])
 
 TRIAL_DURATION_DAYS = 14
 TRIAL_DURATION_SECONDS = TRIAL_DURATION_DAYS * 86400
@@ -651,14 +656,31 @@ class LicenseGuard:
             status = self.evaluate(advance_monotonic=False)
             return {"ok": True, "status": status}
 
+    @staticmethod
+    def _resolve_cloud_api_bases(cloud_base_url: Optional[str] = None) -> List[str]:
+        raw = (cloud_base_url or os.environ.get("COGNITARA_CLOUD_URL") or DEFAULT_CLOUD_API_BASE).strip().rstrip("/")
+        if not raw:
+            return list(PRODUCTION_CLOUD_API_BASES)
+        low = raw.lower()
+        if low in ("https://www.cognitara.net", "http://www.cognitara.net"):
+            raw = PRODUCTION_CLOUD_API_BASES[0]
+            low = raw
+        if low in PRODUCTION_CLOUD_API_BASES:
+            ordered = [low]
+            for base in PRODUCTION_CLOUD_API_BASES:
+                if base not in ordered:
+                    ordered.append(base)
+            return ordered
+        return [raw]
+
     def activate_online(
         self,
         license_key: str,
         cloud_base_url: Optional[str] = None,
         timeout: float = 12.0,
     ) -> Dict[str, Any]:
-        """Contact cognitara.net to activate a license key for this machine's HWID."""
-        base = (cloud_base_url or os.environ.get("COGNITARA_CLOUD_URL") or DEFAULT_CLOUD_API_BASE).rstrip("/")
+        """Contact CogniTara Cloud (with automatic multi-host failover) to activate a license key for this machine's HWID."""
+        bases = self._resolve_cloud_api_bases(cloud_base_url)
         fp = self.get_fingerprint()
         req_body = json.dumps({
             "license_key": license_key.strip().upper(),
@@ -667,27 +689,45 @@ class LicenseGuard:
             "hw_component_hashes": fp["component_hashes"],
             "machine_hostname": fp["hostname"],
             "os_version": fp["os_version"],
-            "app_version": "2.28.0",
+            "app_version": "2.28.1",
         }).encode("utf-8")
-        req = urllib.request.Request(
-            f"{base}/api/v1/licenses/activate",
-            data=req_body,
-            headers={"Content-Type": "application/json", "Accept": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="ignore")
+        data: Optional[Dict[str, Any]] = None
+        last_err = "Could not connect to CogniTara Cloud."
+        for base in bases:
+            req = urllib.request.Request(
+                f"{base}/api/v1/licenses/activate",
+                data=req_body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "User-Agent": "CogniTara-Studio/2.28.1",
+                },
+                method="POST",
+            )
             try:
-                parsed = json.loads(detail)
-                msg = parsed.get("message") or parsed.get("error") or f"HTTP {exc.code}"
-            except Exception:
-                msg = f"HTTP {exc.code}"
-            return {"ok": False, "error": "cloud_activation_rejected", "message": msg}
-        except Exception as exc:
-            return {"ok": False, "error": "cloud_unreachable", "message": str(exc)}
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    parsed = json.loads(resp.read().decode("utf-8"))
+                    if isinstance(parsed, dict):
+                        data = parsed
+                        break
+                    last_err = "Unexpected non-JSON response from CogniTara Cloud."
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="ignore")
+                if exc.code >= 500:
+                    last_err = f"HTTP {exc.code}"
+                    continue
+                try:
+                    parsed = json.loads(detail)
+                    msg = parsed.get("message") or parsed.get("error") or f"HTTP {exc.code}"
+                except Exception:
+                    msg = f"HTTP {exc.code}"
+                return {"ok": False, "error": "cloud_activation_rejected", "message": msg}
+            except Exception as exc:
+                last_err = str(exc)
+                continue
+
+        if data is None:
+            return {"ok": False, "error": "cloud_unreachable", "message": last_err}
 
         if (data.get("status") == "REVOKED" or data.get("revoked")) and data.get("tombstone"):
             tomb_env = data["tombstone"] if isinstance(data["tombstone"], dict) and "ed25519_sig" in data["tombstone"] else data
@@ -701,45 +741,63 @@ class LicenseGuard:
         cloud_base_url: Optional[str] = None,
         timeout: float = 10.0,
     ) -> Dict[str, Any]:
-        """Sync with CogniTara Cloud to refresh the offline lease or receive revocations."""
+        """Sync with CogniTara Cloud (with automatic multi-host failover) to refresh the offline lease or receive revocations."""
         status = self.evaluate(advance_monotonic=False)
         if not status.get("license_id"):
             return {"ok": False, "error": "not_activated", "status": status}
 
-        base = (cloud_base_url or os.environ.get("COGNITARA_CLOUD_URL") or DEFAULT_CLOUD_API_BASE).rstrip("/")
+        bases = self._resolve_cloud_api_bases(cloud_base_url)
         fp = self.get_fingerprint()
         req_body = json.dumps({
             "license_id": status["license_id"],
             "hwid_hash": fp["hwid_hash"],
-            "app_version": "2.28.0",
+            "app_version": "2.28.1",
             "client_utc": datetime.fromtimestamp(self._clock_utc(), tz=timezone.utc).isoformat(),
             "used_seconds": status.get("used_seconds", 0),
             "lock_state": status["lock_state"],
             "tamper_strikes": status.get("tamper_strikes", 0),
             "active_exams_count": status.get("active_exams_count", 0),
         }).encode("utf-8")
-        req = urllib.request.Request(
-            f"{base}/api/v1/licenses/heartbeat",
-            data=req_body,
-            headers={"Content-Type": "application/json", "Accept": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="ignore")
+        data: Optional[Dict[str, Any]] = None
+        last_err = "Could not connect to CogniTara Cloud."
+        for base in bases:
+            req = urllib.request.Request(
+                f"{base}/api/v1/licenses/heartbeat",
+                data=req_body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "User-Agent": "CogniTara-Studio/2.28.1",
+                },
+                method="POST",
+            )
             try:
-                parsed = json.loads(detail)
-                if (parsed.get("revoked") or parsed.get("status") == "REVOKED") and parsed.get("tombstone"):
-                    tomb_env = parsed["tombstone"] if isinstance(parsed["tombstone"], dict) and "ed25519_sig" in parsed["tombstone"] else parsed
-                    res = self.apply_revocation_tombstone(tomb_env)
-                    return {"ok": False, "revoked": True, "status": res.get("status", self.evaluate(False))}
-            except Exception:
-                pass
-            return {"ok": False, "error": "cloud_unreachable", "message": f"HTTP {exc.code}", "status": status}
-        except Exception as exc:
-            return {"ok": False, "error": "cloud_unreachable", "message": str(exc), "status": status}
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    parsed = json.loads(resp.read().decode("utf-8"))
+                    if isinstance(parsed, dict):
+                        data = parsed
+                        break
+                    last_err = "Unexpected non-JSON response from CogniTara Cloud."
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="ignore")
+                try:
+                    parsed = json.loads(detail)
+                    if (parsed.get("revoked") or parsed.get("status") == "REVOKED") and parsed.get("tombstone"):
+                        tomb_env = parsed["tombstone"] if isinstance(parsed["tombstone"], dict) and "ed25519_sig" in parsed["tombstone"] else parsed
+                        res = self.apply_revocation_tombstone(tomb_env)
+                        return {"ok": False, "revoked": True, "status": res.get("status", self.evaluate(False))}
+                except Exception:
+                    pass
+                if exc.code >= 500:
+                    last_err = f"HTTP {exc.code}"
+                    continue
+                return {"ok": False, "error": "cloud_unreachable", "message": f"HTTP {exc.code}", "status": status}
+            except Exception as exc:
+                last_err = str(exc)
+                continue
+
+        if data is None:
+            return {"ok": False, "error": "cloud_unreachable", "message": last_err, "status": status}
 
         if (data.get("status") == "REVOKED" or data.get("revoked")) and data.get("tombstone"):
             tomb_env = data["tombstone"] if isinstance(data["tombstone"], dict) and "ed25519_sig" in data["tombstone"] else data

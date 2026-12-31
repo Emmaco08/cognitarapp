@@ -23,7 +23,7 @@ from cognitara.database.bank_db import get_bank_connection, resolve_bank_media_d
 
 logger = logging.getLogger("cognitara.bank_sync")
 
-DEFAULT_CLOUD_API_BASE = "https://cognitara.com"
+DEFAULT_CLOUD_API_BASE = "https://cognitara.net"
 DEFAULT_MEDIA_BASE_URL = "https://cdn.solutiontee.com"
 SILENT_SYNC_INTERVAL_SECONDS = 30 * 60  # 30 minutes
 

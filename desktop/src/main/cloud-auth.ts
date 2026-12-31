@@ -4,20 +4,312 @@
  */
 
 import fs from "fs";
+import https from "https";
 import { createHash, randomUUID } from "node:crypto";
-
-const PART = 2 * 1024 * 1024; // Base64 characters, aligned to complete blocks.
 import os from "os";
 import path from "path";
-import { app, safeStorage } from "electron";
+import { app, net, safeStorage } from "electron";
 import { CloudAccountSession, CloudDirectives } from "./types";
 
-const PRODUCTION_CLOUD_URL = "https://cognitara-cloud.vercel.app";
+const PART = 2 * 1024 * 1024; // Base64 characters, aligned to complete blocks.
+
+export const PRODUCTION_CLOUD_HOSTS = [
+  "https://cognitara.net",
+  "https://portal.cognitara.net",
+  "https://cognitara-cloud.vercel.app",
+] as const;
+
+const PRODUCTION_CLOUD_URL = PRODUCTION_CLOUD_HOSTS[0];
+
+export function normalizeCloudUrl(raw?: string | null): string {
+  const cleaned = String(raw || "").trim().replace(/\/+$/, "");
+  if (!cleaned) return PRODUCTION_CLOUD_URL;
+  const lower = cleaned.toLowerCase();
+  // Legacy www.cognitara.net returns Cloudflare 520; always normalize to apex cognitara.net
+  if (lower === "https://www.cognitara.net" || lower === "http://www.cognitara.net") {
+    return PRODUCTION_CLOUD_URL;
+  }
+  for (const official of PRODUCTION_CLOUD_HOSTS) {
+    if (lower === official) return official;
+  }
+  return cleaned;
+}
+
+export function isOfficialProductionCloudUrl(url: string): boolean {
+  const norm = normalizeCloudUrl(url).toLowerCase();
+  return (PRODUCTION_CLOUD_HOSTS as readonly string[]).includes(norm);
+}
 
 export function resolveCloudApiUrl(): string {
-  // Packaged builds lock strictly to the official HTTPS endpoint to block local MITM spoofing
+  // Packaged builds lock strictly to the official HTTPS endpoints to block local MITM spoofing
   if (app && app.isPackaged) return PRODUCTION_CLOUD_URL;
-  return (process.env.COGNITARA_CLOUD_URL || PRODUCTION_CLOUD_URL).replace(/\/+$/, "");
+  return normalizeCloudUrl(process.env.COGNITARA_CLOUD_URL || PRODUCTION_CLOUD_URL);
+}
+
+type NetworkFailureKind = "captive_portal" | "tls_cert" | "proxy" | "dns" | "timeout" | "offline";
+
+function extractErrorDetail(err: unknown): string {
+  const parts: string[] = [];
+  let cur: any = err;
+  for (let depth = 0; depth < 4 && cur; depth++) {
+    if (typeof cur === "string") {
+      if (cur.trim()) parts.push(cur.trim());
+      break;
+    }
+    if (typeof cur === "object") {
+      for (const field of ["code", "errno", "name", "message"]) {
+        const val = cur[field];
+        if (typeof val === "string" && val.trim() && !parts.includes(val.trim())) {
+          parts.push(val.trim());
+        }
+      }
+      cur = cur.cause;
+    } else {
+      break;
+    }
+  }
+  return parts.join(" | ").slice(0, 220) || "unknown_network_error";
+}
+
+function classifyNetworkError(err: unknown): { kind: NetworkFailureKind; detail: string } {
+  const detail = extractErrorDetail(err);
+  const upper = detail.toUpperCase();
+  if (
+    upper.includes("ABORTERROR") ||
+    upper.includes("ABORT_ERR") ||
+    upper.includes("ETIMEDOUT") ||
+    upper.includes("UND_ERR_CONNECT_TIMEOUT") ||
+    upper.includes("UND_ERR_HEADERS_TIMEOUT") ||
+    upper.includes("ERR_CONNECTION_TIMED_OUT") ||
+    upper.includes("ERR_TIMED_OUT") ||
+    upper.includes("TIMED OUT")
+  ) {
+    return { kind: "timeout", detail };
+  }
+  if (
+    upper.includes("ERR_CERT_") ||
+    upper.includes("CERT_") ||
+    upper.includes("UNABLE_TO_VERIFY") ||
+    upper.includes("SELF_SIGNED") ||
+    upper.includes("ERR_SSL_") ||
+    upper.includes("ERR_TLS_") ||
+    upper.includes("EPROTO") ||
+    upper.includes("CERTIFICATE")
+  ) {
+    return { kind: "tls_cert", detail };
+  }
+  if (
+    upper.includes("ERR_PROXY_") ||
+    upper.includes("ERR_TUNNEL_") ||
+    upper.includes("ERR_MANDATORY_PROXY") ||
+    upper.includes("ERR_PAC_SCRIPT") ||
+    upper.includes("PROXY")
+  ) {
+    return { kind: "proxy", detail };
+  }
+  if (
+    upper.includes("ENOTFOUND") ||
+    upper.includes("EAI_AGAIN") ||
+    upper.includes("EAI_NODATA") ||
+    upper.includes("ERR_NAME_NOT_RESOLVED") ||
+    upper.includes("ERR_DNS_")
+  ) {
+    return { kind: "dns", detail };
+  }
+  return { kind: "offline", detail };
+}
+
+function isTransportWideChromiumError(detail: string): boolean {
+  const upper = detail.toUpperCase();
+  return (
+    upper.includes("ERR_PROXY_CONNECTION_FAILED") ||
+    upper.includes("ERR_TUNNEL_CONNECTION_FAILED") ||
+    upper.includes("ERR_MANDATORY_PROXY_CONFIGURATION_FAILED") ||
+    upper.includes("ERR_PAC_SCRIPT_FAILED") ||
+    upper.includes("ERR_INTERNET_DISCONNECTED")
+  );
+}
+
+function buildConnectivityErrorMessage(kind: NetworkFailureKind, hasCachedAccount: boolean): string {
+  if (hasCachedAccount) {
+    if (kind === "timeout") {
+      return "CogniTara Cloud timed out. Offline mode remains active and cached account data stays available.";
+    }
+    return "You appear to be offline. Cached account data stays available.";
+  }
+  switch (kind) {
+    case "captive_portal":
+      return "Your network intercepted the connection to CogniTara Cloud (Wi-Fi sign-in page or web filter). Complete Wi-Fi login in your browser or switch networks, then try again.";
+    case "tls_cert":
+      return "Could not establish a secure HTTPS connection to CogniTara Cloud. Check that your PC date & time are correct and that your antivirus or firewall allows CogniTara Studio, then retry.";
+    case "proxy":
+      return "Windows proxy or VPN settings blocked the connection to CogniTara Cloud. Check your PC proxy/VPN settings or switch networks, then try again.";
+    case "dns":
+      return "Could not resolve CogniTara Cloud (DNS lookup failed). Check your internet connection or try another network (such as a mobile hotspot), then retry.";
+    case "timeout":
+      return "CogniTara Cloud timed out before responding. Check your internet connection or try another network, then retry.";
+    default:
+      return "Could not connect to CogniTara Cloud. Check your internet connection, Windows Firewall, or antivirus settings, then try again.";
+  }
+}
+
+function parseJsonObject(text: string): { validJson: boolean; data: any } {
+  const trimmed = String(text || "").trim();
+  if (!trimmed) return { validJson: false, data: {} };
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return { validJson: true, data: parsed };
+    }
+    return { validJson: false, data: {} };
+  } catch {
+    return { validJson: false, data: {} };
+  }
+}
+
+async function fetchTextWithTimeout(
+  fetcher: (url: string, init: any) => Promise<Response>,
+  url: string,
+  init: Record<string, unknown>,
+  timeoutMs: number
+): Promise<{ status: number; text: string; contentType: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(500, timeoutMs));
+  try {
+    const res = await fetcher(url, {
+      ...init,
+      signal: controller.signal,
+    });
+    const text =
+      typeof res.text === "function"
+        ? await res.text()
+        : typeof (res as any).json === "function"
+        ? JSON.stringify(await (res as any).json())
+        : "";
+    const contentType =
+      typeof res.headers?.get === "function" ? String(res.headers.get("content-type") || "") : "";
+    return { status: res.status, text, contentType };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function httpsRequestIpv4(
+  urlStr: string,
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+  headers: Record<string, string>,
+  bodyJson: string | undefined,
+  timeoutMs: number,
+  redirectsLeft = 2
+): Promise<{ status: number; text: string; contentType: string }> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      fn();
+    };
+
+    let parsed: URL;
+    try {
+      parsed = new URL(urlStr);
+    } catch (err) {
+      return finish(() => reject(err));
+    }
+
+    if (parsed.protocol !== "https:") {
+      return finish(() => reject(new Error("IPv4 fallback requires HTTPS.")));
+    }
+
+    const payloadBuf = bodyJson !== undefined ? Buffer.from(bodyJson, "utf-8") : undefined;
+    const reqHeaders: Record<string, string | number> = {
+      ...headers,
+      "Accept-Encoding": "identity",
+    };
+    if (payloadBuf !== undefined) {
+      reqHeaders["Content-Length"] = payloadBuf.length;
+    }
+
+    const req = https.request(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port ? Number(parsed.port) : 443,
+        path: `${parsed.pathname}${parsed.search}`,
+        method,
+        family: 4,
+        headers: reqHeaders,
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        const location = res.headers.location;
+        if (
+          redirectsLeft > 0 &&
+          location &&
+          ((method === "GET" && (status === 301 || status === 302)) ||
+            status === 307 ||
+            status === 308)
+        ) {
+          res.resume();
+          try {
+            const nextUrl = new URL(location, parsed);
+            if (nextUrl.protocol === "https:" && isOfficialProductionCloudUrl(nextUrl.origin)) {
+              finish(() => {
+                httpsRequestIpv4(
+                  nextUrl.toString(),
+                  method,
+                  headers,
+                  bodyJson,
+                  timeoutMs,
+                  redirectsLeft - 1
+                ).then(resolve, reject);
+              });
+              return;
+            }
+          } catch {
+            // Fall through and read response body
+          }
+        }
+
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        });
+        res.on("aborted", () => {
+          finish(() => reject(new Error("ECONNRESET: response aborted")));
+        });
+        res.on("error", (err) => {
+          finish(() => reject(err));
+        });
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf-8");
+          const contentType = String(res.headers["content-type"] || "");
+          finish(() => resolve({ status, text, contentType }));
+        });
+      }
+    );
+
+    timer = setTimeout(() => {
+      const timeoutErr = new Error("ETIMEDOUT: IPv4 request timed out");
+      timeoutErr.name = "AbortError";
+      req.destroy(timeoutErr);
+      finish(() => reject(timeoutErr));
+    }, Math.max(1_000, timeoutMs));
+
+    req.on("error", (err) => {
+      finish(() => reject(err));
+    });
+
+    if (payloadBuf !== undefined) {
+      req.write(payloadBuf);
+    }
+    req.end();
+  });
 }
 
 const CACHE_FILENAME = "studio-cloud-account.json";
@@ -42,12 +334,34 @@ export class CloudAuthManager {
   private lastOffline = false;
 
   constructor(cloudUrl?: string) {
-    this.cloudUrl = (app && app.isPackaged ? PRODUCTION_CLOUD_URL : cloudUrl || resolveCloudApiUrl()).replace(/\/+$/, "");
+    this.cloudUrl =
+      app && app.isPackaged
+        ? PRODUCTION_CLOUD_URL
+        : normalizeCloudUrl(cloudUrl || resolveCloudApiUrl());
     this.cached = this.readCacheFile();
+    if (this.cached?.cloudUrl) {
+      const normalizedCached = normalizeCloudUrl(this.cached.cloudUrl);
+      this.cached.cloudUrl =
+        app && app.isPackaged && !isOfficialProductionCloudUrl(normalizedCached)
+          ? PRODUCTION_CLOUD_URL
+          : normalizedCached;
+    }
   }
 
   public getCloudUrl(): string {
     return this.cloudUrl;
+  }
+
+  public getCandidateCloudUrls(): string[] {
+    const primary = normalizeCloudUrl(this.cloudUrl);
+    if (!isOfficialProductionCloudUrl(primary)) {
+      return [primary];
+    }
+    const ordered: string[] = [primary];
+    for (const host of PRODUCTION_CLOUD_HOSTS) {
+      if (!ordered.includes(host)) ordered.push(host);
+    }
+    return ordered;
   }
 
   public getActiveBearerToken(): string {
@@ -135,10 +449,13 @@ export class CloudAuthManager {
         directives: null,
       };
     }
+    const activeUrl = isOfficialProductionCloudUrl(this.cloudUrl)
+      ? this.cloudUrl
+      : this.cached.cloudUrl || this.cloudUrl;
     return {
       signedIn: true,
       offline: this.lastOffline,
-      cloudUrl: this.cached.cloudUrl || this.cloudUrl,
+      cloudUrl: activeUrl,
       lastSyncedAt: this.cached.lastSyncedAt,
       user: this.cached.user,
       school: this.cached.school,
@@ -159,40 +476,250 @@ export class CloudAuthManager {
     token?: string | null,
     timeoutMs = 20_000
   ): Promise<{ ok: boolean; status: number; data: any; networkError?: boolean }> {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(`${this.cloudUrl}${urlPath}`, {
-        method,
-        signal: controller.signal,
-        headers: {
-          Accept: "application/json",
-          ...(body ? { "Content-Type": "application/json" } : {}),
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      const data = await res.json().catch(() => ({}));
-      this.lastOffline = false;
-      return { ok: res.ok && Boolean(data?.ok), status: res.status, data };
-    } catch (err) {
-      this.lastOffline = true;
-      return {
-        ok: false,
-        status: 0,
-        networkError: true,
-        data: {
+    const candidates = this.getCandidateCloudUrls();
+    const isOfficial = candidates.length > 1 || isOfficialProductionCloudUrl(candidates[0]);
+    const bodyJson = body ? JSON.stringify(body) : undefined;
+    const appVer =
+      app && typeof app.getVersion === "function" ? String(app.getVersion() || "").trim() : "";
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      ...(appVer ? { "User-Agent": `CogniTara-Studio/${appVer}` } : {}),
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+
+    const totalBudgetMs =
+      isOfficial && timeoutMs <= 30_000 ? Math.max(timeoutMs, 30_000) : timeoutMs;
+    const deadline = Date.now() + totalBudgetMs;
+
+    const canUseElectronNetFetch = Boolean(
+      net &&
+        typeof net.fetch === "function" &&
+        (!app || typeof app.isReady !== "function" || app.isReady())
+    );
+
+    let lastServerResponse: { ok: false; status: number; data: any } | null = null;
+    let lastServerWasJson = false;
+    let sawCaptivePortal = false;
+    let sawTlsCert = false;
+    let sawProxyFromNet = false;
+    let sawDirectFailure = false;
+    let lastDirectKind: NetworkFailureKind | null = null;
+    let lastAnyKind: NetworkFailureKind = "offline";
+    const attemptDiag: string[] = [];
+
+    const evaluateHttpResponse = (
+      base: string,
+      transportLabel: string,
+      raw: { status: number; text: string; contentType: string }
+    ): { ok: boolean; status: number; data: any; networkError?: boolean } | null => {
+      const { status, text, contentType } = raw;
+      const { validJson, data } = parseJsonObject(text);
+
+      // 413 Payload Too Large is a definitive API/edge rejection; never fail over
+      if (status === 413) {
+        this.lastOffline = false;
+        return { ok: false, status: 413, data: validJson ? data : {} };
+      }
+
+      // Genuine JSON API response (< 500) -> succeed or return authoritative 4xx error immediately
+      if (validJson && status >= 200 && status < 500) {
+        this.lastOffline = false;
+        if (isOfficial && isOfficialProductionCloudUrl(base)) {
+          this.cloudUrl = base;
+        }
+        return {
+          ok: status >= 200 && status < 300 && Boolean(data?.ok),
+          status,
+          data,
+        };
+      }
+
+      // Server / CDN / Gateway 5xx -> fail over to next candidate host
+      if (status >= 500) {
+        attemptDiag.push(`${transportLabel}:${base}:HTTP_${status}`);
+        lastServerWasJson = validJson;
+        lastServerResponse = {
           ok: false,
-          error: "network_offline",
-          message:
-            err instanceof Error && err.name === "AbortError"
-              ? "CogniTara Cloud timed out. Offline mode remains active."
-              : "You appear to be offline. Cached account data stays available.",
-        },
-      };
-    } finally {
-      clearTimeout(timeout);
+          status,
+          data: validJson
+            ? data
+            : {
+                ok: false,
+                error: "server_unavailable",
+                message: `CogniTara Cloud is temporarily unavailable (HTTP ${status}). Please try again in a moment.`,
+              },
+        };
+        return null;
+      }
+
+      // Non-JSON HTML response (captive portal, Wi-Fi login splash, or ISP filter page)
+      const looksLikeHtml =
+        contentType.toLowerCase().includes("text/html") ||
+        /<html|<!doctype/i.test(text.slice(0, 256));
+      if (isOfficial || status < 400 || looksLikeHtml) {
+        sawCaptivePortal = true;
+        attemptDiag.push(`${transportLabel}:${base}:NON_JSON_${status}`);
+        return null;
+      }
+
+      // Non-JSON 4xx on a single custom/test endpoint -> preserve status cleanly
+      this.lastOffline = false;
+      return { ok: false, status, data: {} };
+    };
+
+    const computeAttemptTimeout = (hasMoreAttempts: boolean, capMs: number): number => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return 0;
+      if (!hasMoreAttempts) return remaining;
+      if (timeoutMs > 30_000) {
+        return Math.min(remaining, Math.max(15_000, Math.floor(timeoutMs * 0.6)));
+      }
+      return Math.min(remaining, capMs);
+    };
+
+    // Layer 1: Electron Chromium net.fetch (respects Windows system proxy, PAC, VPN, and Root CAs)
+    if (canUseElectronNetFetch) {
+      for (let i = 0; i < candidates.length; i++) {
+        const base = candidates[i];
+        const attemptMs = computeAttemptTimeout(true, 10_000);
+        if (attemptMs <= 300) break;
+        try {
+          const raw = await fetchTextWithTimeout(
+            (u, init) => net.fetch(u, init),
+            `${base}${urlPath}`,
+            {
+              method,
+              headers,
+              body: bodyJson,
+              credentials: "omit",
+              cache: "no-store",
+              bypassCustomProtocolHandlers: true,
+            },
+            attemptMs
+          );
+          const resolved = evaluateHttpResponse(base, "net", raw);
+          if (resolved) return resolved;
+        } catch (err) {
+          const diag = classifyNetworkError(err);
+          attemptDiag.push(`net:${base}:${diag.kind}(${diag.detail.slice(0, 60)})`);
+          lastAnyKind = diag.kind;
+          if (diag.kind === "tls_cert") sawTlsCert = true;
+          if (diag.kind === "proxy") sawProxyFromNet = true;
+          if (isTransportWideChromiumError(diag.detail)) {
+            // Broken Windows proxy or NLA false-offline affects all Chromium requests; jump to direct fetch immediately
+            break;
+          }
+        }
+      }
     }
+
+    // Layer 2: Node global.fetch (bypasses stale Windows proxy registry entries & NLA false-offline, and preserves unit test mocks)
+    const shouldRunGlobalFetch =
+      typeof globalThis.fetch === "function" &&
+      Date.now() < deadline &&
+      !(lastServerResponse && lastServerWasJson) &&
+      (isOfficial || !canUseElectronNetFetch || !lastServerResponse);
+    if (shouldRunGlobalFetch) {
+      for (let i = 0; i < candidates.length; i++) {
+        const base = candidates[i];
+        const hasMore = isOfficial || i < candidates.length - 1;
+        const attemptMs = computeAttemptTimeout(hasMore, 8_000);
+        if (attemptMs <= 300) break;
+        try {
+          const raw = await fetchTextWithTimeout(
+            (u, init) => fetch(u, init),
+            `${base}${urlPath}`,
+            {
+              method,
+              headers,
+              body: bodyJson,
+            },
+            attemptMs
+          );
+          const resolved = evaluateHttpResponse(base, "fetch", raw);
+          if (resolved) return resolved;
+        } catch (err) {
+          const diag = classifyNetworkError(err);
+          attemptDiag.push(`fetch:${base}:${diag.kind}(${diag.detail.slice(0, 60)})`);
+          sawDirectFailure = true;
+          lastDirectKind = diag.kind;
+          lastAnyKind = diag.kind;
+          if (diag.kind === "tls_cert") sawTlsCert = true;
+        }
+      }
+    }
+
+    // Layer 3: Direct Node https.request with forced IPv4 (rescues broken IPv6 routers/hotspots & undici timeouts)
+    if (isOfficial && !lastServerResponse && Date.now() < deadline) {
+      const ipv4Hosts = Array.from(
+        new Set<string>([
+          "https://portal.cognitara.net",
+          ...candidates,
+        ])
+      ).filter((h) => isOfficialProductionCloudUrl(h));
+
+      for (let i = 0; i < ipv4Hosts.length; i++) {
+        const base = ipv4Hosts[i];
+        const hasMore = i < ipv4Hosts.length - 1;
+        const attemptMs = computeAttemptTimeout(hasMore, 8_000);
+        if (attemptMs <= 300) break;
+        try {
+          const raw = await httpsRequestIpv4(
+            `${base}${urlPath}`,
+            method,
+            headers,
+            bodyJson,
+            attemptMs
+          );
+          const resolved = evaluateHttpResponse(base, "ipv4", raw);
+          if (resolved) return resolved;
+        } catch (err) {
+          const diag = classifyNetworkError(err);
+          attemptDiag.push(`ipv4:${base}:${diag.kind}(${diag.detail.slice(0, 60)})`);
+          sawDirectFailure = true;
+          lastDirectKind = diag.kind;
+          lastAnyKind = diag.kind;
+          if (diag.kind === "tls_cert") sawTlsCert = true;
+        }
+      }
+    }
+
+    // If any host returned an authoritative 5xx server error (and we didn't get a 2xx/4xx elsewhere), surface it accurately
+    if (lastServerResponse) {
+      this.lastOffline = false;
+      return lastServerResponse;
+    }
+
+    this.lastOffline = true;
+    let bestKind: NetworkFailureKind = lastAnyKind;
+    if (sawCaptivePortal) {
+      bestKind = "captive_portal";
+    } else if (sawTlsCert) {
+      bestKind = "tls_cert";
+    } else if (sawDirectFailure && lastDirectKind) {
+      bestKind = lastDirectKind;
+    } else if (sawProxyFromNet) {
+      bestKind = "proxy";
+    }
+
+    if (attemptDiag.length > 0 && isOfficial) {
+      console.warn(
+        `[CloudAuth] Unreachable for ${method} ${urlPath.split("?")[0]} (${bestKind}): ${attemptDiag.join("; ")}`
+      );
+    }
+
+    return {
+      ok: false,
+      status: 0,
+      networkError: true,
+      data: {
+        ok: false,
+        error: "network_offline",
+        cause_code: bestKind,
+        message: buildConnectivityErrorMessage(bestKind, Boolean(this.cached)),
+      },
+    };
   }
 
   public async signUp(payload: {
@@ -428,6 +955,7 @@ export class CloudAuthManager {
     if (res.ok && res.data?.user) {
       this.writeCacheFile({
         ...this.cached,
+        cloudUrl: this.cloudUrl,
         lastSyncedAt: Date.now(),
         user: res.data.user,
         school: res.data.school || this.cached.school,

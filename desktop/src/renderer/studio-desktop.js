@@ -52,7 +52,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.28.0",
+    version: "2.28.1",
     activeView: "home",
     cloudAccount: null,
     onlinePortal: null,
@@ -4483,8 +4483,8 @@
     if (!bridge) {
       var base = state.updateState || {
         currentVersion: "2.10.3",
-        availableVersion: "2.28.0",
-        releaseTitle: "CogniTara Studio 2.28.0",
+        availableVersion: "2.28.1",
+        releaseTitle: "CogniTara Studio 2.28.1",
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024
       };
@@ -4532,7 +4532,7 @@
     uinstDemoTimers = [];
     var base = Object.assign({
       currentVersion: "2.10.3",
-      availableVersion: "2.28.0",
+      availableVersion: "2.28.1",
       updateMode: "delta",
       patchSizeBytes: 5.1 * 1024 * 1024
     }, state.updateState || {});
@@ -4557,7 +4557,7 @@
     uinstDemoTimers.push(setTimeout(function () {
       showRecentUpdateFinishCard({
         fromVersion: base.currentVersion || "2.10.3",
-        toVersion: base.availableVersion || "2.28.0",
+        toVersion: base.availableVersion || "2.28.1",
         installDir: "C:\\Program Files\\CogniTara Studio",
         dataDir: "C:\\ProgramData\\CogniTara",
         updateMode: base.updateMode || "delta",
@@ -4807,7 +4807,7 @@
   }
 
   function renderCloudAccount(session) {
-    state.cloudAccount = session || { signedIn: false, offline: false, cloudUrl: "https://cognitara-cloud.vercel.app" };
+    state.cloudAccount = session || { signedIn: false, offline: false, cloudUrl: "https://cognitara.net" };
     var s = state.cloudAccount;
     var title = $("#cloudStatusTitle");
     var sub = $("#cloudStatusSub");
@@ -5882,7 +5882,7 @@
     state.cloudAccount = {
       signedIn: params.get("guest") !== "1",
       offline: false,
-      cloudUrl: "https://cognitara-cloud.vercel.app",
+      cloudUrl: "https://cognitara.net",
       lastSyncedAt: Date.now() - 120000,
       user: { id: "u1", email: "principal@cedarhills.edu.ng", full_name: "Cedar Hills International Academy", role: "school_owner", status: "active", email_verified: true },
       school: {
@@ -6041,8 +6041,8 @@
       var customPct = parseFloat(params.get("pct") || "");
       var baseDelta = {
         currentVersion: "2.10.3",
-        availableVersion: "2.28.0",
-        releaseTitle: "CogniTara Studio 2.28.0",
+        availableVersion: "2.28.1",
+        releaseTitle: "CogniTara Studio 2.28.1",
         releaseHighlights: sampleHighlights,
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024,
@@ -6101,10 +6101,10 @@
         var isForcedDl = updParam === "forced-downloading";
         renderUpdateState(Object.assign({}, baseDelta, {
           status: isForcedDl ? "downloading" : "available",
-          minRequiredVersion: "2.28.0",
-          releaseTitle: "CogniTara Studio 2.28.0 Delta Update",
+          minRequiredVersion: "2.28.1",
+          releaseTitle: "CogniTara Studio 2.28.1 Delta Update",
           forced: true,
-          forceReason: "Mandatory v2.28.0 update required by CogniTara HQ before hosting exams.",
+          forceReason: "Mandatory v2.28.1 update required by CogniTara HQ before hosting exams.",
           percent: isForcedDl ? (isNaN(customPct) ? 52.5 : customPct) : 0,
           bytesPerSecond: isForcedDl ? 2.1 * 1024 * 1024 : 0,
           transferred: isForcedDl ? 2.7 * 1024 * 1024 : 0,
@@ -6141,7 +6141,7 @@
       } else if (updParam === "install-finish") {
         showRecentUpdateFinishCard({
           fromVersion: "2.10.3",
-          toVersion: "2.28.0",
+          toVersion: "2.28.1",
           installDir: "C:\\Program Files\\CogniTara Studio",
           dataDir: "C:\\ProgramData\\CogniTara",
           updateMode: "delta",

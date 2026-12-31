@@ -10,10 +10,17 @@
  *   and gates LAN exam server startup/watchdog against the 5-layer Python vault.
  */
 
+import dns from "dns";
 import fs from "fs";
 import path from "path";
 import { pathToFileURL } from "url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from "electron";
+
+try {
+  dns.setDefaultResultOrder?.("ipv4first");
+} catch {
+  // Ignore if unsupported by runtime
+}
 import { CloudAuthManager } from "./cloud-auth";
 import { EngineManager } from "./engine";
 import { allowWindowsFirewall, checkWindowsFirewall } from "./firewall";
@@ -1599,7 +1606,7 @@ app.whenReady().then(async () => {
     onInstallFailed: recoverAfterUpdateFailure,
     onFinalizeExitForInstall: () => finalizeExitForUpdate(),
     getAutoUpdateEnabled: () => settings.autoUpdate !== false,
-    getCloudUrl: () => cloudAuth?.getCloudUrl() || "https://cognitara-cloud.vercel.app",
+    getCloudUrl: () => cloudAuth?.getCloudUrl() || "https://cognitara.net",
     getDataDir: () =>
       process.platform === "win32"
         ? path.join(process.env.PROGRAMDATA || "C:\\ProgramData", "CogniTara")

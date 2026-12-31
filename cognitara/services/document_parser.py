@@ -1323,6 +1323,7 @@ class _AiHttpError(RuntimeError):
 _CLOUD_AI_FALLBACK_BASES = (
     "https://cognitara.net",
     "https://cognitara-cloud.vercel.app",
+    "https://portal.cognitara.net",
 )
 
 
