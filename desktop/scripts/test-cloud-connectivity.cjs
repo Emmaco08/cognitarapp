@@ -40,7 +40,9 @@ require.cache[electronPath] = {
       },
     },
     safeStorage: {
-      isEncryptionAvailable: () => false,
+      isEncryptionAvailable: () => true,
+      encryptString: (raw) => Buffer.from(`enc:${raw}`, 'utf8'),
+      decryptString: (buf) => String(buf.toString('utf8')).replace(/^enc:/, ''),
     },
   },
 };
