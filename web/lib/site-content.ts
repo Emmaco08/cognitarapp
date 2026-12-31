@@ -15,6 +15,22 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.28.1",
+    date: "December 31, 2026",
+    title: "Reliable Cloud sign-in and account creation on Windows",
+    summary:
+      "Studio now connects cleanly across restricted school networks, mobile hotspots, proxies, and antivirus HTTPS shields with automatic multi-host failover.",
+    improvedItems: [
+      "Added automatic failover across cognitara.net, Cloudflare-routed portal.cognitara.net, and cognitara-cloud.vercel.app for Cloud Auth, Backups, Online Portal sync, Update checks, and Licence activation.",
+      "Added 3-layer Windows network resilience using Electron's Chromium network stack (respecting Windows proxies and Root CAs), direct fetch fallback for broken proxy or NLA states, and forced IPv4 HTTPS fallback for broken IPv6 routers.",
+      "Replaced misleading cached-data offline messages during sign-in and sign-up with clear diagnostics for Wi-Fi login pages, PC clock/certificate issues, DNS failures, and timeouts.",
+    ],
+    fixedItems: [
+      "Fixed desktop Cloud Sign-In and Create Account reporting false offline errors on Windows networks where vercel.app was blocked or Node.js ignored Windows system proxy and Root CA certificates.",
+      "Fixed Import Exam and Copilot file/photo question extraction workflows.",
+    ],
+  },
+  {
     version: "v2.28.0",
     date: "December 28, 2026",
     title: "Copilot across Studio and the school portal",
