@@ -13,7 +13,8 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
-import * as Print from 'expo-print';
+import { escapeHtml, printHtmlDocument } from '../../utils/webPrint';
+import { runWithExternalIntent } from '../system/externalIntent';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -771,20 +772,16 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
       const htmlRows = rows
         .map(
           (r) =>
-            `<tr><td>${r.student_name}</td><td>${r.class_name}</td><td>${r.exam_title}</td><td>${r.score}/${r.total_questions} (${Math.round(
+            `<tr><td>${escapeHtml(r.student_name)}</td><td>${escapeHtml(r.class_name)}</td><td>${escapeHtml(r.exam_title)}</td><td>${Number(r.score) || 0}/${Number(r.total_questions) || 0} (${Math.round(
               r.percentage
             )}%)</td><td>${r.released ? 'Released' : 'Pending'}</td></tr>`
         )
         .join('');
-      const html = `<html><body style="font-family:sans-serif;padding:24px;"><h2>${
+      const html = `<html><body style="font-family:sans-serif;padding:24px;"><h2>${escapeHtml(
         school?.school_name || 'School'
-      } · Results Ledger</h2><table border="1" cellspacing="0" cellpadding="8" style="width:100%;border-collapse:collapse;"><thead><tr><th>Student</th><th>Class</th><th>Exam</th><th>Score</th><th>Status</th></tr></thead><tbody>${htmlRows}</tbody></table></body></html>`;
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        window.print?.();
-        showToast('Print sheet prepared');
-      } else {
-        await Print.printAsync({ html });
-      }
+      )} · Results Ledger</h2><table border="1" cellspacing="0" cellpadding="8" style="width:100%;border-collapse:collapse;"><thead><tr><th>Student</th><th>Class</th><th>Exam</th><th>Score</th><th>Status</th></tr></thead><tbody>${htmlRows}</tbody></table></body></html>`;
+      await printHtmlDocument(html, { dialogTitle: 'Results Ledger' });
+      if (Platform.OS === 'web') showToast('Print sheet prepared');
     } catch {
       showToast('Unable to open print preview.');
     }
@@ -1277,7 +1274,7 @@ export const ProgressionView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['roster-progression'] }),
         queryClient.invalidateQueries({ queryKey: ['admin-roster'] }),
-        queryClient.invalidateQueries({ queryKey: ['teacher-roster'] }),
+        queryClient.invalidateQueries({ queryKey: ['teacher-students'] }),
       ]);
     } catch (err: any) {
       showToast(err?.message || 'Unable to process progression.');
@@ -1694,11 +1691,13 @@ export const QuestionComposeView: React.FC<{
   };
 
   const pickDiagram = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.72,
-      base64: true,
-    });
+    const res = await runWithExternalIntent(() =>
+      ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 0.72,
+        base64: true,
+      })
+    );
     const asset = !res.canceled ? res.assets?.[0] : null;
     if (asset?.base64) {
       const mime = asset.mimeType || 'image/jpeg';

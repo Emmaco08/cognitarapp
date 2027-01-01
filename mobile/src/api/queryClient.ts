@@ -1,4 +1,5 @@
-import { QueryClient } from '@tanstack/react-query';
+import { AppState, Platform } from 'react-native';
+import { focusManager, QueryClient } from '@tanstack/react-query';
 import {
   fetchCommonEntrance,
   fetchLogs,
@@ -9,6 +10,17 @@ import {
 import { fetchExams, fetchLiveSupport, fetchResults } from './exams';
 import { fetchStudentDashboard } from './student';
 import type { UserRole } from './types';
+
+if (Platform.OS !== 'web' && typeof AppState?.addEventListener === 'function') {
+  focusManager.setEventListener((handleFocus) => {
+    const sub = AppState.addEventListener('change', (state) => {
+      handleFocus(state === 'active');
+    });
+    return () => {
+      sub.remove();
+    };
+  });
+}
 
 /**
  * Shared singleton QueryClient tuned for instant, seamless tab & screen transitions:

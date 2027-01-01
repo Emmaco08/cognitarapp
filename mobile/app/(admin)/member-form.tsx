@@ -1,4 +1,5 @@
 import { requireUsername, UsernameStatus } from '../../src/components/system/UsernameStatus';
+import { runWithExternalIntent } from '../../src/components/system/externalIntent';
 import { AdminRetry } from '../../src/components/admin/AdminRetry';
 import { setNextNavIntent } from '../../src/motion/navigationIntent';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -96,13 +97,23 @@ export default function AdminMemberFormScreen() {
       setPhotoUri(existingMember.photo_url || null);
       if (role === 'teacher') {
         const assigned = existingMember.assigned_classes ?? (existingMember.primary_class ? [existingMember.primary_class] : []);
-        const rows: TeachingRow[] = assigned.map((cls) => {
+        const rows: TeachingRow[] = [];
+        for (const cls of assigned) {
           const tSpecs = existingMember.specialisations_by_class?.[cls];
-          return {
-            className: cls,
-            track: Array.isArray(tSpecs) && tSpecs.length ? tSpecs[0] : 'All tracks',
-          };
-        });
+          const cleaned = Array.isArray(tSpecs)
+            ? Array.from(new Set(tSpecs.map((s) => String(s || '').trim()).filter(Boolean)))
+            : [];
+          if (cleaned.length > 0) {
+            for (const sp of cleaned) {
+              rows.push({
+                className: cls,
+                track: sp.toLowerCase() === 'general' || sp.toLowerCase() === 'all' ? 'All tracks' : sp,
+              });
+            }
+          } else {
+            rows.push({ className: cls, track: 'All tracks' });
+          }
+        }
         setTeachingRows(rows.length ? rows : classes[0] ? [{ className: classes[0], track: 'All tracks' }] : []);
       }
       setInitialized(true);
@@ -122,13 +133,15 @@ export default function AdminMemberFormScreen() {
   }, [specByClass, className]);
 
   const pickPhoto = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.55,
-      base64: true,
-    });
+    const res = await runWithExternalIntent(() =>
+      ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.55,
+        base64: true,
+      })
+    );
     if (!res.canceled && res.assets?.[0]) {
       const a = res.assets[0];
       const mime = a.mimeType || 'image/jpeg';
@@ -160,11 +173,10 @@ export default function AdminMemberFormScreen() {
     const teacherSpecsByClass: Record<string, string[]> = {};
     for (const r of teachingRows) {
       if (!r.className) continue;
-      if (r.track && r.track !== 'All tracks') {
-        teacherSpecsByClass[r.className] = Array.from(
-          new Set([...(teacherSpecsByClass[r.className] ?? []), r.track])
-        );
-      }
+      const spec = r.track && r.track !== 'All tracks' ? r.track : 'General';
+      teacherSpecsByClass[r.className] = Array.from(
+        new Set([...(teacherSpecsByClass[r.className] ?? []), spec])
+      );
     }
 
     setSaving(true);
@@ -331,7 +343,17 @@ export default function AdminMemberFormScreen() {
             teachingRows.map((row, idx) => {
               const rowTracks = [
                 'All tracks',
-                ...Array.from(new Set(specByClass[row.className] ?? [])),
+                ...Array.from(
+                  new Set(
+                    [
+                      ...(specByClass[row.className] ?? []),
+                      ...(row.track && row.track !== 'All tracks' ? [row.track] : []),
+                    ].filter((t) => {
+                      const low = String(t || '').trim().toLowerCase();
+                      return low && low !== 'general' && low !== 'all';
+                    })
+                  )
+                ),
               ];
               return (
                 <View

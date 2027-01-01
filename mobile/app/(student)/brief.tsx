@@ -94,9 +94,11 @@ export default function ExamBriefingScreen() {
       setNextNavIntent('tab');
       if (receipt) {
         if (receipt.released && receipt.attempt_id) {
+          const attemptId = String(receipt.attempt_id);
+          await useSittingStore.getState().clearSitting();
           router.replace({
             pathname: '/(student)/score',
-            params: { attemptId: String(receipt.attempt_id) },
+            params: { attemptId },
           } as any);
         } else {
           router.replace('/(student)/finished' as any);

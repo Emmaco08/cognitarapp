@@ -3,8 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import * as Print from 'expo-print';
-import * as Sharing from 'expo-sharing';
+import { escapeHtml, printHtmlDocument } from '../../src/utils/webPrint';
 import {
   deleteExam,
   ExamItem,
@@ -51,13 +50,6 @@ type ConfirmSheetState =
       cta: string;
       icon: string;
     };
-
-function escHtml(s: string): string {
-  return String(s || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
 
 export default function AdminPaperOversightScreen() {
   const router = useRouter();
@@ -349,28 +341,19 @@ export default function AdminPaperOversightScreen() {
       h1{margin:0 0 4px;font-size:22px;} .sub{color:#555;font-size:13px;margin-bottom:18px;}
       li{margin-bottom:12px;} .opts{color:#333;font-size:13px;margin-top:4px;}
     </style></head><body>
-      <h1>${escHtml(exam.title)}</h1>
-      <div class="sub">${escHtml(exam.target_class)} · ${exam.duration_minutes} min · ${questions.length} questions</div>
+      <h1>${escapeHtml(exam.title)}</h1>
+      <div class="sub">${escapeHtml(exam.target_class)} · ${Number(exam.duration_minutes) || 0} min · ${questions.length} questions</div>
       <ol>${questions
         .map(
           (q) =>
-            `<li><div>${escHtml(q.question_text)}</div><div class="opts">A. ${escHtml(q.option_a)} &nbsp; B. ${escHtml(q.option_b)} ${
-              q.option_c ? `&nbsp; C. ${escHtml(q.option_c)}` : ''
-            } ${q.option_d ? `&nbsp; D. ${escHtml(q.option_d)}` : ''}</div></li>`
+            `<li><div>${escapeHtml(q.question_text)}</div><div class="opts">A. ${escapeHtml(q.option_a)} &nbsp; B. ${escapeHtml(q.option_b)} ${
+              q.option_c ? `&nbsp; C. ${escapeHtml(q.option_c)}` : ''
+            } ${q.option_d ? `&nbsp; D. ${escapeHtml(q.option_d)}` : ''}</div></li>`
         )
         .join('')}</ol>
     </body></html>`;
     try {
-      if (Platform.OS === 'web') {
-        await Print.printAsync({ html });
-      } else {
-        const { uri } = await Print.printToFileAsync({ html });
-        if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: exam.title });
-        } else {
-          await Print.printAsync({ html });
-        }
-      }
+      await printHtmlDocument(html, { dialogTitle: exam.title, shareOnNative: true });
     } catch {
       showToast('Could not print paper right now.');
     }

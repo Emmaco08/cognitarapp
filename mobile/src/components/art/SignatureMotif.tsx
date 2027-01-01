@@ -131,11 +131,15 @@ export function SignalWave({ restored = false }: { restored?: boolean }) {
 
   const shouldAnimate = !reduceMotion && isAppActive && isFocused;
 
-  useFrameCallback((fi) => {
+  const frameCallback = useFrameCallback((fi) => {
     'worklet';
     const dt = fi.timeSincePreviousFrame ?? 16.67;
     clockSec.value += (dt > 50 ? 16.67 : dt) * 0.001;
-  }, shouldAnimate);
+  }, false);
+
+  useEffect(() => {
+    frameCallback.setActive(shouldAnimate);
+  }, [frameCallback, shouldAnimate]);
 
   useEffect(() => {
     if (reduceMotion) {

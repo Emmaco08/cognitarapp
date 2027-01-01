@@ -167,11 +167,10 @@ export default function AdminMemberDetailScreen() {
 
   const handleHandoverAll = async () => {
     const recipient = otherTeachers.find((t) => t.full_name === targetTeacher) ?? otherTeachers[0];
-    if (!recipient || !teacherExams.length) return;
+    if (!recipient) return;
     setBusy(true);
     try {
       await handoverTeacherExams({
-        anchor_exam_id: teacherExams[0].id,
         from_teacher_local_id: memberId,
         to_teacher_local_id: recipient.id,
         keep_as_collaborator: keepAsCoTeacher,

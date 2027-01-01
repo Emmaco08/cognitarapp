@@ -22,6 +22,8 @@ export default function StudentRootLayout() {
         animation: reduceMotion ? 'none' : 'slide_from_right',
         animationDuration: 260,
       }}
-    />
+    >
+      <Stack.Screen name="sit" options={{ gestureEnabled: false }} />
+    </Stack>
   );
 }

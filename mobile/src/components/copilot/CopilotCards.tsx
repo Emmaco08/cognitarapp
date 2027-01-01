@@ -1,7 +1,6 @@
 import { reviewPage, REVIEW_PAGE_SIZE } from '../../api/copilotDraftReview';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Linking,
   Modal,
   Platform,
   Pressable,
@@ -17,9 +16,12 @@ import Animated, {
   withDelay,
   withTiming,
 } from 'react-native-reanimated';
-import * as Print from 'expo-print';
-import * as Sharing from 'expo-sharing';
 import Svg, { Circle, Path, Polyline, SvgXml } from 'react-native-svg';
+import {
+  openSafeExternalUrl,
+  printHtmlDocument,
+  sanitizePrintableHtml,
+} from '../../utils/webPrint';
 import {
   CopilotActorProfile,
   CopilotFollowupItem,
@@ -182,7 +184,7 @@ function escapeHtml(s: string): string {
 }
 
 function buildPrintableHtml(card: CopilotPrintableCard, includeAnswers: boolean): string {
-  if (card.html && card.html.trim()) return card.html;
+  if (card.html && card.html.trim()) return sanitizePrintableHtml(card.html);
   const title = escapeHtml(card.title || card.exam_name || 'CogniTara Report');
   const school = escapeHtml(card.school_name || 'CogniTara School');
   const subtitle = escapeHtml(
@@ -1751,7 +1753,7 @@ export const VisualBlocksView: React.FC<{ blocks: CopilotVisualBlock[] }> = ({ b
                   <Pressable
                     key={si}
                     onPress={() => {
-                      if (src.url) Linking.openURL(src.url).catch(() => {});
+                      if (src.url) void openSafeExternalUrl(src.url);
                     }}
                     style={[styles.sourceItem, { backgroundColor: colors.paper, borderColor: colors.rule }]}
                   >
@@ -1801,16 +1803,7 @@ export const PrintableCardView: React.FC<{
     setPrinting(true);
     try {
       const html = buildPrintableHtml(card, includeAnswers);
-      if (Platform.OS === 'web') {
-        await Print.printAsync({ html });
-      } else {
-        const { uri } = await Print.printToFileAsync({ html });
-        if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: title });
-        } else {
-          await Print.printAsync({ html });
-        }
-      }
+      await printHtmlDocument(html, { dialogTitle: title, shareOnNative: true });
       onNotify('PDF ready');
     } catch {
       onNotify('Could not export PDF right now.');

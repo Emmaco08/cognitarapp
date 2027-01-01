@@ -25,6 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
+import { runWithExternalIntent } from '../system/externalIntent';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -144,7 +145,8 @@ function mapPortalHrefToMobileRoute(href: string, roleScope: 'teacher' | 'admin'
   if (lower.includes('/jamb')) return '/(teacher)/jamb';
   if (lower.includes('/support')) return '/(teacher)/live';
   if (lower.includes('/progression')) return '/(teacher)/progression';
-  if (lower.includes('/analytics') || lower.includes('/results')) return '/(teacher)/results';
+  if (lower.includes('/analytics')) return '/(teacher)/analytics';
+  if (lower.includes('/results') || lower.includes('/exam-attempts')) return '/(teacher)/reports';
   if (lower.includes('/common-entrance')) return '/(teacher)/entrance';
   if (lower.includes('/student')) return '/(teacher)/(tabs)/classes';
   if (lower.includes('/exams')) return '/(teacher)/(tabs)/papers';
@@ -705,8 +707,11 @@ export const CopilotWorkspace: React.FC<{
       const options: ImagePicker.ImagePickerOptions = {
         mediaTypes: ['images'], base64: Platform.OS !== 'web', quality: detailed ? .72 : .52,
       };
-      const res = fromCamera ? await ImagePicker.launchCameraAsync(options) :
-        await ImagePicker.launchImageLibraryAsync(options);
+      const res = await runWithExternalIntent(() =>
+        fromCamera
+          ? ImagePicker.launchCameraAsync(options)
+          : ImagePicker.launchImageLibraryAsync(options)
+      );
       if (res.canceled || !res.assets?.length || !currentChat()) return;
       const asset = res.assets[0];
       let b64 = asset.base64 ? cleanBase64String(asset.base64) : undefined;
@@ -729,20 +734,22 @@ export const CopilotWorkspace: React.FC<{
   const handlePickFile = async () => {
     if (attachments.length >= 5) return showToast('You can attach up to 5 files per message.');
     try {
-      const res = await DocumentPicker.getDocumentAsync({
-        type: Platform.OS === 'android'
-          ? '*/*'
-          : [
-              'application/pdf',
-              'text/plain',
-              'text/csv',
-              'application/json',
-              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-              'image/*',
-            ],
-        copyToCacheDirectory: true,
-      });
+      const res = await runWithExternalIntent(() =>
+        DocumentPicker.getDocumentAsync({
+          type: Platform.OS === 'android'
+            ? '*/*'
+            : [
+                'application/pdf',
+                'text/plain',
+                'text/csv',
+                'application/json',
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'image/*',
+              ],
+          copyToCacheDirectory: true,
+        })
+      );
       if (res.canceled || !res.assets?.length || !currentChat()) return;
       const asset = res.assets[0];
       const name = asset.name || 'Document';

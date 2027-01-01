@@ -491,6 +491,9 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
     try {
       await deleteCopilotThread(threadId, roleScope);
       await forgetThreadTopics(threadId);
+      if (threadId === activeThreadId) {
+        startNewChat();
+      }
       setManageThread(null);
       refetch();
       showToast('Conversation removed');
@@ -584,7 +587,7 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
         <Note text={search ? 'No chats found.' : 'Your conversations will appear here.'} />
       ) : (
         <>
-          {threads.map((t, idx) => {
+          {pagedThreads.items.map((t, idx) => {
             const isCurrent = t.id === activeThreadId;
             return (
               <StaggerItem key={t.id} family="copilotRow" index={idx}>
@@ -630,6 +633,15 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
               </StaggerItem>
             );
           })}
+          <PaginationBar
+            page={pagedThreads.page}
+            totalPages={pagedThreads.totalPages}
+            totalItems={pagedThreads.totalItems}
+            startIndex={pagedThreads.startIndex}
+            endIndex={pagedThreads.endIndex}
+            itemLabel="chats"
+            onPageChange={pagedThreads.setPage}
+          />
         </>
       )}
 

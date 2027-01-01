@@ -9,6 +9,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
+import { runWithExternalIntent } from '../system/externalIntent';
 import {
   Avatar,
   Cell,
@@ -44,13 +45,15 @@ export const EditProfileScreenView: React.FC = () => {
   const [saving, setSaving] = useState(false);
 
   const pickPhoto = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.55,
-      base64: true,
-    });
+    const res = await runWithExternalIntent(() =>
+      ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.55,
+        base64: true,
+      })
+    );
     if (!res.canceled && res.assets?.[0]) {
       const asset = res.assets[0];
       const mime = asset.mimeType || 'image/jpeg';

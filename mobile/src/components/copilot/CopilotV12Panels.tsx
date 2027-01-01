@@ -5,7 +5,6 @@ import {
   AppState,
   FlatList,
   Image,
-  Linking,
   Modal,
   Platform,
   Pressable,
@@ -16,6 +15,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { openSafeExternalUrl } from '../../utils/webPrint';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -1243,7 +1243,7 @@ export const CopilotSourcesModal: React.FC<{
                 title="Open source"
                 icon="external"
                 onPress={() => {
-                  if (activeSource.url) Linking.openURL(activeSource.url).catch(() => {});
+                  if (activeSource.url) void openSafeExternalUrl(activeSource.url);
                 }}
               />
             </View>

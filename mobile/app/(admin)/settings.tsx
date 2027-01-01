@@ -1,9 +1,11 @@
 import { AdminRetry } from '../../src/components/admin/AdminRetry';
+import { runWithExternalIntent } from '../../src/components/system/externalIntent';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
 import {
+  fetchExams,
   fetchSchoolSettings,
   fetchSubjects,
   mutateSubject,
@@ -36,6 +38,67 @@ import {
 } from '../../src/components/ui';
 import { RiseView, StaggerItem } from '../../src/motion/v11Motion';
 
+const GRADING_PRESETS: Record<
+  'waec' | 'percentage' | 'gpa',
+  {
+    name: string;
+    desc: string;
+    rules: Array<{
+      grade_label: string;
+      min_percentage: number;
+      max_percentage: number;
+      grade_point: number;
+      remark: string;
+    }>;
+  }
+> = {
+  waec: {
+    name: 'WAEC 9-Point',
+    desc: 'Standard WAEC A1-F9 grading scale',
+    rules: [
+      { grade_label: 'A1', min_percentage: 75, max_percentage: 100, grade_point: 5.0, remark: 'Excellent' },
+      { grade_label: 'B2', min_percentage: 70, max_percentage: 74.99, grade_point: 4.5, remark: 'Very Good' },
+      { grade_label: 'B3', min_percentage: 65, max_percentage: 69.99, grade_point: 4.0, remark: 'Good' },
+      { grade_label: 'C4', min_percentage: 60, max_percentage: 64.99, grade_point: 3.5, remark: 'Credit' },
+      { grade_label: 'C5', min_percentage: 55, max_percentage: 59.99, grade_point: 3.0, remark: 'Credit' },
+      { grade_label: 'C6', min_percentage: 50, max_percentage: 54.99, grade_point: 2.5, remark: 'Credit' },
+      { grade_label: 'D7', min_percentage: 45, max_percentage: 49.99, grade_point: 2.0, remark: 'Pass' },
+      { grade_label: 'E8', min_percentage: 40, max_percentage: 44.99, grade_point: 1.0, remark: 'Pass' },
+      { grade_label: 'F9', min_percentage: 0, max_percentage: 39.99, grade_point: 0.0, remark: 'Fail' },
+    ],
+  },
+  percentage: {
+    name: 'Percentage Band (A-F)',
+    desc: 'Standard percentage letter grading scale',
+    rules: [
+      { grade_label: 'A', min_percentage: 80, max_percentage: 100, grade_point: 5.0, remark: 'Distinction' },
+      { grade_label: 'B', min_percentage: 70, max_percentage: 79.99, grade_point: 4.0, remark: 'Very Good' },
+      { grade_label: 'C', min_percentage: 60, max_percentage: 69.99, grade_point: 3.0, remark: 'Credit' },
+      { grade_label: 'D', min_percentage: 50, max_percentage: 59.99, grade_point: 2.0, remark: 'Pass' },
+      { grade_label: 'E', min_percentage: 40, max_percentage: 49.99, grade_point: 1.0, remark: 'Fair' },
+      { grade_label: 'F', min_percentage: 0, max_percentage: 39.99, grade_point: 0.0, remark: 'Fail' },
+    ],
+  },
+  gpa: {
+    name: '4.0 GPA Scale',
+    desc: 'US 4.0 grade point average scale',
+    rules: [
+      { grade_label: 'A', min_percentage: 90, max_percentage: 100, grade_point: 4.0, remark: 'Excellent' },
+      { grade_label: 'B', min_percentage: 80, max_percentage: 89.99, grade_point: 3.0, remark: 'Good' },
+      { grade_label: 'C', min_percentage: 70, max_percentage: 79.99, grade_point: 2.0, remark: 'Satisfactory' },
+      { grade_label: 'D', min_percentage: 60, max_percentage: 69.99, grade_point: 1.0, remark: 'Pass' },
+      { grade_label: 'F', min_percentage: 0, max_percentage: 59.99, grade_point: 0.0, remark: 'Fail' },
+    ],
+  },
+};
+
+function detectGradingPreset(schemeName?: string | null): 'waec' | 'percentage' | 'gpa' {
+  const name = String(schemeName || '').toLowerCase();
+  if (name.includes('gpa') || name.includes('4.0')) return 'gpa';
+  if (name.includes('percent') || name.includes('band')) return 'percentage';
+  return 'waec';
+}
+
 export default function AdminSchoolSettingsScreen() {
   const queryClient = useQueryClient();
   const school = useAuthStore((s) => s.school);
@@ -65,7 +128,7 @@ export default function AdminSchoolSettingsScreen() {
   const [destination,setDestination]=useState('');
   const [review,setReview]=useState<'remove'|'merge'|null>(null);
   const [newSubject, setNewSubject] = useState('');
-  const [gradingPreset, setGradingPreset] = useState('waec');
+  const [gradingPreset, setGradingPreset] = useState<'waec' | 'percentage' | 'gpa'>('waec');
   const [confirmBulkRelease, setConfirmBulkRelease] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -81,18 +144,21 @@ export default function AdminSchoolSettingsScreen() {
     if (s.teacher_student_registration_mode) setTeacherRegMode(s.teacher_student_registration_mode);
     if (s.teachers_can_release_results !== undefined) setTeachersRelease(Boolean(s.teachers_can_release_results));
     if (s.allow_student_review !== undefined) setAllowStudentReview(Boolean(s.allow_student_review));
+    if (s.grading_scheme_name) setGradingPreset(detectGradingPreset(s.grading_scheme_name));
     if (Array.isArray(s.classes_json)) setClasses(s.classes_json.map(String));
     else if (Array.isArray(s.classes)) setClasses(s.classes.map(String));
   }, [settingsQ.data]);
 
   const handlePickCrest = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.6,
-      base64: true,
-    });
+    const res = await runWithExternalIntent(() =>
+      ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.6,
+        base64: true,
+      })
+    );
     if (!res.canceled && res.assets?.[0]?.base64) {
       const a = res.assets[0];
       const dataUrl = `data:${a.mimeType || 'image/png'};base64,${a.base64}`;
@@ -129,6 +195,9 @@ export default function AdminSchoolSettingsScreen() {
         school_motto: motto.trim(),
         academic_session: sessionYear.trim(),
         current_term: term,
+        allow_student_self_registration: selfReg,
+        teacher_student_registration_mode: teacherRegMode as any,
+        teachers_can_release_results: teachersRelease,
         allow_student_review: allowStudentReview,
       });
       await queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
@@ -141,7 +210,7 @@ export default function AdminSchoolSettingsScreen() {
     }
   };
 
-  const handleApplyPreset = async (preset: 'nigerian_secondary' | 'primary' | 'british' | 'american') => {
+  const handleApplyPreset = async (preset: 'nerdc' | 'primary' | 'british' | 'american') => {
     setSaving(true);
     try {
       const res = await updateSchoolSettings({ action: 'apply_class_preset', preset });
@@ -307,7 +376,7 @@ export default function AdminSchoolSettingsScreen() {
             <SecondaryButton
               title="NERDC JSS/SS"
               compact
-              onPress={() => handleApplyPreset('nigerian_secondary')}
+              onPress={() => handleApplyPreset('nerdc')}
               style={{ flex: 1 }}
             />
             <SecondaryButton
@@ -443,12 +512,25 @@ export default function AdminSchoolSettingsScreen() {
             value={gradingPreset}
             options={['waec', 'percentage', 'gpa']}
             onChange={async (val) => {
-              setGradingPreset(val);
+              const key = (val === 'percentage' || val === 'gpa' ? val : 'waec') as 'waec' | 'percentage' | 'gpa';
+              const prev = gradingPreset;
+              const preset = GRADING_PRESETS[key];
+              setGradingPreset(key);
+              setSaving(true);
               try {
-                await updateSchoolSettings({ action: 'save_grading', preset: val });
-                showToast(`Grading scheme set to ${val.toUpperCase()}`);
-              } catch {
-                // Keep local selection
+                await updateSchoolSettings({
+                  action: 'save_grading',
+                  grading_scheme_name: preset.name,
+                  grading_scheme_desc: preset.desc,
+                  grading_rules: preset.rules,
+                });
+                await queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
+                showToast(`Grading scheme set to ${preset.name}`);
+              } catch (err: any) {
+                setGradingPreset(prev);
+                showToast(err?.message || 'Unable to update grading scheme.');
+              } finally {
+                setSaving(false);
               }
             }}
           />
@@ -497,9 +579,31 @@ export default function AdminSchoolSettingsScreen() {
           onPress={async () => {
             setSaving(true);
             try {
-              await updateSchoolSettings({ action: 'bulk_release_results', release: true });
+              const settingsExams = Array.isArray(settingsQ.data?.exams) ? settingsQ.data.exams : [];
+              let examIds: number[] = settingsExams
+                .filter((e: any) => !e?.results_released)
+                .map((e: any) => Number(e?.local_id ?? e?.id ?? 0))
+                .filter((n: number) => Number.isInteger(n) && n > 0);
+              if (examIds.length === 0) {
+                const listed = await fetchExams().catch(() => ({ exams: [] as any[] }));
+                examIds = (listed.exams || [])
+                  .filter((e: any) => !e?.results_released)
+                  .map((e: any) => Number(e?.id ?? 0))
+                  .filter((n: number) => Number.isInteger(n) && n > 0);
+              }
+              if (examIds.length === 0) {
+                setConfirmBulkRelease(false);
+                showToast('All exam results are already released.');
+                return;
+              }
+              await updateSchoolSettings({ action: 'bulk_release_results', exam_ids: examIds, release: true });
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['admin-settings'] }),
+                queryClient.invalidateQueries({ queryKey: ['admin-exams'] }),
+                queryClient.invalidateQueries({ queryKey: ['admin-results'] }),
+              ]);
               setConfirmBulkRelease(false);
-              showToast('All pending results released');
+              showToast(`Released results for ${examIds.length} exam${examIds.length === 1 ? '' : 's'}`);
             } catch (err: any) {
               showToast(err?.message || 'Unable to release results.');
             } finally {

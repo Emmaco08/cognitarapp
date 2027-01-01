@@ -49,17 +49,19 @@ export default function TeacherHomeScreen() {
   const { colors, reduceMotion, isAppActive, isCompactWidth } = useTheme();
   const user = useAuthStore((s) => s.user);
   const school = useAuthStore((s) => s.school);
+  const locked = useAuthStore((s) => s.locked);
   const [createOpen, setCreateOpen] = useState(false);
+  const shouldPoll = isFocused && isAppActive && !locked;
 
   const examsQ = useQuery({
     queryKey: ['teacher-exams'],
     queryFn: () => fetchExams(),
-    refetchInterval: isFocused ? 45_000 : false,
+    refetchInterval: shouldPoll ? 45_000 : false,
   });
   const liveQ = useQuery({
     queryKey: ['live-support', 'teacher'],
     queryFn: () => fetchLiveSupport(),
-    refetchInterval: isFocused ? 30_000 : false,
+    refetchInterval: shouldPoll ? 30_000 : false,
   });
   const studentsQ = useQuery({ queryKey: ['teacher-students'], queryFn: () => fetchTeacherStudents() });
   const resultsQ = useQuery({ queryKey: ['portal-results', 'teacher'], queryFn: () => fetchResults() });

@@ -231,7 +231,7 @@ export function SignatureWeave({
 
   const shouldAnimate = !isStatic && !paused && isAppActive && isFocused && bootComplete;
 
-  useFrameCallback((fi) => {
+  const frameCallback = useFrameCallback((fi) => {
     'worklet';
     const dt = fi.timeSincePreviousFrame ?? 16.67;
     const clamped = dt > 50 ? 16.67 : dt;
@@ -240,7 +240,11 @@ export function SignatureWeave({
       clockSec.value += accMs.value * 0.001;
       accMs.value = 0;
     }
-  }, shouldAnimate);
+  }, false);
+
+  useEffect(() => {
+    frameCallback.setActive(shouldAnimate);
+  }, [frameCallback, shouldAnimate]);
 
   const picture = useDerivedValue<SkPicture>(() => {
     'worklet';

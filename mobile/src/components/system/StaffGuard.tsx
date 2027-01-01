@@ -12,6 +12,7 @@ import {
   Animated,
   KeyboardAvoidingView,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Svg, { Path } from 'react-native-svg';
 import * as Capture from 'expo-screen-capture';
 import { useRouter } from 'expo-router';
@@ -28,6 +29,7 @@ import {
   setBiometrics,
   biometricLabel,
 } from './device';
+import { EXTERNAL_INTENT_MAX_MS, isExternalIntentSuppressed } from './externalIntent';
 import { ScreenTour } from '../tour/ScreenTour';
 import { Icon } from '../ui/Icon';
 
@@ -131,10 +133,16 @@ function EntryOffer({ user, ready }: { user: PortalUser; ready: boolean }) {
   >('check');
   const [label, setLabel] = useState('biometrics');
   const live = useRef(true);
+  const dismissKey = `ct.bio-offer-dismissed.${identity(user)}`;
   useEffect(() => {
     live.current = true;
     let cancelled = false;
     async function load() {
+      const dismissed = await AsyncStorage.getItem(dismissKey).catch(() => null);
+      if (dismissed === '1') {
+        if (!cancelled) set('done');
+        return;
+      }
       if (!(await hasBiometrics()) || (await enabled(user))) {
         if (!cancelled) set('done');
         return;
@@ -152,8 +160,13 @@ function EntryOffer({ user, ready }: { user: PortalUser; ready: boolean }) {
       live.current = false;
       cancelled = true;
     };
-  }, []);
+  }, [dismissKey]);
   const saving = state === 'saving';
+  const dismissOffer = () => {
+    if (saving) return;
+    void AsyncStorage.setItem(dismissKey, '1').catch(() => {});
+    set('done');
+  };
   async function turnOn() {
     if (saving) return;
     set('saving');
@@ -167,9 +180,7 @@ function EntryOffer({ user, ready }: { user: PortalUser; ready: boolean }) {
       transparent
       statusBarTranslucent
       animationType={reduceMotion ? 'none' : 'fade'}
-      onRequestClose={() => {
-        if (!saving) set('done');
-      }}
+      onRequestClose={dismissOffer}
     >
       <View style={styles.scrim}>
         <View style={[styles.sheet, { backgroundColor: c.paper }]}>
@@ -225,7 +236,7 @@ function EntryOffer({ user, ready }: { user: PortalUser; ready: boolean }) {
               label="Not now"
               subtle
               disabled={saving}
-              press={() => set('done')}
+              press={dismissOffer}
             />
           </ScrollView>
         </View>
@@ -468,12 +479,26 @@ export function StaffGuard({ ready }: { ready: boolean }) {
     if (!protect) return;
     if (Platform.OS !== 'web')
       void Capture.preventScreenCaptureAsync('staff').catch(() => {});
+    let bgDuringIntentAt = 0;
     function change(next: string) {
       setActive(next === 'active');
       if (next === 'background') {
+        if (isExternalIntentSuppressed()) {
+          bgDuringIntentAt = Date.now();
+          return;
+        }
+        bgDuringIntentAt = 0;
         const s = useAuthStore.getState();
         if (staff(s.user)) s.setLocked(true);
         bump((x) => x + 1);
+      } else if (next === 'active' && bgDuringIntentAt > 0) {
+        const elapsed = Date.now() - bgDuringIntentAt;
+        bgDuringIntentAt = 0;
+        if (elapsed > EXTERNAL_INTENT_MAX_MS) {
+          const s = useAuthStore.getState();
+          if (staff(s.user)) s.setLocked(true);
+          bump((x) => x + 1);
+        }
       }
     }
     const listener = AppState.addEventListener('change', change);

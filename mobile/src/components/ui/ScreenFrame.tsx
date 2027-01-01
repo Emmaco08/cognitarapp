@@ -486,7 +486,7 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     return (
       <KeyboardAvoidingView
         style={{ flex: 1, backgroundColor: colors.paper }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         {inner}
       </KeyboardAvoidingView>

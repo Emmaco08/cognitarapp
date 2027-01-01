@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
+  BackHandler,
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,6 +18,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
+import * as ScreenCapture from 'expo-screen-capture';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -671,6 +674,46 @@ export default function ExamSittingScreen() {
     const id = setTimeout(() => { void syncNow(); }, 450);
     return () => clearTimeout(id);
   }, [answers, exam, syncPending, receipt, syncNow]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !exam || !exam.anti_cheat_enabled || receipt) return;
+    void ScreenCapture.preventScreenCaptureAsync('student-exam').catch(() => {});
+    return () => {
+      void ScreenCapture.allowScreenCaptureAsync('student-exam').catch(() => {});
+    };
+  }, [exam, receipt]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !exam || receipt) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (isSubmitting || locked || isPaused || remainingSeconds <= 0) {
+        return true;
+      }
+      if (readerOpen) {
+        setReaderOpen(false);
+        return true;
+      }
+      if (calcOpen) {
+        setCalcOpen(false);
+        return true;
+      }
+      if (mapOpen) {
+        setMapOpen(false);
+        return true;
+      }
+      if (submitOpen) {
+        setSubmitOpen(false);
+        return true;
+      }
+      if (leaveOpen) {
+        setLeaveOpen(false);
+        return true;
+      }
+      setLeaveOpen(true);
+      return true;
+    });
+    return () => sub.remove();
+  }, [exam, receipt, isSubmitting, locked, isPaused, remainingSeconds, readerOpen, calcOpen, mapOpen, submitOpen, leaveOpen]);
 
   useEffect(() => {
     if (!exam || !exam.anti_cheat_enabled) return;

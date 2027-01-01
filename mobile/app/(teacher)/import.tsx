@@ -28,6 +28,7 @@ import { useAuthStore } from '../../src/stores/authStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
+import { runWithExternalIntent } from '../../src/components/system/externalIntent';
 import {
   CircleButton,
   Gap,
@@ -196,21 +197,23 @@ export default function TeacherImportScreen() {
     lock.current = true;
     setParsing(true);
     try {
-      const res = await DocumentPicker.getDocumentAsync({
-        type:
-          Platform.OS === 'android'
-            ? '*/*'
-            : [
-                'text/*',
-                'text/csv',
-                'application/json',
-                'application/pdf',
-                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                'image/*',
-              ],
-        copyToCacheDirectory: true,
-      });
+      const res = await runWithExternalIntent(() =>
+        DocumentPicker.getDocumentAsync({
+          type:
+            Platform.OS === 'android'
+              ? '*/*'
+              : [
+                  'text/*',
+                  'text/csv',
+                  'application/json',
+                  'application/pdf',
+                  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                  'image/*',
+                ],
+          copyToCacheDirectory: true,
+        })
+      );
       if (res.canceled || !res.assets?.[0]) return;
       const asset = res.assets[0];
       const name = asset.name || 'document';
@@ -305,9 +308,11 @@ export default function TeacherImportScreen() {
         allowsMultipleSelection: !fromCamera,
         selectionLimit: 4,
       };
-      const res = fromCamera
-        ? await ImagePicker.launchCameraAsync(options)
-        : await ImagePicker.launchImageLibraryAsync(options);
+      const res = await runWithExternalIntent(() =>
+        fromCamera
+          ? ImagePicker.launchCameraAsync(options)
+          : ImagePicker.launchImageLibraryAsync(options)
+      );
       if (res.canceled || !res.assets?.length) return;
 
       const dataUrls: string[] = [];

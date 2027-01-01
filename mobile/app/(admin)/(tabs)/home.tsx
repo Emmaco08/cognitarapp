@@ -38,19 +38,21 @@ import { isGradedAttempt } from '../../../src/components/admin/entrance';
 export default function AdminHomeScreen() {
   const router = useRouter();
   const isFocused = useIsFocused();
-  const { colors, isDark, isCompactWidth } = useTheme();
+  const { colors, isDark, isAppActive, isCompactWidth } = useTheme();
   const user = useAuthStore((s) => s.user);
   const school = useAuthStore((s) => s.school);
+  const locked = useAuthStore((s) => s.locked);
+  const shouldPoll = isFocused && isAppActive && !locked;
 
   const controlQ = useQuery({
     queryKey: ['admin-control'],
     queryFn: fetchPortalControl,
-    refetchInterval: isFocused ? 45_000 : false,
+    refetchInterval: shouldPoll ? 45_000 : false,
   });
   const examsQ = useQuery({
     queryKey: ['admin-exams'],
     queryFn: () => fetchExams(),
-    refetchInterval: isFocused ? 45_000 : false,
+    refetchInterval: shouldPoll ? 45_000 : false,
   });
   const rosterQ = useQuery({ queryKey: ['admin-roster'], queryFn: () => fetchRoster() });
   const ceQ = useQuery({ queryKey: ['admin-ce'], queryFn: () => fetchCommonEntrance() });

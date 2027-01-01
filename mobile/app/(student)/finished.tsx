@@ -10,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { useRouter } from 'expo-router';
+import { appQueryClient } from '../../src/api/queryClient';
 import { useSittingStore } from '../../src/stores/sittingStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
@@ -234,6 +235,7 @@ export default function ExamFinishedScreen() {
   const goResults = async () => {
     const attemptId = receipt?.attempt_id;
     await clearSitting();
+    void appQueryClient.invalidateQueries({ queryKey: ['student-dashboard'] });
     if (released && attemptId) {
       setNextNavIntent('push');
       router.replace({
@@ -248,6 +250,7 @@ export default function ExamFinishedScreen() {
 
   const goHome = async () => {
     await clearSitting();
+    void appQueryClient.invalidateQueries({ queryKey: ['student-dashboard'] });
     setNextNavIntent('tab');
     router.replace('/(student)/(tabs)/home');
   };

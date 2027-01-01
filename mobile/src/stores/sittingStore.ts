@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { useUiStore } from './uiStore';
 import { ExamDraft, readDraft, removeDraft, storeDraft, studentScope } from './examJournal';
 import { useAuthStore } from './authStore';
+import { appQueryClient } from '../api/queryClient';
 import {
   ApiError,
   getApiBaseUrl,
@@ -237,6 +238,7 @@ export const useSittingStore = create<SittingState>((set, get) => ({
       }
       nextSession();
       set({ ...initial, attemptId: res.attempt_id, exam: res.exam, receipt: res.result });
+      void appQueryClient.invalidateQueries({ queryKey: ['student-dashboard'] });
       await forgetSnapshot(res.attempt_id);
       return;
     }
@@ -387,6 +389,7 @@ export const useSittingStore = create<SittingState>((set, get) => ({
         if (res.force_submitted || res.status === 'submitted' || res.status === 'force_submitted') {
           if (!res.result?.ok || res.result.attempt_id !== attemptId) throw new Error('Receipt missing');
           set({ receipt: res.result, pendingAnswers: {}, syncPending: false, syncError: false });
+          void appQueryClient.invalidateQueries({ queryKey: ['student-dashboard'] });
           await forgetSnapshot(attemptId);
           return { forceSubmitted: true, synced: true };
         }
@@ -469,6 +472,7 @@ export const useSittingStore = create<SittingState>((set, get) => ({
         }
         const confirmed = { ...receipt, timed_out: timedOut || receipt.timed_out };
         set({ receipt: confirmed, pendingAnswers: {}, syncPending: false, syncError: false });
+        void appQueryClient.invalidateQueries({ queryKey: ['student-dashboard'] });
         await forgetSnapshot(attemptId);
         return confirmed;
       } catch (error) {

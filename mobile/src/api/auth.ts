@@ -328,9 +328,8 @@ export async function updateMyProfile(payload: {
 }
 
 export async function logoutSession(): Promise<void> {
-  const oldToken = getStoredToken();
+  const token = await getStoredToken();
   await setStoredToken(null);
-  const token = await oldToken;
   if (!token) return;
   // A slow portal must never block local sign-out or revoke a later login.
   void apiRequest('/api/v1/portal/auth/logout', {

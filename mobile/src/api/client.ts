@@ -58,6 +58,10 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler;
 }
 
+export function notifyUnauthorized() {
+  unauthorizedHandler?.();
+}
+
 export function setApiBaseUrlOverride(url: string | null) {
   baseUrlOverride = url ? url.replace(/\/+$/, '') : null;
 }
@@ -78,15 +82,29 @@ export function getApiBaseUrl(): string {
   return 'https://portal.cognitara.net';
 }
 
+const TOKEN_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+};
+
 let tokenLoaded = false;
 let tokenWrites: Promise<void> = Promise.resolve();
 
 export async function getStoredToken(): Promise<string | null> {
   if (tokenLoaded) return inMemoryToken;
   try {
-    const stored = Platform.OS === 'web'
-      ? (typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_KEY) : null)
-      : await SecureStore.getItemAsync(TOKEN_KEY);
+    let stored: string | null = null;
+    if (Platform.OS === 'web') {
+      stored = typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_KEY) : null;
+    } else {
+      stored = await SecureStore.getItemAsync(TOKEN_KEY, TOKEN_STORE_OPTIONS);
+      if (!stored) {
+        const legacy = await SecureStore.getItemAsync(TOKEN_KEY);
+        if (legacy) {
+          stored = legacy;
+          await SecureStore.setItemAsync(TOKEN_KEY, legacy, TOKEN_STORE_OPTIONS).catch(() => {});
+        }
+      }
+    }
     // A sign-in or sign-out may have finished while the keychain was locked.
     if (!tokenLoaded) {
       inMemoryToken = stored;
@@ -107,15 +125,19 @@ export function setStoredToken(token: string | null): Promise<void> {
       if (token) window.localStorage.setItem(TOKEN_KEY, token);
       else window.localStorage.removeItem(TOKEN_KEY);
     } else if (token) {
-      await SecureStore.setItemAsync(TOKEN_KEY, token);
+      await SecureStore.setItemAsync(TOKEN_KEY, token, TOKEN_STORE_OPTIONS);
     } else {
-      await SecureStore.deleteItemAsync(TOKEN_KEY);
+      await SecureStore.deleteItemAsync(TOKEN_KEY, TOKEN_STORE_OPTIONS).catch(() => {});
+      await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     }
   }).catch(async () => {
     // Never leave a previous account's token behind after a failed replacement.
     try {
       if (Platform.OS === 'web') window.localStorage.removeItem(TOKEN_KEY);
-      else await SecureStore.deleteItemAsync(TOKEN_KEY);
+      else {
+        await SecureStore.deleteItemAsync(TOKEN_KEY, TOKEN_STORE_OPTIONS).catch(() => {});
+        await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
+      }
     } catch { /* Keychain unavailable. No offline session without matching local profile. */ }
   });
   return tokenWrites;
@@ -159,7 +181,7 @@ function needsWriteConfirmation(path: string): boolean {
   const prefix = '/api/v1/portal/';
   if (!path.startsWith(prefix)) return false;
   const route = path.slice(prefix.length);
-  return confirmedPortalWrites.has(route) || /^exams\/\d+(?:\/questions)?$/.test(route);
+  return confirmedPortalWrites.has(route) || /^exams\/(?:\d+(?:\/questions)?|bulk)$/.test(route);
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {

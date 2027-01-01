@@ -2,10 +2,13 @@ import * as Documents from 'expo-document-picker';
 import * as Files from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
+import { runWithExternalIntent } from '../components/system/externalIntent';
 import { asDesktopPaper, MAX_FILE_BYTES, PaperDraft, readDesktopPaper } from './draft';
 
 export async function chooseDesktopDraft(id: string) {
-  const pick = await Documents.getDocumentAsync({ type: 'application/json', copyToCacheDirectory: true });
+  const pick = await runWithExternalIntent(() =>
+    Documents.getDocumentAsync({ type: 'application/json', copyToCacheDirectory: true })
+  );
   if (pick.canceled || !pick.assets[0]) return null;
   const asset = pick.assets[0];
   try {
@@ -40,7 +43,9 @@ export async function shareDesktopDraft(paper: PaperDraft) {
   const path = Files.cacheDirectory + name;
   try {
     await Files.writeAsStringAsync(path, contents);
-    await Sharing.shareAsync(path, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: 'Share exam and answer key' });
+    await runWithExternalIntent(() =>
+      Sharing.shareAsync(path, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: 'Share exam and answer key' })
+    );
   } finally {
     await Files.deleteAsync(path, { idempotent: true }).catch(() => {});
   }

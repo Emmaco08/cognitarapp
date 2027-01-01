@@ -4,8 +4,7 @@ import { StaggerItem } from '../../src/motion/v11Motion';
 import React, { useMemo, useState } from 'react';
 import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import * as Print from 'expo-print';
-import * as Sharing from 'expo-sharing';
+import { escapeHtml, printHtmlDocument } from '../../src/utils/webPrint';
 import { CommonEntranceApplicant, fetchCommonEntrance, mutateCommonEntrance } from '../../src/api';
 import { useAuthStore } from '../../src/stores/authStore';
 import { useUiStore } from '../../src/stores/uiStore';
@@ -190,7 +189,6 @@ export default function AdminDecisionsScreen() {
       showToast('Choose a valid cutoff and a list with graded candidates.');
       return;
     }
-    const htmlText = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const html = `<!doctype html><html><head><meta charset="utf-8"/><style>
       body{font-family:-apple-system,Segoe UI,sans-serif;padding:24px;color:#111;}
       h1{font-size:20px;margin:0 0 6px;} p{color:#555;font-size:13px;}
@@ -198,28 +196,19 @@ export default function AdminDecisionsScreen() {
       th,td{border:1px solid #ddd;padding:7px 8px;text-align:left;} th{background:#f5f5f5;}
     </style></head><body>
       <h1>Common Entrance Merit List</h1>
-      <p>${htmlText(school?.school_name || 'School')} · Cutoff ${cutoffNum}% · ${visible.length} candidates</p>
+      <p>${escapeHtml(school?.school_name || 'School')} · Cutoff ${cutoffNum}% · ${visible.length} candidates</p>
       <table><thead><tr><th>Rank</th><th>Candidate</th><th>Application ID</th><th>Score</th><th>Status</th></tr></thead><tbody>
       ${visible
         .map(
           (a, i) =>
-            `<tr><td>${i + 1}</td><td>${htmlText(a.full_name)}</td><td>${htmlText(a.application_number)}</td><td>${
+            `<tr><td>${i + 1}</td><td>${escapeHtml(a.full_name)}</td><td>${escapeHtml(a.application_number)}</td><td>${
               a.percentage != null ? `${Math.round(a.percentage)}%` : 'Pending'
-            }</td><td>${a.status}</td></tr>`
+            }</td><td>${escapeHtml(a.status)}</td></tr>`
         )
         .join('')}
       </tbody></table></body></html>`;
     try {
-      if (Platform.OS === 'web') {
-        await Print.printAsync({ html });
-      } else {
-        const { uri } = await Print.printToFileAsync({ html });
-        if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Merit List' });
-        } else {
-          await Print.printAsync({ html });
-        }
-      }
+      await printHtmlDocument(html, { dialogTitle: 'Merit List', shareOnNative: true });
     } catch {
       showToast('Unable to export merit list.');
     }

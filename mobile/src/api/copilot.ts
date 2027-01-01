@@ -2,7 +2,7 @@ import { metadataOnly, safeChart } from './copilotDraftReview';
 import { focusContext, type CopilotFocus } from './copilotContext';
 import { readUploadSession } from './uploadSession';
 import { Platform } from 'react-native';
-import { apiRequest, ApiError, getApiBaseUrl, getStoredToken } from './client';
+import { apiRequest, ApiError, getApiBaseUrl, getStoredToken, notifyUnauthorized } from './client';
 import { normalizeStaffQuestion } from './exams';
 import {
   answerLetter, cleanOption, hasResearchEvidence, isInsertAction, isSourceLink, patchKey, questionIssue,
@@ -722,48 +722,65 @@ function sendNdjsonRequest(
     };
 
     xhr.onprogress = () => {
-      try {
-        consumeDelta(xhr.responseText || '', false);
-      } catch {
-        // Ignore partial chunk read error
-      }
+      void getStoredToken().then((live) => {
+        if (token && live !== token) {
+          cleanup();
+          try { xhr.abort(); } catch {}
+          reject(new ApiError('Session changed.', { code: 'session_changed' }));
+          return;
+        }
+        try {
+          consumeDelta(xhr.responseText || '', false);
+        } catch {
+          // Ignore partial chunk read error
+        }
+      });
     };
 
     xhr.onload = () => {
       cleanup();
-      const fullText = xhr.responseText || '';
-      consumeDelta(fullText, true);
+      void getStoredToken().then((live) => {
+        if (token && live !== token) {
+          reject(new ApiError('Session changed.', { code: 'session_changed' }));
+          return;
+        }
+        const fullText = xhr.responseText || '';
+        consumeDelta(fullText, true);
 
-      if (xhr.status < 200 || xhr.status >= 300) {
-        let parsedErr: any = null;
+        if (xhr.status < 200 || xhr.status >= 300) {
+          if (xhr.status === 401) {
+            notifyUnauthorized();
+          }
+          let parsedErr: any = null;
+          try {
+            parsedErr = JSON.parse(fullText);
+          } catch {}
+          reject(
+            new ApiError(
+              parsedErr?.message || parsedErr?.error || streamState.streamError || `Request failed (${xhr.status})`,
+              { status: xhr.status, code: parsedErr?.code || parsedErr?.error, data: parsedErr }
+            )
+          );
+          return;
+        }
+
+        if (streamState.streamError && !streamState.donePayload) {
+          reject(new ApiError(streamState.streamError, { status: 502 }));
+          return;
+        }
+
+        if (streamState.donePayload) {
+          resolve(streamState.donePayload);
+          return;
+        }
+
         try {
-          parsedErr = JSON.parse(fullText);
-        } catch {}
-        reject(
-          new ApiError(
-            parsedErr?.message || parsedErr?.error || streamState.streamError || `Request failed (${xhr.status})`,
-            { status: xhr.status, code: parsedErr?.code || parsedErr?.error, data: parsedErr }
-          )
-        );
-        return;
-      }
-
-      if (streamState.streamError && !streamState.donePayload) {
-        reject(new ApiError(streamState.streamError, { status: 502 }));
-        return;
-      }
-
-      if (streamState.donePayload) {
-        resolve(streamState.donePayload);
-        return;
-      }
-
-      try {
-        const parsed = JSON.parse(fullText);
-        resolve(parsed);
-      } catch {
-        reject(new ApiError('Copilot returned an empty or malformed response.', { status: 502, code: 'MALFORMED_RESPONSE' }));
-      }
+          const parsed = JSON.parse(fullText);
+          resolve(parsed);
+        } catch {
+          reject(new ApiError('Copilot returned an empty or malformed response.', { status: 502, code: 'MALFORMED_RESPONSE' }));
+        }
+      });
     };
 
     xhr.onerror = () => {
@@ -1668,6 +1685,13 @@ export async function uploadCopilotFile(
         if (xhr.status >= 200 && xhr.status < 300 && readUploadSession(parsed)) {
           resolve(parsed);
         } else {
+          if (xhr.status === 401) {
+            void getStoredToken().then((currentToken) => {
+              if (token && currentToken === token) {
+                notifyUnauthorized();
+              }
+            }).catch(() => {});
+          }
           reject(
             new ApiError(parsed?.message || `Upload failed (${xhr.status})`, {
               status: xhr.status,

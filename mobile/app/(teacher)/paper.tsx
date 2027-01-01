@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import * as Print from 'expo-print';
+import { escapeHtml, printHtmlDocument } from '../../src/utils/webPrint';
 import {
   deleteExam,
   deleteExamQuestion,
@@ -289,16 +289,12 @@ export default function TeacherPaperDeskScreen() {
       const itemsHtml = questions
         .map(
           (q, idx) =>
-            `<div style="margin-bottom:16px;"><strong>${idx + 1}.</strong> ${q.question_text}<br/><span style="color:#444;">A. ${q.option_a} &nbsp; B. ${q.option_b} &nbsp; C. ${q.option_c} &nbsp; D. ${q.option_d}</span><br/><em>Answer: ${q.correct_option || 'A'}</em></div>`
+            `<div style="margin-bottom:16px;"><strong>${idx + 1}.</strong> ${escapeHtml(q.question_text)}<br/><span style="color:#444;">A. ${escapeHtml(q.option_a)} &nbsp; B. ${escapeHtml(q.option_b)} &nbsp; C. ${escapeHtml(q.option_c)} &nbsp; D. ${escapeHtml(q.option_d)}</span><br/><em>Answer: ${escapeHtml(q.correct_option || 'A')}</em></div>`
         )
         .join('');
-      const html = `<html><body style="font-family:sans-serif;padding:24px;"><h2>${exam.title}</h2><p>${exam.target_class} · ${exam.duration_minutes} min · ${questions.length} questions</p><hr/>${itemsHtml}</body></html>`;
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        window.print?.();
-        showToast('Print sheet prepared');
-      } else {
-        await Print.printAsync({ html });
-      }
+      const html = `<html><body style="font-family:sans-serif;padding:24px;"><h2>${escapeHtml(exam.title)}</h2><p>${escapeHtml(exam.target_class)} · ${Number(exam.duration_minutes) || 0} min · ${questions.length} questions</p><hr/>${itemsHtml}</body></html>`;
+      await printHtmlDocument(html, { dialogTitle: exam.title });
+      if (Platform.OS === 'web') showToast('Print sheet prepared');
     } catch {
       showToast('Unable to print paper.');
     }
