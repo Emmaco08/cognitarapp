@@ -15,6 +15,23 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.28.2",
+    date: "January 1, 2027",
+    title: "Full-stack stability, security, and platform-wide bug fixes",
+    summary:
+      "Comprehensive reliability and security sweep across CogniTara Studio Desktop, the Offline LAN Exam Engine, Cloud Portal, Campus web-mobile, and the native Android/iOS app.",
+    improvedItems: [
+      "Hardened Studio Desktop updater, downloader, backup, and cloud sync reliability including atomic patch staging, redirect-safe downloads, and proxy/TLS resilience.",
+      "Improved Offline LAN Exam Engine session safety, class/specialisation eligibility checks, schema-safe migrations, and JAMB/regular exam stability.",
+      "Aligned Campus web-mobile and native Android/iOS apps with all backend contracts, safe HTML printing, external-link validation, and native exam guards.",
+    ],
+    fixedItems: [
+      "Fixed 22 verified issues across Desktop Studio renderer, main process, updater, and local server lifecycle.",
+      "Fixed backend IDOR, self-registration enforcement, grading preset rules, bulk exam actions, multi-track teacher assignments, and image removal across Cloud API and Online Portal.",
+      "Fixed mobile exam back-button/swipe-back guards, anti-cheat screenshot protection, StaffGuard picker lockouts, cold-start logout token revocation, and Reanimated frame-callback pausing.",
+    ],
+  },
+  {
     version: "v2.28.1",
     date: "December 31, 2026",
     title: "Reliable Cloud sign-in and account creation on Windows",
