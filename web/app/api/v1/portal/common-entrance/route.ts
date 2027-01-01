@@ -17,6 +17,7 @@ import {
 import { hashWerkzeugPassword } from "@/lib/werkzeug-password";
 import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 import { normalizeMix } from "@/lib/question-balancer";
+import { isStudentAnswerCorrect } from "@/lib/portal-grading";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,18 @@ function slugUsername(raw: string): string {
     .replace(/[^a-z0-9._-]+/g, ".")
     .replace(/^[._-]+|[._-]+$/g, "");
   return cleaned || `ce.${crypto.randomBytes(2).toString("hex")}`;
+}
+
+async function usernameInUse(sql: ReturnType<typeof getSql>, schoolId: string, uname: string): Promise<boolean> {
+  const rows = await sql`
+    SELECT 1 FROM portal_students WHERE school_id = ${schoolId}::uuid AND LOWER(username) = LOWER(${uname})
+    UNION ALL
+    SELECT 1 FROM portal_teachers WHERE school_id = ${schoolId}::uuid AND LOWER(username) = LOWER(${uname})
+    UNION ALL
+    SELECT 1 FROM portal_admins WHERE school_id = ${schoolId}::uuid AND LOWER(username) = LOWER(${uname})
+    LIMIT 1
+  `;
+  return rows.length > 0;
 }
 
 export async function GET(req: NextRequest) {
@@ -802,7 +815,10 @@ export async function POST(req: NextRequest) {
       const nextSecId = body.section_local_id !== undefined ? (body.section_local_id ? Number(body.section_local_id) : null) : qRows[0].section_local_id;
       const nextGroupId = body.group_local_id !== undefined ? (body.group_local_id ? Number(body.group_local_id) : null) : qRows[0].group_local_id;
       const nextMandatory = body.mandatory !== undefined ? Boolean(body.mandatory) : null;
-      const nextImage = body.image_data !== undefined ? sanitizePortalImageData(body.image_data) : null;
+      const removeImage =
+        Boolean(body.remove_image) ||
+        (body.image_data !== undefined && (body.image_data === null || String(body.image_data).trim() === ""));
+      const nextImage = body.image_data !== undefined && !removeImage ? sanitizePortalImageData(body.image_data) : null;
       await sql`
         UPDATE portal_ce_questions
         SET question = COALESCE(NULLIF(${String(body.question || "").trim()}, ''), question),
@@ -816,7 +832,7 @@ export async function POST(req: NextRequest) {
             section_local_id = ${nextSecId},
             group_local_id = ${nextGroupId},
             mandatory = COALESCE(${nextMandatory}, mandatory),
-            image_data = COALESCE(${nextImage}, image_data),
+            image_data = CASE WHEN ${removeImage} THEN '' ELSE COALESCE(${nextImage}, image_data) END,
             created_online = TRUE,
             updated_at = NOW()
         WHERE school_id = ${session.schoolId}::uuid AND local_id = ${qId}
@@ -954,12 +970,9 @@ export async function POST(req: NextRequest) {
         if (isApprove && !wasAlreadyApproved) {
           const targetClass = String(body.target_class || r.target_class || "JSS 1").trim() || "JSS 1";
           let stuUname = slugUsername(r.username || r.full_name);
-          const uCheck = await sql`
-            SELECT 1 FROM portal_students
-            WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${stuUname})
-            LIMIT 1
-          `;
-          if (uCheck.length) stuUname = `${stuUname}.${crypto.randomBytes(2).toString("hex")}`;
+          if (await usernameInUse(sql, session.schoolId, stuUname)) {
+            stuUname = `${stuUname}.${crypto.randomBytes(2).toString("hex")}`;
+          }
           const maxStu = await sql`
             SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
             FROM portal_students
@@ -999,7 +1012,7 @@ export async function POST(req: NextRequest) {
       const attemptId = String(body.attempt_id || "").trim();
       if (!attemptId) return NextResponse.json({ ok: false, message: "Select a candidate sitting." }, { status: 400 });
       const aRows = await sql`
-        SELECT id, exam_local_id, remaining_time, is_paused, completed_at, warnings_count
+        SELECT id, exam_local_id, remaining_time, is_paused, completed_at, warnings_count, answers_json, total
         FROM portal_ce_attempts
         WHERE school_id = ${session.schoolId}::uuid AND id = ${attemptId}::uuid
         LIMIT 1
@@ -1043,16 +1056,58 @@ export async function POST(req: NextRequest) {
         `;
         return NextResponse.json({ ok: true, message: "Candidate warnings cleared." });
       }
-      // force_submit
+      // force_submit - grade recorded answers_json and mark force_submit = TRUE
+      const [ceQs, ceExamRows] = await Promise.all([
+        sql`
+          SELECT local_id, answer, option1, option2, option3, option4
+          FROM portal_ce_questions
+          WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${Number(att.exam_local_id)}
+        `,
+        sql`
+          SELECT passing_score
+          FROM portal_ce_exams
+          WHERE school_id = ${session.schoolId}::uuid AND local_id = ${Number(att.exam_local_id)}
+          LIMIT 1
+        `,
+      ]);
+      const ansObj =
+        att.answers_json && typeof att.answers_json === "object"
+          ? (att.answers_json as Record<string, string>)
+          : {};
+      let score = 0;
+      for (const q of ceQs as Array<Record<string, any>>) {
+        const given = ansObj[String(q.local_id)] ?? "";
+        if (
+          given &&
+          isStudentAnswerCorrect(String(given), {
+            answer: String(q.answer || ""),
+            option1: String(q.option1 || ""),
+            option2: String(q.option2 || ""),
+            option3: String(q.option3 || ""),
+            option4: String(q.option4 || ""),
+          })
+        ) {
+          score += 1;
+        }
+      }
+      const total = ceQs.length > 0 ? ceQs.length : Number(att.total || 0);
+      const pct = total > 0 ? Math.round((score / total) * 10000) / 100 : 0;
+      const passMark = Number(ceExamRows[0]?.passing_score ?? 50);
+      const passed = pct >= passMark;
       await sql`
         UPDATE portal_ce_attempts
         SET is_paused = FALSE,
+            force_submit = TRUE,
+            score = ${score},
+            total = ${total},
+            percentage = ${pct},
+            passed = ${passed},
             completed_at = COALESCE(completed_at, NOW()),
             status = COALESCE(NULLIF(status, ''), 'pending'),
             updated_at = NOW()
         WHERE school_id = ${session.schoolId}::uuid AND id = ${attemptId}::uuid
       `;
-      return NextResponse.json({ ok: true, message: "Candidate sitting submitted." });
+      return NextResponse.json({ ok: true, message: "Candidate sitting submitted and graded." });
     }
 
     if (action === "update_settings") {

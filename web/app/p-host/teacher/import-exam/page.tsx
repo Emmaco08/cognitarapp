@@ -176,26 +176,38 @@ export default function TeacherImportExamPage() {
         }
         const parsed: ParsedDocQuestion[] = rawQs
           .map((q) => {
-            const ansRaw = String(q.answer ?? q.correct_option ?? q.correct_answer ?? q.correct ?? "A")
-              .trim()
-              .toUpperCase();
-            const ans: "A" | "B" | "C" | "D" =
-              ansRaw === "B" || ansRaw === "2"
-                ? "B"
-                : ansRaw === "C" || ansRaw === "3"
-                  ? "C"
-                  : ansRaw === "D" || ansRaw === "4"
-                    ? "D"
-                    : "A";
+            const o1 = String(q.option1 || q.option_a || q.a || q.A || "").trim();
+            const o2 = String(q.option2 || q.option_b || q.b || q.B || "").trim();
+            const o3 = String(q.option3 || q.option_c || q.c || q.C || "").trim();
+            const o4 = String(q.option4 || q.option_d || q.d || q.D || "").trim();
+            const ansRawStr = String(q.answer ?? q.correct_option ?? q.correct_answer ?? q.correct ?? "").trim();
+            const ansClean = ansRawStr
+              .replace(/^(?:OPTION|OPT|ANSWER|ANS)\s*/i, "")
+              .replace(/^[\s()[\].:-]+|[\s()[\].:-]+$/g, "");
+            const ansUp = ansClean.toUpperCase();
+            const ansLow = ansRawStr.toLowerCase();
+            let ans: "A" | "B" | "C" | "D" = "A";
+            if (ansUp === "A" || ansUp === "1") ans = "A";
+            else if (ansUp === "B" || ansUp === "2") ans = "B";
+            else if (ansUp === "C" || ansUp === "3") ans = "C";
+            else if (ansUp === "D" || ansUp === "4") ans = "D";
+            else if (o1 && ansLow === o1.toLowerCase()) ans = "A";
+            else if (o2 && ansLow === o2.toLowerCase()) ans = "B";
+            else if (o3 && ansLow === o3.toLowerCase()) ans = "C";
+            else if (o4 && ansLow === o4.toLowerCase()) ans = "D";
+            else {
+              const lead = ansUp.match(/^\(?([A-D])\)?[.):\-\s]+/);
+              if (lead) ans = lead[1] as "A" | "B" | "C" | "D";
+            }
             return {
               section: String(q.section_name || q.section || "Section A").trim() || "Section A",
               question: String(q.question || q.question_text || q.text || "").trim(),
-              option1: String(q.option1 || q.option_a || q.a || q.A || "").trim(),
-              option2: String(q.option2 || q.option_b || q.b || q.B || "").trim(),
-              option3: String(q.option3 || q.option_c || q.c || q.C || "").trim(),
-              option4: String(q.option4 || q.option_d || q.d || q.D || "").trim(),
+              option1: o1,
+              option2: o2,
+              option3: o3,
+              option4: o4,
               answer: ans,
-              answer_detected: true,
+              answer_detected: Boolean(ansRawStr),
               explanation: String(q.explanation || "").trim(),
               mandatory: Boolean(q.mandatory),
               image_data: typeof q.image_data === "string" ? q.image_data : null,

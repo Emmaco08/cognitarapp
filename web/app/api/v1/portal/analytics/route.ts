@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { getAccessiblePortalExamIds, requirePortalAccess } from "@/lib/portal-auth";
+import { isStudentAnswerCorrect } from "@/lib/portal-grading";
 import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
@@ -140,7 +141,13 @@ export async function GET(req: NextRequest) {
                 options: [q.option1, q.option2, q.option3, q.option4].map((o) => String(o || "")).filter(Boolean),
                 given_answer: given,
                 correct_answer: correct,
-                is_correct: Boolean(given && given.trim() === correct.trim()),
+                is_correct: isStudentAnswerCorrect(given, {
+                  answer: q.answer,
+                  option1: q.option1,
+                  option2: q.option2,
+                  option3: q.option3,
+                  option4: q.option4,
+                }),
               };
             }),
           };
@@ -174,6 +181,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Load common datasets for School / Class / Teacher Analytics, Results Tree, & Attempts
+    const validExamFilter = Number.isInteger(examFilter) && examFilter > 0 ? examFilter : null;
 
     const [students, teachers, exams, attempts] = await Promise.all([
       sql`
@@ -204,19 +212,24 @@ export async function GET(req: NextRequest) {
             WHERE e.school_id = ${session.schoolId}::uuid
             ORDER BY e.local_id DESC
           `,
-      sql`
-        SELECT a.id, a.student_local_id, a.exam_local_id, a.score, a.total, a.percentage,
-               a.grade_label, a.grade_remark, a.status, a.submitted, a.started_at, a.completed_at,
-               a.warnings_count, a.results_released,
-               s.full_name AS student_name, s.username AS student_username, s.student_class,
-               e.name AS exam_name, e.subject_tag, e.exam_class, e.teacher_local_id
-        FROM portal_attempts a
-        LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
-        LEFT JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
-        WHERE a.school_id = ${session.schoolId}::uuid
-        ORDER BY a.started_at DESC
-        LIMIT 1500
-      `,
+      session.role === "teacher" && teacherAllowedExamIds.length === 0
+        ? Promise.resolve([])
+        : sql`
+            SELECT a.id, a.student_local_id, a.exam_local_id, a.score, a.total, a.percentage,
+                   a.grade_label, a.grade_remark, a.status, a.submitted, a.started_at, a.completed_at,
+                   a.warnings_count, a.results_released,
+                   s.full_name AS student_name, s.username AS student_username, s.student_class,
+                   e.name AS exam_name, e.subject_tag, e.exam_class, e.teacher_local_id
+            FROM portal_attempts a
+            LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
+            LEFT JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
+            WHERE a.school_id = ${session.schoolId}::uuid
+              AND (${session.role !== "teacher"} OR a.exam_local_id = ANY(${teacherAllowedExamIds}::int[]))
+              AND (${!classFilter} OR COALESCE(NULLIF(s.student_class, ''), e.exam_class, '') = ${classFilter})
+              AND (${validExamFilter === null} OR a.exam_local_id = ${validExamFilter})
+            ORDER BY a.started_at DESC
+            LIMIT 1500
+          `,
     ]);
 
     const allAttempts = (attempts as Record<string, any>[]).filter((a) => {

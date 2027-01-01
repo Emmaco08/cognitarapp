@@ -10,7 +10,7 @@ import os
 import socket
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, jsonify, render_template
+from flask import Blueprint, abort, jsonify, render_template, request, session
 
 from cognitara.database.connection import get_db_connection
 
@@ -281,15 +281,9 @@ def _collect_live_telemetry() -> dict:
             jm_row = conn.execute("PRAGMA journal_mode").fetchone()
             if jm_row and jm_row[0]:
                 db_journal_mode = str(jm_row[0]).strip().upper()
+                db_health = "ok"
         except Exception as exc:
             logger.debug("Telemetry PRAGMA journal_mode fallback: %s", exc)
-
-        try:
-            qc_row = conn.execute("PRAGMA quick_check").fetchone()
-            if qc_row and qc_row[0]:
-                db_health = str(qc_row[0]).strip()
-        except Exception as exc:
-            logger.debug("Telemetry PRAGMA quick_check fallback: %s", exc)
     except Exception as exc:
         logger.warning("Telemetry DB inspection degraded gracefully: %s", exc)
     finally:
@@ -393,15 +387,26 @@ def _collect_live_telemetry() -> dict:
     }
 
 
+def _is_preview_authorized() -> bool:
+    if session.get("admin_id") is not None:
+        return True
+    remote = str(request.remote_addr or "").strip()
+    return remote in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+
 @preview_bp.route("/desktop-preview", methods=["GET"])
 def desktop_preview():
     """CogniTara Studio v2 desktop app design preview (Gate 1)."""
+    if not _is_preview_authorized():
+        abort(403)
     return _render_desktop_preview("preview/studio.html")
 
 
 @preview_bp.route("/desktop-preview/legacy", methods=["GET"])
 def desktop_preview_legacy():
     """Earlier Stage 1 showcase, kept for comparison."""
+    if not _is_preview_authorized():
+        abort(403)
     return _render_desktop_preview("preview/desktop_app_preview.html")
 
 
@@ -424,8 +429,8 @@ def _render_desktop_preview(template_name: str):
         "loopback_url": telemetry["loopback_url"],
         "port": telemetry["port"],
     }
-    # Escape "</" so database text can never close the embedding <script> tag.
-    safe_json = json.dumps(telemetry).replace("</", "<\\/")
+    # Escape "</" and "<" so database text can never close the embedding <script> tag.
+    safe_json = json.dumps(telemetry).replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
     return render_template(
         template_name,
         telemetry=telemetry,
@@ -438,4 +443,6 @@ def _render_desktop_preview(template_name: str):
 
 @preview_bp.route("/api/preview/telemetry", methods=["GET"])
 def api_preview_telemetry():
+    if not _is_preview_authorized():
+        return jsonify({"ok": False, "error": "Forbidden"}), 403
     return jsonify(_collect_live_telemetry()), 200

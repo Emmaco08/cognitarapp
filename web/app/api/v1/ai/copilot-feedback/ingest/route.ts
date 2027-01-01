@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
   try {
     const sql = getSql();
     const rows = (await sql`
-      SELECT l.status, l.school_id, s.school_name
+      SELECT l.status, l.expires_at, l.school_id, s.school_name, COALESCE(s.status, 'active') AS school_status
       FROM licenses l
       LEFT JOIN schools s ON s.id = l.school_id
       WHERE l.id = ${verified.licenseId}::uuid
@@ -75,7 +75,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "invalid_lease", message: "License not found." }, { status: 403 });
     }
     const licStatus = String(rows[0].status || "").toLowerCase();
-    if (licStatus === "revoked" || licStatus === "suspended") {
+    const schoolStatus = String(rows[0].school_status || "active").toLowerCase();
+    const expired = rows[0].expires_at && new Date(rows[0].expires_at).getTime() <= Date.now();
+    if (!["active", "issued"].includes(licStatus) || schoolStatus !== "active" || expired) {
       return NextResponse.json({ ok: false, error: "license_revoked", message: "License is no longer active." }, { status: 403 });
     }
     if (rows[0].school_id) schoolId = String(rows[0].school_id);

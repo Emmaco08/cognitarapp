@@ -7,6 +7,7 @@ All exams read strictly from local `cognitara_bank.db` so schools operate 100% o
 """
 from __future__ import annotations
 
+import base64
 import gzip
 import json
 import logging
@@ -16,6 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -41,15 +43,36 @@ def resolve_cloud_bank_base_url() -> str:
     return DEFAULT_CLOUD_API_BASE
 
 
+def _get_desktop_license_lease_header() -> str:
+    """Read the signed Desktop license lease from the local vault for authenticated cloud bank sync."""
+    env_lease = os.environ.get("COGNITARA_LICENSE_LEASE_B64", "").strip()
+    if env_lease:
+        return env_lease
+    try:
+        from cognitara.security.license_guard import get_license_guard
+        guard = get_license_guard()
+        hwid_hash = guard.get_hwid_hash()
+        rec = guard.vault.read_vault(hwid_hash)
+        state = rec.get("state") if isinstance(rec, dict) else None
+        signed_lease = state.get("signed_lease") if isinstance(state, dict) else None
+        if isinstance(signed_lease, dict) and signed_lease.get("payload"):
+            raw_json = json.dumps(signed_lease, separators=(",", ":")).encode("utf-8")
+            return base64.urlsafe_b64encode(raw_json).decode("ascii").rstrip("=")
+    except Exception:
+        return ""
+    return ""
+
+
 def _http_get_json(url: str, timeout: int = 35) -> Dict[str, Any]:
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/json",
-            "Accept-Encoding": "gzip",
-            "User-Agent": "CogniTara-Studio-BankSync/2.22",
-        },
-    )
+    headers = {
+        "Accept": "application/json",
+        "Accept-Encoding": "gzip",
+        "User-Agent": "CogniTara-Studio-BankSync/2.28",
+    }
+    lease_b64 = _get_desktop_license_lease_header()
+    if lease_b64:
+        headers["X-CogniTara-License-Lease"] = lease_b64
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = resp.read()
         if resp.headers.get("Content-Encoding", "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
@@ -464,6 +487,22 @@ def sanitize_bank_media_relpath(rel_path: str) -> str:
     return clean
 
 
+def _is_valid_raster_image_bytes(data: bytes) -> bool:
+    if not data or len(data) < 12:
+        return False
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return True
+    if data.startswith(b"\xff\xd8\xff"):
+        return True
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return True
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    if data.startswith(b"BM"):
+        return True
+    return False
+
+
 def ensure_bank_media_cached(rel_path: str, db_path: Optional[str] = None) -> Optional[str]:
     """
     Return the local disk path of a standardized question diagram image, downloading and
@@ -481,18 +520,26 @@ def ensure_bank_media_cached(rel_path: str, db_path: Optional[str] = None) -> Op
 
     base_url = get_local_media_base_url(db_path)
     url = f"{base_url}/{clean}"
+    tmp = f"{dest}.{os.getpid()}.{uuid.uuid4().hex[:8]}.part"
     try:
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        req = urllib.request.Request(url, headers={"User-Agent": "CogniTara-Studio-Media/2.22"})
+        req = urllib.request.Request(url, headers={"User-Agent": "CogniTara-Studio-Media/2.28"})
         with urllib.request.urlopen(req, timeout=12) as resp:
-            data = resp.read()
-        if data:
-            tmp = dest + ".part"
+            ctype = str(resp.headers.get("Content-Type") or "").lower().split(";")[0].strip()
+            if ctype and (not ctype.startswith("image/") or "svg" in ctype):
+                return None
+            data = resp.read(15 * 1024 * 1024)
+        if data and _is_valid_raster_image_bytes(data):
             with open(tmp, "wb") as f:
                 f.write(data)
             os.replace(tmp, dest)
             return dest
     except Exception:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
         return None
     return None
 

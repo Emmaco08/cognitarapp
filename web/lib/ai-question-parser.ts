@@ -84,12 +84,13 @@ export function resolveAiAnswerLetter(
   if (up === "B" || up === "2") return "B";
   if (up === "C" || up === "3") return "C";
   if (up === "D" || up === "4") return "D";
-  const leading = up.match(/^\(?([A-D])\)?[.):\-\s]+/);
-  if (leading) return leading[1] as "A" | "B" | "C" | "D";
   const low = s.toLowerCase();
+  if (o1 && low === o1.trim().toLowerCase()) return "A";
   if (o2 && low === o2.trim().toLowerCase()) return "B";
   if (o3 && low === o3.trim().toLowerCase()) return "C";
   if (o4 && low === o4.trim().toLowerCase()) return "D";
+  const leading = up.match(/^\(?([A-D])\)?[.):\-\s]+/);
+  if (leading) return leading[1] as "A" | "B" | "C" | "D";
   return "A";
 }
 

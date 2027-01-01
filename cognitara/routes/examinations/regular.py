@@ -41,6 +41,31 @@ from cognitara.extensions import limiter
 from flask_limiter.util import get_remote_address
 exam_regular_bp = Blueprint('exam_regular', __name__)
 
+def _verify_student_exam_eligibility(conn, student_id, exam):
+    """Verify student is permitted to access/start this exam (class, specialisation, deactivated)."""
+    exam_dict = dict(exam)
+    if session.get("test_run_mode") and session.get("test_run_exam_id") == exam_dict.get("id"):
+        return True, None
+    if int(exam_dict.get("deactivated") or 0) == 1:
+        return False, "This exam has been deactivated by an administrator."
+    student = conn.execute(
+        "SELECT id, class, specialisation FROM students WHERE id=?",
+        (student_id,),
+    ).fetchone()
+    if not student:
+        return False, "Student account not found."
+    student_dict = dict(student)
+    exam_cls = str(exam_dict.get("class") or "").strip().lower()
+    stu_cls = str(student_dict.get("class") or "").strip().lower()
+    if exam_cls and exam_cls not in ("all", "general") and stu_cls and exam_cls != stu_cls:
+        return False, "This examination is not assigned to your class."
+    exam_spec = str(exam_dict.get("specialisation_tag") or exam_dict.get("specialisation") or "General").strip().lower()
+    stu_spec = str(student_dict.get("specialisation") or "General").strip().lower()
+    if exam_spec not in ("", "general", "all") and exam_spec != stu_spec:
+        return False, "This examination is restricted to a different specialisation."
+    return True, None
+
+
 @exam_regular_bp.route("/exam_start/<int:exam_id>")
 def exam_start(exam_id):
     """CE-style start page for regular exams"""
@@ -54,13 +79,22 @@ def exam_start(exam_id):
         conn.close()
         return "Exam not found", 404
     
-    # Check if exam is active
-    if not exam["active"]:
+    is_test_run = bool(session.get("test_run_mode") and session.get("test_run_exam_id") == exam_id)
+    # Check if exam is active (allow admin test run even on draft/inactive exam)
+    if not exam["active"] and not is_test_run:
         conn.close()
         return render_template("exam_start.html", 
                                exam=exam,
                                error="This exam is not currently active.",
                                student_name=session.get("full_name", session["username"]))
+
+    eligible, elig_err = _verify_student_exam_eligibility(conn, session["student_id"], exam)
+    if not eligible:
+        conn.close()
+        return render_template("exam_start.html",
+                               exam=exam,
+                               error=elig_err,
+                               student_name=session.get("full_name", session["username"])), 403
     
     # Check for existing attempt
     existing = conn.execute("""
@@ -110,10 +144,21 @@ def exam_begin(exam_id):
     
     conn = get_db_connection()
     exam = conn.execute("SELECT * FROM exams WHERE id=?", (exam_id,)).fetchone()
+    is_test_run = bool(session.get("test_run_mode") and session.get("test_run_exam_id") == exam_id)
     
-    if not exam or not exam["active"]:
+    if not exam or (not exam["active"] and not is_test_run):
         conn.close()
         return redirect("/dashboard")
+
+    eligible, elig_err = _verify_student_exam_eligibility(conn, session["student_id"], exam)
+    if not eligible:
+        conn.close()
+        return render_template(
+            "exam_start.html",
+            exam=exam,
+            student_name=session.get("full_name") or session.get("username"),
+            error=elig_err,
+        ), 403
     
     def empty_paper():
         conn.close()
@@ -186,28 +231,31 @@ def exam_begin(exam_id):
         max_w = int(exam_dict.get("max_warnings") or 5)
         score_scale = int(paper.get("score_scale") or 400)
 
-        cursor = conn.execute(
-            """
-            INSERT INTO scores (
-                student_id, exam_id, status, start_time, total, remaining_time,
-                authoritative_deadline, session_key, last_heartbeat, max_warnings,
-                current_progress, std_paper_json
+        try:
+            cursor = conn.execute(
+                """
+                INSERT INTO scores (
+                    student_id, exam_id, submitted, status, start_time, total, remaining_time,
+                    authoritative_deadline, session_key, last_heartbeat, max_warnings,
+                    current_progress, std_paper_json
+                )
+                VALUES (?, ?, 0, 'in_progress', CURRENT_TIMESTAMP, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
+                """,
+                (
+                    student_id,
+                    exam_id,
+                    score_scale,
+                    duration_mins * 60,
+                    deadline_str,
+                    new_session_key,
+                    max_w,
+                    json.dumps({"answers": {}, "flagged": [], "current_index": 0}),
+                    json.dumps(paper),
+                ),
             )
-            VALUES (?, ?, 'in_progress', CURRENT_TIMESTAMP, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
-            """,
-            (
-                student_id,
-                exam_id,
-                score_scale,
-                duration_mins * 60,
-                deadline_str,
-                new_session_key,
-                max_w,
-                json.dumps({"answers": {}, "flagged": [], "current_index": 0}),
-                json.dumps(paper),
-            ),
-        )
-        conn.commit()
+            conn.commit()
+        except sqlite3.IntegrityError:
+            conn.rollback()
         conn.close()
         cache_question_media_batch_async([q.get("image_path", "") for q in (paper.get("questions") or [])])
         return redirect(f"/exam/{exam_id}")
@@ -262,19 +310,22 @@ def exam_begin(exam_id):
         
         deadline_str = (get_utc_now() + timedelta(minutes=int(exam["duration"]))).strftime('%Y-%m-%d %H:%M:%S')
         new_session_key = secrets.token_hex(16)
-        cursor = conn.execute("""
-            INSERT INTO scores (student_id, exam_id, status, start_time, total, remaining_time, authoritative_deadline, session_key, last_heartbeat)
-            VALUES (?, ?, 'in_progress', CURRENT_TIMESTAMP, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-        """, (student_id, exam_id, len(questions_list), exam["duration"] * 60, deadline_str, new_session_key))
-        
-        attempt_id = cursor.lastrowid
-        
-        # Save question order to DB for cross-device recovery
-        conn.execute("""
-            UPDATE scores SET current_progress = ? WHERE id = ?
-        """, (json.dumps({'question_order': question_order, 'answers': {}, 'current_index': 0, 'time_data': {}}), attempt_id))
-        
-        conn.commit()
+        try:
+            cursor = conn.execute("""
+                INSERT INTO scores (student_id, exam_id, submitted, status, start_time, total, remaining_time, authoritative_deadline, session_key, last_heartbeat)
+                VALUES (?, ?, 0, 'in_progress', CURRENT_TIMESTAMP, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            """, (student_id, exam_id, len(questions_list), exam["duration"] * 60, deadline_str, new_session_key))
+            
+            attempt_id = cursor.lastrowid
+            
+            # Save question order to DB for cross-device recovery
+            conn.execute("""
+                UPDATE scores SET current_progress = ? WHERE id = ?
+            """, (json.dumps({'question_order': question_order, 'answers': {}, 'current_index': 0, 'time_data': {}}), attempt_id))
+            
+            conn.commit()
+        except sqlite3.IntegrityError:
+            conn.rollback()
         conn.close()
         return redirect(f"/exam/{exam_id}")
     
@@ -689,12 +740,6 @@ def exam_begin(exam_id):
         return empty_paper()
     deadline_str = (get_utc_now() + timedelta(minutes=int(exam["duration"]))).strftime('%Y-%m-%d %H:%M:%S')
     new_session_key = secrets.token_hex(16)
-    cursor = conn.execute("""
-        INSERT INTO scores (student_id, exam_id, status, start_time, total, remaining_time, authoritative_deadline, session_key, last_heartbeat)
-        VALUES (?, ?, 'in_progress', CURRENT_TIMESTAMP, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-    """, (student_id, exam_id, len(all_selected_questions), exam["duration"] * 60, deadline_str, new_session_key))
-    
-    attempt_id = cursor.lastrowid
     
     # Store question order exclusively in SQLite current_progress (never in the 4KB session cookie)
     question_order = [{
@@ -705,17 +750,27 @@ def exam_begin(exam_id):
     } for item in all_selected_questions]
     session.pop(f'exam_{exam_id}_questions', None)
     
-    # Save to database for reliable server-side & cross-device recovery
-    conn.execute("""
-        UPDATE scores SET current_progress = ? WHERE id = ?
-    """, (json.dumps({
-        'question_order': question_order, 
-        'answers': {}, 
-        'current_index': 0, 
-        'time_data': {}
-    }), attempt_id))
-    
-    conn.commit()
+    try:
+        cursor = conn.execute("""
+            INSERT INTO scores (student_id, exam_id, submitted, status, start_time, total, remaining_time, authoritative_deadline, session_key, last_heartbeat)
+            VALUES (?, ?, 0, 'in_progress', CURRENT_TIMESTAMP, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        """, (student_id, exam_id, len(all_selected_questions), exam["duration"] * 60, deadline_str, new_session_key))
+        
+        attempt_id = cursor.lastrowid
+        
+        # Save to database for reliable server-side & cross-device recovery
+        conn.execute("""
+            UPDATE scores SET current_progress = ? WHERE id = ?
+        """, (json.dumps({
+            'question_order': question_order, 
+            'answers': {}, 
+            'current_index': 0, 
+            'time_data': {}
+        }), attempt_id))
+        
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
     conn.close()
     
     return redirect(f"/exam/{exam_id}")
@@ -765,11 +820,25 @@ def exam_page(exam_id):
         return redirect("/")
     
     conn = get_db_connection()
-    exam = conn.execute("SELECT * FROM exams WHERE id=? AND active=1", (exam_id,)).fetchone()
+    is_test_run = bool(session.get("test_run_mode") and session.get("test_run_exam_id") == exam_id)
+    if is_test_run:
+        exam = conn.execute("SELECT * FROM exams WHERE id=?", (exam_id,)).fetchone()
+    else:
+        exam = conn.execute("SELECT * FROM exams WHERE id=? AND active=1", (exam_id,)).fetchone()
     
     if not exam:
         conn.close()
         return "Exam not active or doesn't exist."
+
+    eligible, elig_err = _verify_student_exam_eligibility(conn, session["student_id"], exam)
+    if not eligible:
+        conn.close()
+        return render_template(
+            "exam_start.html",
+            exam=exam,
+            error=elig_err,
+            student_name=session.get("full_name", session["username"]),
+        ), 403
     
     student_id = session["student_id"]
     
@@ -901,6 +970,8 @@ def exam_page(exam_id):
         conn.close()
 
         safe_paper = strip_paper_for_student(std_paper, media_url_prefix="/api/bank/media/")
+        if sess_key:
+            session[f"std_attempt_key_{att_dict['id']}"] = sess_key
         record_feature_hit("jamb_cbt_exam_room", role="student", actor_id=student_id)
         return render_template(
             "jamb_exam_page.html",
@@ -1454,11 +1525,14 @@ def exam_request_resume():
     if not attempt:
         conn.close()
         return {"error": "Attempt not found"}, 404
+    if attempt["status"] != "in_progress":
+        conn.close()
+        return {"error": "This exam attempt has already been completed."}, 409
     
     conn.execute("""
         UPDATE scores 
-        SET resume_requested=1, resume_requested_at=CURRENT_TIMESTAMP, is_paused=1, status='in_progress'
-        WHERE id=? AND student_id=?
+        SET resume_requested=1, resume_requested_at=CURRENT_TIMESTAMP, is_paused=1
+        WHERE id=? AND student_id=? AND status='in_progress'
     """, (attempt_id, session["student_id"]))
     
     conn.commit()
@@ -1477,7 +1551,7 @@ def exam_clear_auto_lock(attempt_id):
     attempt = conn.execute("""
         SELECT remaining_time, paused_at, is_paused, paused_by 
         FROM scores 
-        WHERE id=? AND student_id=? AND paused_by='auto_lock'
+        WHERE id=? AND student_id=? AND status='in_progress' AND paused_by='auto_lock'
     """, (attempt_id, session["student_id"])).fetchone()
     
     if not attempt or attempt["is_paused"] != 1:
@@ -1506,11 +1580,15 @@ def exam_clear_auto_lock(attempt_id):
         }, 403
         
     rem = int(attempt["remaining_time"] or 0)
+    if rem <= 0:
+        finalize_regular_exam_attempt(attempt_id, conn=conn, force_submit=1, auto_submitted_reason="Time expired")
+        conn.close()
+        return {"success": False, "error": "Exam time has expired."}, 409
     new_dl = (get_utc_now() + timedelta(seconds=rem)).strftime('%Y-%m-%d %H:%M:%S')
     conn.execute("""
         UPDATE scores 
         SET resume_requested = 0, is_paused = 0, paused_at = NULL, paused_by = NULL, authoritative_deadline = ?
-        WHERE id = ? AND student_id = ? AND paused_by = 'auto_lock'
+        WHERE id = ? AND student_id = ? AND status = 'in_progress' AND paused_by = 'auto_lock'
     """, (new_dl, attempt_id, session["student_id"]))
     conn.commit()
     conn.close()
@@ -1523,8 +1601,6 @@ def exam_check_active_session(attempt_id):
     if "student_id" not in session:
         return {"error": "Unauthorized"}, 401
 
-    from datetime import datetime, timedelta
-    
     conn = get_db_connection()
     attempt = conn.execute("""
         SELECT student_id, status, is_paused, updated_at, current_progress, remaining_time, warnings_count 
@@ -1542,8 +1618,8 @@ def exam_check_active_session(attempt_id):
         return {"active_elsewhere": False}
     
     try:
-        last_update = datetime.strptime(attempt['updated_at'], '%Y-%m-%d %H:%M:%S')
-        recently_active = (datetime.utcnow() - last_update) < timedelta(seconds=20)
+        last_update = datetime.strptime(str(attempt['updated_at']).split('.')[0], '%Y-%m-%d %H:%M:%S')
+        recently_active = (get_utc_now() - last_update) < timedelta(seconds=20)
     except Exception:
         recently_active = False
     
@@ -1552,7 +1628,7 @@ def exam_check_active_session(attempt_id):
 
 @exam_regular_bp.route('/exam_auto_submit_close', methods=['POST'])
 def exam_auto_submit_close():
-    """Lock exam when tab closes"""
+    """Lock exam when tab closes and freeze authoritative remaining time"""
     if "student_id" not in session:
         return {"error": "Unauthorized"}, 401
     try:
@@ -1562,12 +1638,21 @@ def exam_auto_submit_close():
             return {"error": "attempt_id is required"}, 400
         
         conn = get_db_connection()
-        conn.execute("""
-            UPDATE scores 
-            SET resume_requested = 1, is_paused = 1, paused_at = CURRENT_TIMESTAMP, paused_by = 'auto_lock'
-            WHERE id = ? AND student_id = ? AND status = 'in_progress' AND is_paused = 0
-        """, (attempt_id, session["student_id"]))
-        conn.commit()
+        att_row = conn.execute("""
+            SELECT s.*, e.duration
+            FROM scores s
+            JOIN exams e ON s.exam_id = e.id
+            WHERE s.id = ? AND s.student_id = ? AND s.status = 'in_progress' AND s.is_paused = 0
+        """, (attempt_id, session["student_id"])).fetchone()
+        if att_row:
+            rem = calculate_authoritative_remaining_time(att_row, att_row["duration"])
+            conn.execute("""
+                UPDATE scores 
+                SET resume_requested = 1, is_paused = 1, paused_at = CURRENT_TIMESTAMP,
+                    paused_by = 'auto_lock', remaining_time = ?, tab_closed = 1
+                WHERE id = ? AND student_id = ? AND status = 'in_progress' AND is_paused = 0
+            """, (rem, attempt_id, session["student_id"]))
+            conn.commit()
         conn.close()
         return {"success": True}
     except Exception as e:

@@ -1103,6 +1103,7 @@ export function HqStaffSecurityTab({
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPass, setNewPass] = useState("");
+  const [enablePw, setEnablePw] = useState("");
   const [requireHq2fa, setRequireHq2fa] = useState(Boolean(settings.require_hq_2fa));
 
   async function loadAll() {
@@ -1130,12 +1131,13 @@ export function HqStaffSecurityTab({
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ secret: totpState.setup.secret, code: verifyCode.trim() }),
+      body: JSON.stringify({ secret: totpState.setup.secret, code: verifyCode.trim(), password: enablePw }),
     }).then((r) => r.json());
     onToast(res?.message || (res?.ok ? "Authenticator enabled!" : "Code did not match."));
     if (res?.ok) {
       setRecoveryCodes(res.recovery_codes || []);
       setVerifyCode("");
+      setEnablePw("");
       await loadAll();
     }
   }
@@ -1250,6 +1252,16 @@ export function HqStaffSecurityTab({
                   </div>
                 </div>
                 <div className="field">
+                  <label>Confirm current HQ password</label>
+                  <input
+                    type="password"
+                    required
+                    value={enablePw}
+                    onChange={(e) => setEnablePw(e.target.value)}
+                    placeholder="Current HQ password"
+                  />
+                </div>
+                <div className="field">
                   <label>Enter 6-digit code from your app to activate</label>
                   <input
                     className="mono"
@@ -1260,7 +1272,7 @@ export function HqStaffSecurityTab({
                     placeholder="000000"
                   />
                 </div>
-                <button type="submit" className="btn btn--primary" disabled={verifyCode.length < 6}>
+                <button type="submit" className="btn btn--primary" disabled={verifyCode.length < 6 || !enablePw}>
                   Verify &amp; enable Authenticator 2FA
                 </button>
               </form>

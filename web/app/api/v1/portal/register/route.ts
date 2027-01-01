@@ -2,6 +2,7 @@ import { ensureUsernameGuard, isUsernameConflict, takenUsername, usernameInUse }
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { normalizeSchoolCode } from "@/lib/portal-auth";
+import { ensurePortalAuthoringSchema } from "@/lib/portal-schema";
 import { hashWerkzeugPassword } from "@/lib/werkzeug-password";
 import { logPortalAudit } from "@/lib/portal-audit";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
@@ -15,10 +16,12 @@ export async function GET(req: NextRequest) {
   if (!code) {
     return NextResponse.json({ ok: false, message: "School ID is required." }, { status: 400 });
   }
+  await ensurePortalAuthoringSchema();
   const sql = getSql();
   const schools = await sql`
     SELECT s.id, s.school_name, s.school_code, s.online_portal_enabled, s.online_students_enabled,
-           ps.classes_json, ps.school_motto, ps.academic_session, ps.current_term
+           ps.classes_json, ps.school_motto, ps.academic_session, ps.current_term,
+           ps.allow_student_self_registration
     FROM schools s
     LEFT JOIN portal_school_settings ps ON ps.school_id = s.id
     WHERE UPPER(s.school_code) = ${code} AND s.status = 'active'
@@ -48,6 +51,7 @@ export async function GET(req: NextRequest) {
       current_term: String(sc.current_term || "First Term"),
       online_portal_enabled: Boolean(sc.online_portal_enabled),
       online_students_enabled: Boolean(sc.online_students_enabled),
+      allow_student_self_registration: sc.allow_student_self_registration !== false,
       classes,
     },
   });
@@ -92,18 +96,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    await ensurePortalAuthoringSchema();
     const sql = getSql();
     const schools = await sql`
-      SELECT id, school_name, online_portal_enabled, online_students_enabled
-      FROM schools
-      WHERE UPPER(school_code) = ${code} AND status = 'active'
+      SELECT s.id, s.school_name, s.online_portal_enabled, s.online_students_enabled,
+             ps.allow_student_self_registration
+      FROM schools s
+      LEFT JOIN portal_school_settings ps ON ps.school_id = s.id
+      WHERE UPPER(s.school_code) = ${code} AND s.status = 'active'
       LIMIT 1
     `;
     if (!schools.length) {
       return NextResponse.json({ ok: false, message: "School ID not found." }, { status: 404 });
     }
     const sc = schools[0] as Record<string, any>;
-    if (!sc.online_portal_enabled || !sc.online_students_enabled) {
+    if (!sc.online_portal_enabled || !sc.online_students_enabled || sc.allow_student_self_registration === false) {
       return NextResponse.json(
         { ok: false, message: "Student online registration is currently switched off by your administrator." },
         { status: 403 }

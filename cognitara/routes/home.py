@@ -74,12 +74,13 @@ def api_calculate():
     try:
         result = SafeMathEvaluator.evaluate(expression, angle_unit=angle_unit)
         if isinstance(result, float):
-            if result.is_integer():
-                result = int(result)
-            else:
-                result = round(result, 10)
-                result_str = str(result).rstrip('0').rstrip('.')
-                result = float(result_str) if '.' in result_str else int(result_str)
+            if not math.isfinite(result):
+                return {"success": False, "error": "Math overflow", "result": "Error"}
+            if result == 0.0:
+                return {"success": True, "result": "0"}
+            if result.is_integer() and abs(result) < 1e15:
+                return {"success": True, "result": str(int(result))}
+            return {"success": True, "result": f"{result:.12g}"}
         return {"success": True, "result": str(result)}
     except ZeroDivisionError:
         return {"success": False, "error": "Division by zero", "result": "Error"}

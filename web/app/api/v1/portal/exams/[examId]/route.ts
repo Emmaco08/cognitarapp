@@ -8,6 +8,7 @@ import {
   requirePortalAccess,
 } from "@/lib/portal-auth";
 import { logPortalAudit } from "@/lib/portal-audit";
+import { isStudentAnswerCorrect } from "@/lib/portal-grading";
 import {
   buildSpecialisationsByClass,
   ensurePortalAuthoringSchema,
@@ -204,13 +205,22 @@ export async function GET(
   const questionStats = (questions as Record<string, any>[]).map((q) => {
     let answered = 0;
     let wrong = 0;
-    const correctAns = String(q.answer || "").trim();
     for (const att of completed) {
       const ansObj = att.answers_json && typeof att.answers_json === "object" ? att.answers_json : {};
       const given = ansObj[String(q.local_id)];
       if (given !== undefined && given !== null && String(given).trim() !== "") {
         answered++;
-        if (String(given).trim() !== correctAns) wrong++;
+        if (
+          !isStudentAnswerCorrect(String(given), {
+            answer: String(q.answer || ""),
+            option1: String(q.option1 || ""),
+            option2: String(q.option2 || ""),
+            option3: String(q.option3 || ""),
+            option4: String(q.option4 || ""),
+          })
+        ) {
+          wrong++;
+        }
       }
     }
     const errorRate = answered > 0 ? Math.round((wrong / answered) * 100) : 0;
@@ -892,6 +902,22 @@ export async function PATCH(
       { status: 403 }
     );
   }
+  if (
+    session.role === "teacher" &&
+    resultsReleased !== null &&
+    resultsReleased !== Boolean(check.exam.results_released)
+  ) {
+    const stRows = await sql`
+      SELECT allow_teacher_release FROM portal_school_settings
+      WHERE school_id = ${session.schoolId}::uuid LIMIT 1
+    `;
+    if (stRows.length && stRows[0].allow_teacher_release === false) {
+      return NextResponse.json(
+        { ok: false, message: "School settings restrict result release changes to administrators." },
+        { status: 403 }
+      );
+    }
+  }
   const diffMode =
     body.difficulty_balance_mode !== undefined &&
     ["balanced_auto", "custom_mix", "off"].includes(String(body.difficulty_balance_mode).trim().toLowerCase())
@@ -936,6 +962,16 @@ export async function PATCH(
         updated_at = NOW()
     WHERE school_id = ${session.schoolId}::uuid AND local_id = ${examLocalId}
   `;
+
+  if (resultsReleased !== null && check.accessRole !== "editor") {
+    await sql`
+      UPDATE portal_attempts
+      SET results_released = ${Boolean(resultsReleased)}, updated_at = NOW()
+      WHERE school_id = ${session.schoolId}::uuid
+        AND exam_local_id = ${examLocalId}
+        AND submitted = TRUE
+    `;
+  }
 
   await logPortalAudit({
     schoolId: session.schoolId,

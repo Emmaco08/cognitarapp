@@ -68,7 +68,7 @@ export function normalizeStudentExam(raw: any): ExamItem {
     anti_cheat_enabled:
       raw?.anti_cheat_enabled !== undefined
         ? Boolean(raw.anti_cheat_enabled)
-        : String(raw?.anti_cheating_profile || 'medium').toLowerCase() !== 'off',
+        : !['none', 'off'].includes(String(raw?.anti_cheating_profile || 'medium').toLowerCase()),
     max_warnings: Number(raw?.max_warnings ?? 5),
     attempt_id: raw?.attempt_id != null ? String(raw.attempt_id) : null,
     attempt_status: attemptStatus,
@@ -386,7 +386,7 @@ export function normalizeStartExamResponse(raw: any, requestedExamId: number): S
         exam_type: isJamb ? 'jamb' : 'regular',
         calculator_type: calcType,
         allow_calculator: calcType !== 'none',
-        anti_cheat_enabled: String(att.anti_cheating_profile || 'medium').toLowerCase() !== 'off',
+        anti_cheat_enabled: !['none', 'off'].includes(String(att.anti_cheating_profile || 'medium').toLowerCase()),
         max_warnings: Number(att.max_warnings ?? 5),
         attempt_id: String(att.id ?? raw?.attempt_id ?? ''),
         attempt_status: att.is_paused ? 'paused' : 'in_progress',

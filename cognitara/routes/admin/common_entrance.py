@@ -31,7 +31,7 @@ from cognitara.security.permissions import (
     CE_TIER_RANK,
 )
 from cognitara.utils.helpers import (
-    SafeMathEvaluator, sanitize_html, get_utc_now, log_action, compress_image
+    SafeMathEvaluator, sanitize_html, safe_json_dumps, get_utc_now, log_action, compress_image
 )
 from cognitara.services.timing_service import calculate_authoritative_remaining_time
 from cognitara.services.grading_service import (
@@ -222,8 +222,8 @@ def admin_common_entrance():
                          total_all_passed=total_all_passed,
                          total_all_failed=total_all_failed,
                          total_all_rejected=total_all_rejected,
-                         distribution_labels=json.dumps(distribution_labels),
-                         distribution_counts=json.dumps(distribution_counts),
+                         distribution_labels=safe_json_dumps(distribution_labels),
+                         distribution_counts=safe_json_dumps(distribution_counts),
                          total_all_approved=total_all_approved,
                          exam_passing_scores=exam_passing_scores,
                          highest_student_name=highest_score_data["full_name"] if highest_score_data else None,
@@ -514,6 +514,7 @@ def admin_ce_delete_student(student_id):
             return {"error": "Insufficient Common Entrance permission to delete this candidate."}, 403
     
     if student:
+        conn.execute("DELETE FROM ce_warning_logs WHERE student_id=?", (student_id,))
         conn.execute("DELETE FROM ce_attempt_questions WHERE attempt_id IN (SELECT id FROM ce_attempts WHERE student_id=?)", (student_id,))
         conn.execute("DELETE FROM ce_attempts WHERE student_id=?", (student_id,))
         conn.execute("DELETE FROM ce_students WHERE id=?", (student_id,))
@@ -575,14 +576,17 @@ def ce_reject(attempt_id):
         WHERE a.id = ?
     """, (attempt_id,)).fetchone()
     
-    if attempt:
-        conn.execute("""
-            UPDATE ce_attempts SET status='rejected', reviewed_at=CURRENT_TIMESTAMP, reviewed_by=?
-            WHERE id=?
-        """, (session["username"], attempt_id))
-        
-        log_action("Admin", session["username"], f"Rejected common entrance student '{attempt['full_name']}'", conn=conn)
-        conn.commit()
+    if not attempt:
+        conn.close()
+        return {"error": "Attempt not found"}, 404
+
+    conn.execute("""
+        UPDATE ce_attempts SET status='rejected', reviewed_at=CURRENT_TIMESTAMP, reviewed_by=?
+        WHERE id=?
+    """, (session["username"], attempt_id))
+    
+    log_action("Admin", session["username"], f"Rejected common entrance student '{attempt['full_name']}'", conn=conn)
+    conn.commit()
     
     conn.close()
     return {"success": True, "message": f"Student {attempt['full_name']} has been rejected."}
@@ -655,7 +659,7 @@ def create_ce_exam_ajax():
     ce_cfg = conn.execute("SELECT default_passing_score, anti_cheating_profile FROM ce_settings WHERE id=1").fetchone()
     cfg_pass = int(ce_cfg["default_passing_score"]) if (ce_cfg and ce_cfg["default_passing_score"]) else 50
     cfg_prof = str(ce_cfg["anti_cheating_profile"] or "medium").lower() if ce_cfg else "medium"
-    cfg_max_w = {"low": 5, "medium": 3, "high": 2}.get(cfg_prof, 3)
+    cfg_max_w = {"low": 5, "medium": 3, "high": 2, "strict": 2}.get(cfg_prof, 3)
 
     name = request.form.get("name")
     target_class = request.form.get("target_class")
@@ -682,30 +686,6 @@ def create_ce_exam_ajax():
         "message": f"Exam '{name}' created successfully!",
         "redirect": f"/admin/ce_exam/{exam_id}/settings"
     }
-
-
-@admin_ce_bp.route("/admin/ce_exam/create", methods=["POST"])
-@require_ce_access("full_access", require_global=True)
-def create_ce_exam():
-    conn = get_db_connection()
-    
-    name = request.form.get("name")
-    target_class = request.form.get("target_class")
-    duration = max(1, int(request.form.get("duration", 60)))
-    passing_score = int(request.form.get("passing_score", 50))
-    total_questions_to_show = int(request.form.get("total_questions_to_show", 100))
-    active = 1 if request.form.get("active") else 0
-    
-    cursor = conn.execute("""
-        INSERT INTO ce_exams (name, target_class, duration, passing_score, total_questions_to_show, active)
-        VALUES (?, ?, ?, ?, ?, ?)
-    """, (name, target_class, duration, passing_score, total_questions_to_show, active))
-    exam_id = cursor.lastrowid
-    
-    conn.commit()
-    conn.close()
-    
-    return redirect(f"/admin/ce_exam/{exam_id}/settings")
 
 
 @admin_ce_bp.route("/admin/ce_exam/<int:exam_id>/sections", methods=["POST"])
@@ -749,7 +729,12 @@ def delete_ce_section(section_id):
     
     # Get section info for response
     section = conn.execute("SELECT section_name FROM ce_sections WHERE id=?", (section_id,)).fetchone()
+    if not section:
+        conn.close()
+        return {"error": "Section not found"}, 404
     
+    # Delete dependent attempt-question rows before deleting questions
+    conn.execute("DELETE FROM ce_attempt_questions WHERE question_id IN (SELECT id FROM ce_questions WHERE section_id=?)", (section_id,))
     # Delete questions in this section first (due to foreign key)
     conn.execute("DELETE FROM ce_questions WHERE section_id=?", (section_id,))
     # Delete groups in this section
@@ -825,6 +810,9 @@ def add_ce_question(section_id):
 def edit_ce_question(question_id):
     conn = get_db_connection()
     question = conn.execute("SELECT * FROM ce_questions WHERE id=?", (question_id,)).fetchone()
+    if not question:
+        conn.close()
+        return redirect("/admin/common-entrance")
     
     if request.method == "POST":
         question_text = request.form.get("question")
@@ -883,7 +871,7 @@ def delete_ce_question(question_id):
     question = conn.execute("SELECT section_id, image FROM ce_questions WHERE id=?", (question_id,)).fetchone()
     if not question:
         conn.close()
-        return ({"success": False, "error": "Question not found"}, 404) if is_ajax else redirect("/admin/common_entrance")
+        return ({"success": False, "error": "Question not found"}, 404) if is_ajax else redirect("/admin/common-entrance")
     section_id = question["section_id"]
 
     if question["image"]:
@@ -894,6 +882,7 @@ def delete_ce_question(question_id):
             except Exception:
                 pass
 
+    conn.execute("DELETE FROM ce_attempt_questions WHERE question_id=?", (question_id,))
     conn.execute("DELETE FROM ce_questions WHERE id=?", (question_id,))
     conn.commit()
     conn.close()
@@ -903,11 +892,14 @@ def delete_ce_question(question_id):
     return redirect(f"/admin/ce_section/{section_id}/questions")
 
 
-@admin_ce_bp.route("/admin/ce_question/<int:question_id>/remove_from_group")
+@admin_ce_bp.route("/admin/ce_question/<int:question_id>/remove_from_group", methods=["GET", "POST"])
 @require_ce_access("questions_only", question_param="question_id")
 def remove_question_from_group(question_id):
     conn = get_db_connection()
     question = conn.execute("SELECT section_id FROM ce_questions WHERE id=?", (question_id,)).fetchone()
+    if not question:
+        conn.close()
+        return redirect("/admin/common-entrance")
     section_id = question["section_id"]
     
     conn.execute("UPDATE ce_questions SET group_id=NULL WHERE id=?", (question_id,))
@@ -1110,6 +1102,8 @@ def delete_ce_exam(exam_id):
     exam = conn.execute("SELECT name FROM ce_exams WHERE id=?", (exam_id,)).fetchone()
     
     if exam:
+        # Delete warning logs for this exam first
+        conn.execute("DELETE FROM ce_warning_logs WHERE exam_id=?", (exam_id,))
         # Delete attempt questions for this exam
         conn.execute("""
             DELETE FROM ce_attempt_questions 
@@ -1358,8 +1352,8 @@ def ce_analytics(exam_id):
                          min_score=min_score,
                          max_score=max_score,
                          passing_score=passing_score,
-                         distribution_labels=json.dumps(distribution_labels),
-                         distribution_counts=json.dumps(distribution_counts),
+                         distribution_labels=safe_json_dumps(distribution_labels),
+                         distribution_counts=safe_json_dumps(distribution_counts),
                          question_stats=question_stats,
                          most_missed=most_missed,
                          most_correct=most_correct,
@@ -1369,8 +1363,8 @@ def ce_analytics(exam_id):
                          avg_total_time=avg_total_time,
                          min_total_time=min_total_time,
                          max_total_time=max_total_time,
-                         time_distribution_labels=json.dumps(time_distribution_labels),
-                         time_distribution_counts=json.dumps(time_distribution_counts),
+                         time_distribution_labels=safe_json_dumps(time_distribution_labels),
+                         time_distribution_counts=safe_json_dumps(time_distribution_counts),
                          top_performers=top_performers,
                          all_students_sorted=all_students_sorted,
                          all_students=all_students)
@@ -1843,8 +1837,10 @@ def admin_ce_approve_resume(attempt_id):
         paused_by=NULL,
         resume_requested=0,
         auto_submitted=0,
-        authoritative_deadline=?
-        WHERE id=?
+        authoritative_deadline=?,
+        last_heartbeat=CURRENT_TIMESTAMP,
+        updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND status='in_progress'
     """, (new_dl, attempt_id))
     
     log_action("Admin", session["username"], f"Approved resume for exam attempt {attempt_id}", conn=conn)
@@ -1859,17 +1855,26 @@ def admin_ce_approve_resume(attempt_id):
 def ce_approve_resume_request(attempt_id):
     """Admin approves student to resume exam on new computer"""
     conn = get_db_connection()
-    attempt = conn.execute("SELECT remaining_time FROM ce_attempts WHERE id=?", (attempt_id,)).fetchone()
+    attempt = conn.execute("SELECT remaining_time, status FROM ce_attempts WHERE id=?", (attempt_id,)).fetchone()
     if not attempt:
         conn.close()
         return {"error": "Attempt not found"}, 404
+    if attempt["status"] != "in_progress":
+        conn.close()
+        return {"error": "Attempt is not in progress"}, 409
     
     rem = int(attempt['remaining_time'] or 0)
+    if rem <= 0:
+        finalize_ce_exam_attempt(attempt_id, conn=conn, force_submit=1, auto_submitted_reason="Time expired before resume")
+        conn.commit()
+        conn.close()
+        return {"error": "Exam time has expired; attempt finalized."}, 409
     new_dl = (get_utc_now() + timedelta(seconds=rem)).strftime('%Y-%m-%d %H:%M:%S')
     conn.execute("""
         UPDATE ce_attempts 
-        SET resume_requested=0, is_paused=0, resume_requested_at=NULL, paused_by=NULL, paused_at=NULL, authoritative_deadline=?
-        WHERE id=?
+        SET resume_requested=0, is_paused=0, resume_requested_at=NULL, paused_by=NULL, paused_at=NULL,
+            authoritative_deadline=?, last_heartbeat=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND status='in_progress'
     """, (new_dl, attempt_id))
     
     log_action("Admin", session["username"], f"Approved resume request for attempt {attempt_id}", conn=conn)
@@ -2094,7 +2099,12 @@ def ce_force_submit_all():
     try:
         active_attempts = conn.execute("SELECT id FROM ce_attempts WHERE status='in_progress'").fetchall()
         for attempt in active_attempts:
-            finalize_ce_exam_attempt(attempt["id"], conn=conn)
+            finalize_ce_exam_attempt(
+                attempt["id"],
+                conn=conn,
+                force_submit=1,
+                auto_submitted_reason="Force-submitted by administrator",
+            )
             
         log_action("Admin", session["username"], "Force submitted ALL active exams", conn=conn)
         conn.commit()
@@ -2114,10 +2124,18 @@ def ce_resume_all_exams():
         paused = conn.execute("SELECT id, remaining_time FROM ce_attempts WHERE status='in_progress' AND is_paused=1").fetchall()
         for p in paused:
             rem = int(p['remaining_time'] or 0)
+            if rem <= 0:
+                finalize_ce_exam_attempt(
+                    p["id"],
+                    conn=conn,
+                    auto_submitted_reason="Time expired",
+                )
+                continue
             new_dl = (get_utc_now() + timedelta(seconds=rem)).strftime('%Y-%m-%d %H:%M:%S')
             conn.execute("""
                 UPDATE ce_attempts 
-                SET is_paused=0, paused_at=NULL, paused_by=NULL, resume_requested=0, authoritative_deadline=?
+                SET is_paused=0, paused_at=NULL, paused_by=NULL, resume_requested=0,
+                    authoritative_deadline=?, last_heartbeat=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
                 WHERE id=?
             """, (new_dl, p["id"]))
         
@@ -2146,26 +2164,26 @@ def ce_live_data():
             ph = ",".join("?" for _ in allowed_eids)
             active = conn.execute(f"""
                 SELECT a.id, a.student_id, a.remaining_time, a.warnings_count, a.is_paused,
-                       a.resume_requested, a.last_heartbeat, a.start_time,
-                       s.full_name, s.username, s.candidate_number, s.application_number, s.photo,
+                       a.resume_requested, a.last_heartbeat, a.started_at,
+                       s.full_name, s.username, s.photo,
                        e.name as exam_name, e.target_class
                 FROM ce_attempts a
                 JOIN ce_students s ON a.student_id = s.id
                 JOIN ce_exams e ON a.exam_id = e.id
                 WHERE a.status = 'in_progress' AND a.exam_id IN ({ph})
-                ORDER BY a.resume_requested DESC, a.start_time DESC
+                ORDER BY a.resume_requested DESC, a.started_at DESC
             """, tuple(allowed_eids)).fetchall()
         else:
             active = conn.execute("""
                 SELECT a.id, a.student_id, a.remaining_time, a.warnings_count, a.is_paused,
-                       a.resume_requested, a.last_heartbeat, a.start_time,
-                       s.full_name, s.username, s.candidate_number, s.application_number, s.photo,
+                       a.resume_requested, a.last_heartbeat, a.started_at,
+                       s.full_name, s.username, s.photo,
                        e.name as exam_name, e.target_class
                 FROM ce_attempts a
                 JOIN ce_students s ON a.student_id = s.id
                 JOIN ce_exams e ON a.exam_id = e.id
                 WHERE a.status = 'in_progress'
-                ORDER BY a.resume_requested DESC, a.start_time DESC
+                ORDER BY a.resume_requested DESC, a.started_at DESC
             """).fetchall()
         
         sessions = []
@@ -2176,7 +2194,7 @@ def ce_live_data():
         for row in active:
             r = dict(row)
             secs_since_hb = 999
-            hb_str = r.get("last_heartbeat") or r.get("start_time")
+            hb_str = r.get("last_heartbeat") or r.get("started_at")
             if hb_str:
                 try:
                     hb_dt = datetime.strptime(str(hb_str).split('.')[0], '%Y-%m-%d %H:%M:%S')
@@ -2558,6 +2576,10 @@ def ce_export_student_csv(student_id, exam_id):
 @require_ce_access("full_access", require_global=True)
 def admin_ce_delete_all_students():
     conn = get_db_connection()
+    try:
+        conn.execute("DELETE FROM ce_warning_logs")
+    except Exception:
+        pass
     conn.execute("DELETE FROM ce_attempt_questions")
     conn.execute("DELETE FROM ce_attempts")
     conn.execute("DELETE FROM ce_students")

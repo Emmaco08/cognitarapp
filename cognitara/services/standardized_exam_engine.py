@@ -408,9 +408,21 @@ def normalize_std_config(raw: Dict[str, Any], db_path: Optional[str] = None) -> 
     if diff_mode not in ("off", "balanced_auto", "custom_mix"):
         diff_mode = "balanced_auto"
     raw_mix = raw.get("difficulty_mix") if isinstance(raw.get("difficulty_mix"), dict) else {}
-    mix_e = int(raw_mix.get("easy", raw.get("difficulty_mix_easy", 30)) or 30)
-    mix_m = int(raw_mix.get("medium", raw.get("difficulty_mix_medium", 50)) or 50)
-    mix_h = int(raw_mix.get("hard", raw.get("difficulty_mix_hard", 20)) or 20)
+
+    def _mix_val(key: str, fallback_key: str, default: int) -> int:
+        val = raw_mix.get(key)
+        if val is None:
+            val = raw.get(fallback_key)
+        if val is None or val == "":
+            return default
+        try:
+            return max(0, int(val))
+        except (TypeError, ValueError):
+            return default
+
+    mix_e = _mix_val("easy", "difficulty_mix_easy", 30)
+    mix_m = _mix_val("medium", "difficulty_mix_medium", 50)
+    mix_h = _mix_val("hard", "difficulty_mix_hard", 20)
     if mix_e + mix_m + mix_h <= 0:
         mix_e, mix_m, mix_h = 30, 50, 20
 
@@ -510,8 +522,8 @@ def _load_subject_questions(
             opts_obj = {}
         d["options"] = {
             k: str(opts_obj.get(k) or "")
-            for k in ("A", "B", "C", "D")
-            if opts_obj.get(k) is not None
+            for k in ("A", "B", "C", "D", "E")
+            if opts_obj.get(k) is not None and str(opts_obj.get(k)).strip() != ""
         }
         if len(d["options"]) < 2:
             continue
@@ -900,7 +912,7 @@ def assemble_standardized_paper(
                     "body": str(q["body"]),
                     "options": [
                         {"key": k, "text": str(opts[k])}
-                        for k in ("A", "B", "C", "D")
+                        for k in ("A", "B", "C", "D", "E")
                         if k in opts
                     ],
                     "image_path": str(q.get("image_path") or ""),

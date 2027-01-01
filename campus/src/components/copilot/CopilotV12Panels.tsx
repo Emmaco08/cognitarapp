@@ -1,4 +1,5 @@
 import { uploadStatus } from '../../api/copilotAttachments';
+import { openSafeExternalUrl } from '../../utils/webPrint';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -1243,7 +1244,7 @@ export const CopilotSourcesModal: React.FC<{
                 title="Open source"
                 icon="external"
                 onPress={() => {
-                  if (activeSource.url) Linking.openURL(activeSource.url).catch(() => {});
+                  if (activeSource.url) void openSafeExternalUrl(activeSource.url);
                 }}
               />
             </View>

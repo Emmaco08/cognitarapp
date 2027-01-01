@@ -10,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSittingStore } from '../../src/stores/sittingStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
@@ -187,6 +188,7 @@ function ReceiptStamp({
 
 export default function ExamFinishedScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { colors, reduceMotion } = useTheme();
   const receipt = useSittingStore((s) => s.receipt);
   const exam = useSittingStore((s) => s.exam);
@@ -234,6 +236,7 @@ export default function ExamFinishedScreen() {
   const goResults = async () => {
     const attemptId = receipt?.attempt_id;
     await clearSitting();
+    void queryClient.invalidateQueries({ queryKey: ['student-dashboard'] });
     if (released && attemptId) {
       setNextNavIntent('push');
       router.replace({
@@ -248,6 +251,7 @@ export default function ExamFinishedScreen() {
 
   const goHome = async () => {
     await clearSitting();
+    void queryClient.invalidateQueries({ queryKey: ['student-dashboard'] });
     setNextNavIntent('tab');
     router.replace('/student/(tabs)/home');
   };

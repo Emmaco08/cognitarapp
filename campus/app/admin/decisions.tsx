@@ -11,6 +11,7 @@ import { useAuthStore } from '../../src/stores/authStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
+import { printHtmlDocument } from '../../src/utils/webPrint';
 import {
   Avatar,
   BottomSheet,
@@ -210,16 +211,7 @@ export default function AdminDecisionsScreen() {
         .join('')}
       </tbody></table></body></html>`;
     try {
-      if (Platform.OS === 'web') {
-        await Print.printAsync({ html });
-      } else {
-        const { uri } = await Print.printToFileAsync({ html });
-        if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Merit List' });
-        } else {
-          await Print.printAsync({ html });
-        }
-      }
+      await printHtmlDocument(html, { dialogTitle: 'Merit List', shareOnNative: true });
     } catch {
       showToast('Unable to export merit list.');
     }

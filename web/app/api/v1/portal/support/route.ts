@@ -167,24 +167,28 @@ export async function POST(req: NextRequest) {
 
       for (const r of targetRows as Record<string, any>[]) {
         if (action === "pause_all") {
+          if (r.is_paused) continue;
           const dl = r.authoritative_deadline ? new Date(r.authoritative_deadline).getTime() : nowMs;
-          const rem = r.is_paused ? Math.max(0, Number(r.remaining_time || 0)) : Math.max(0, Math.floor((dl - nowMs) / 1000));
-          await sql`
+          const rem = Math.max(0, Math.floor((dl - nowMs) / 1000));
+          const updated = await sql`
             UPDATE portal_attempts
             SET is_paused = TRUE, remaining_time = ${rem}, updated_at = NOW()
-            WHERE id = ${r.id}::uuid AND school_id = ${session.schoolId}::uuid
+            WHERE id = ${r.id}::uuid AND school_id = ${session.schoolId}::uuid AND submitted = FALSE AND is_paused = FALSE
+            RETURNING id
           `;
-          affected++;
+          if (updated.length) affected++;
         } else if (action === "resume_all") {
+          if (!r.is_paused) continue;
           const rem = Math.max(60, Number(r.remaining_time || 60));
           const nextDeadline = new Date(nowMs + rem * 1000).toISOString();
-          await sql`
+          const updated = await sql`
             UPDATE portal_attempts
             SET is_paused = FALSE, resume_requested = FALSE, resume_reason = '',
                 authoritative_deadline = ${nextDeadline}::timestamptz, updated_at = NOW()
-            WHERE id = ${r.id}::uuid AND school_id = ${session.schoolId}::uuid
+            WHERE id = ${r.id}::uuid AND school_id = ${session.schoolId}::uuid AND submitted = FALSE AND is_paused = TRUE
+            RETURNING id
           `;
-          affected++;
+          if (updated.length) affected++;
         } else if (action === "force_submit_all") {
           await finalizePortalAttempt({
             schoolId: session.schoolId,
@@ -219,7 +223,7 @@ export async function POST(req: NextRequest) {
     }
 
     const checkRows = await sql`
-      SELECT a.*, e.teacher_local_id, e.name AS exam_name, s.full_name AS student_name
+      SELECT a.*, e.teacher_local_id, e.name AS exam_name, e.is_paused_all AS exam_is_paused_all, s.full_name AS student_name
       FROM portal_attempts a
       JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
       LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
@@ -245,7 +249,8 @@ export async function POST(req: NextRequest) {
 
     const nowMs = Date.now();
     const dlMs = att.authoritative_deadline ? new Date(att.authoritative_deadline).getTime() : nowMs;
-    const currentRem = att.is_paused
+    const effectivelyPaused = Boolean(att.is_paused || att.exam_is_paused_all);
+    const currentRem = effectivelyPaused
       ? Math.max(0, Number(att.remaining_time || 0))
       : Math.max(0, Math.floor((dlMs - nowMs) / 1000));
 
@@ -255,18 +260,32 @@ export async function POST(req: NextRequest) {
       await sql`
         UPDATE portal_attempts
         SET is_paused = TRUE, remaining_time = ${currentRem}, updated_at = NOW()
-        WHERE id = ${attemptId}::uuid
+        WHERE id = ${attemptId}::uuid AND school_id = ${session.schoolId}::uuid AND submitted = FALSE AND is_paused = FALSE
       `;
       msg = `Paused exam for ${att.student_name || "student"}.`;
     } else if (action === "resume" || action === "approve_resume") {
-      const rem = Math.max(60, currentRem);
-      const nextDl = new Date(nowMs + rem * 1000).toISOString();
-      await sql`
-        UPDATE portal_attempts
-        SET is_paused = FALSE, resume_requested = FALSE, resume_reason = '',
-            authoritative_deadline = ${nextDl}::timestamptz, remaining_time = ${rem}, updated_at = NOW()
-        WHERE id = ${attemptId}::uuid
-      `;
+      if (att.exam_is_paused_all) {
+        return NextResponse.json(
+          { ok: false, message: "The entire exam is currently paused for all candidates. Unpause the exam first." },
+          { status: 409 }
+        );
+      }
+      if (att.is_paused) {
+        const rem = Math.max(60, currentRem);
+        const nextDl = new Date(nowMs + rem * 1000).toISOString();
+        await sql`
+          UPDATE portal_attempts
+          SET is_paused = FALSE, resume_requested = FALSE, resume_reason = '',
+              authoritative_deadline = ${nextDl}::timestamptz, remaining_time = ${rem}, updated_at = NOW()
+          WHERE id = ${attemptId}::uuid AND school_id = ${session.schoolId}::uuid AND submitted = FALSE AND is_paused = TRUE
+        `;
+      } else {
+        await sql`
+          UPDATE portal_attempts
+          SET resume_requested = FALSE, resume_reason = '', updated_at = NOW()
+          WHERE id = ${attemptId}::uuid AND school_id = ${session.schoolId}::uuid AND submitted = FALSE
+        `;
+      }
       msg = action === "approve_resume"
         ? `Approved unlock & resumed exam for ${att.student_name || "student"}.`
         : `Resumed exam for ${att.student_name || "student"}.`;

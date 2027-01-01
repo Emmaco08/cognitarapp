@@ -19,7 +19,7 @@
  */
 
 import { app, shell } from "electron";
-import { autoUpdater, ProgressInfo, UpdateInfo } from "electron-updater";
+import { autoUpdater, CancellationToken, ProgressInfo, UpdateInfo } from "electron-updater";
 import { execFile, spawn } from "child_process";
 import * as crypto from "crypto";
 import * as fs from "fs";
@@ -347,6 +347,7 @@ export class StudioUpdater {
   private stagedFullInstallerVersion: string | null = null;
   private cachedManifestByVersion = new Map<string, DeltaPatchManifest>();
   private activeDownloadAbort: AbortController | null = null;
+  private activeAutoUpdaterCancel: CancellationToken | null = null;
   private downloadInFlight: Promise<{ ok: boolean; state: UpdateStatusState }> | null = null;
   private downloadCancelRequested = false;
   private installInProgress = false;
@@ -497,8 +498,10 @@ export class StudioUpdater {
         : app.getPath("userData"));
     if (dataDir) {
       candidates.push(path.join(dataDir, "updates", "delta-result.json"));
+      candidates.push(path.join(dataDir, "updates", "full-update-result.json"));
     }
     candidates.push(path.join(this.getUpdatesDir(), "delta-result.json"));
+    candidates.push(path.join(this.getUpdatesDir(), "full-update-result.json"));
 
     let latest: {
       ok: boolean;
@@ -1036,6 +1039,16 @@ export class StudioUpdater {
     }
   }
 
+  private isPerMachineInstallDir(installDir: string): boolean {
+    if (process.platform !== "win32") return false;
+    const norm = path.resolve(installDir).toLowerCase().replace(/\\+$/, "");
+    const userRoots = [process.env.LOCALAPPDATA, process.env.APPDATA, process.env.USERPROFILE]
+      .filter((p): p is string => Boolean(p && p.trim()))
+      .map((p) => path.resolve(p).toLowerCase().replace(/\\+$/, ""));
+    const isUserScoped = userRoots.some((root) => norm === root || norm.startsWith(root + "\\"));
+    return !isUserScoped;
+  }
+
   private async extractZipToStageDir(zipPath: string, stageDir: string): Promise<void> {
     extractZipNative(zipPath, stageDir);
   }
@@ -1150,16 +1163,18 @@ export class StudioUpdater {
     });
   }
 
-  private spawnRelaunchWatcher(runnerExe: string, jobFilePath: string): void {
+  private spawnRelaunchWatcher(runnerExe: string, jobFilePath: string): boolean {
     try {
       const watcher = spawn(runnerExe, ["--relaunch-when-done", "--job", jobFilePath], {
         detached: true,
         stdio: "ignore",
         windowsHide: true,
       });
+      if (!watcher || !watcher.pid) return false;
       watcher.unref();
+      return true;
     } catch {
-      // Non-fatal; helper has explorer.exe fallback if not delegated
+      return false;
     }
   }
 
@@ -1219,7 +1234,16 @@ export class StudioUpdater {
     autoUpdater.allowDowngrade = false;
 
     autoUpdater.on("checking-for-update", () => {
-      if (this.installInProgress || this.state.updateMode === "delta" || this.stagedDeltaZipPath) {
+      const hasNewerKnown = Boolean(
+        this.state.availableVersion &&
+          semverLt(this.state.currentVersion, this.state.availableVersion)
+      );
+      if (
+        this.installInProgress ||
+        this.state.updateMode === "delta" ||
+        this.stagedDeltaZipPath ||
+        hasNewerKnown
+      ) {
         return;
       }
       if (this.state.status !== "downloading" && this.state.status !== "downloaded") {
@@ -1249,6 +1273,12 @@ export class StudioUpdater {
         this.autoUpdaterUpdateAvailable = false;
         if (this.policy && semverLt(this.state.currentVersion, this.policy.latest_version)) {
           this.reconcilePolicyIntoState(this.policy);
+          return;
+        }
+        if (
+          this.state.availableVersion &&
+          semverLt(this.state.currentVersion, this.state.availableVersion)
+        ) {
           return;
         }
         this.setState({
@@ -1298,12 +1328,17 @@ export class StudioUpdater {
 
     autoUpdater.on("update-not-available", (info: UpdateInfo) => {
       this.autoUpdaterUpdateAvailable = false;
+      const hasNewerKnown = Boolean(
+        this.state.availableVersion &&
+          semverLt(this.state.currentVersion, this.state.availableVersion)
+      );
       if (
         this.installInProgress ||
         this.state.status === "downloading" ||
         this.state.status === "downloaded" ||
         this.state.updateMode === "delta" ||
-        this.stagedDeltaZipPath !== null
+        this.stagedDeltaZipPath !== null ||
+        hasNewerKnown
       ) {
         return;
       }
@@ -1355,12 +1390,17 @@ export class StudioUpdater {
     });
 
     autoUpdater.on("error", (err: Error) => {
+      const hasNewerKnown = Boolean(
+        this.state.availableVersion &&
+          semverLt(this.state.currentVersion, this.state.availableVersion)
+      );
       if (
         this.installInProgress ||
         this.state.status === "downloading" ||
         this.state.status === "downloaded" ||
         this.state.updateMode === "delta" ||
-        this.stagedDeltaZipPath !== null
+        this.stagedDeltaZipPath !== null ||
+        hasNewerKnown
       ) {
         return;
       }
@@ -1408,6 +1448,14 @@ export class StudioUpdater {
       }
       this.activeDownloadAbort = null;
     }
+    if (this.activeAutoUpdaterCancel) {
+      try {
+        this.activeAutoUpdaterCancel.cancel();
+      } catch {
+        // ignore
+      }
+      this.activeAutoUpdaterCancel = null;
+    }
   }
 
   public cancelDownload(): { ok: boolean; state: UpdateStatusState } {
@@ -1425,6 +1473,14 @@ export class StudioUpdater {
         // ignore
       }
       this.activeDownloadAbort = null;
+    }
+    if (this.activeAutoUpdaterCancel) {
+      try {
+        this.activeAutoUpdaterCancel.cancel();
+      } catch {
+        // ignore
+      }
+      this.activeAutoUpdaterCancel = null;
     }
     if (this.state.status === "downloading") {
       this.setState({
@@ -1955,10 +2011,29 @@ export class StudioUpdater {
       if (!this.autoUpdaterUpdateAvailable) {
         await autoUpdater.checkForUpdates();
       }
-      await autoUpdater.downloadUpdate();
+      const cancelToken = new CancellationToken();
+      this.activeAutoUpdaterCancel = cancelToken;
+      try {
+        await autoUpdater.downloadUpdate(cancelToken);
+      } finally {
+        if (this.activeAutoUpdaterCancel === cancelToken) {
+          this.activeAutoUpdaterCancel = null;
+        }
+      }
       return { ok: true, state: this.getState() };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      if (this.downloadCancelRequested || /cancel/i.test(msg)) {
+        this.setState({
+          status: "available",
+          autoUpdating: false,
+          percent: 0,
+          bytesPerSecond: 0,
+          transferred: 0,
+          error: null,
+        });
+        return { ok: false, state: this.getState() };
+      }
       const isOffline =
         /ERR_INTERNET_DISCONNECTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|net::/i.test(msg);
       this.setState({
@@ -2118,7 +2193,8 @@ export class StudioUpdater {
         `stage-${targetVer}-${crypto.randomBytes(4).toString("hex")}`
       );
 
-      for (const stale of [readyFilePath, resultFilePath, elevateResultPath]) {
+      const noWatcherSentinel = `${resultFilePath}.no-watcher`;
+      for (const stale of [readyFilePath, resultFilePath, elevateResultPath, noWatcherSentinel]) {
         try {
           if (rawFs.existsSync(stale)) rawFs.unlinkSync(stale);
         } catch {
@@ -2200,7 +2276,7 @@ export class StudioUpdater {
           manifestPath,
           preStagedDir: stageDir,
           setupExePath: "",
-          perMachine: !directWrite,
+          perMachine: this.isPerMachineInstallDir(installDir),
           readyFilePath,
           resultFilePath,
           elevateResultPath,
@@ -2256,7 +2332,14 @@ export class StudioUpdater {
         }
 
         if (delegateRelaunchToUserSession) {
-          this.spawnRelaunchWatcher(runnerExe, jobFilePath);
+          const watcherStarted = this.spawnRelaunchWatcher(runnerExe, jobFilePath);
+          if (!watcherStarted) {
+            try {
+              rawFs.writeFileSync(noWatcherSentinel, "fallback", "utf8");
+            } catch {
+              // ignore
+            }
+          }
         }
 
         this.setState({
@@ -2334,8 +2417,9 @@ export class StudioUpdater {
       const resultFilePath = path.join(workDir, "full-update-result.json");
       const elevateResultPath = path.join(workDir, "full-elevate-result.json");
       const logPath = path.join(workDir, "full_update.log");
+      const noWatcherSentinelFull = `${resultFilePath}.no-watcher`;
 
-      for (const stale of [readyFilePath, resultFilePath, elevateResultPath]) {
+      for (const stale of [readyFilePath, resultFilePath, elevateResultPath, noWatcherSentinelFull]) {
         try {
           if (rawFs.existsSync(stale)) rawFs.unlinkSync(stale);
         } catch {
@@ -2368,7 +2452,7 @@ export class StudioUpdater {
               manifestPath: "",
               preStagedDir: "",
               setupExePath: fullInstallerPath,
-              perMachine: !directWriteFull,
+              perMachine: this.isPerMachineInstallDir(installDir),
               readyFilePath,
               resultFilePath,
               elevateResultPath,
@@ -2427,7 +2511,14 @@ export class StudioUpdater {
         }
 
         if (delegateRelaunch) {
-          this.spawnRelaunchWatcher(runnerExe, jobFilePath);
+          const watcherStarted = this.spawnRelaunchWatcher(runnerExe, jobFilePath);
+          if (!watcherStarted) {
+            try {
+              rawFs.writeFileSync(noWatcherSentinelFull, "fallback", "utf8");
+            } catch {
+              // ignore
+            }
+          }
         }
 
         this.setState({
@@ -2617,10 +2708,22 @@ export class StudioUpdater {
       }, 300);
       return { ok: true };
     } catch (err) {
+      try {
+        if (rawFs.existsSync(this.getPendingCompletionMarkerPath())) {
+          rawFs.unlinkSync(this.getPendingCompletionMarkerPath());
+        }
+      } catch {
+        // ignore
+      }
       const msg = sanitizeUpdateError(err);
       this.installInProgress = false;
+      const hasStagedUpdate = Boolean(
+        this.stagedDeltaZipPath ||
+          this.stagedFullInstallerPath ||
+          this.autoUpdaterDownloadedVersion
+      );
       this.setState({
-        status: "downloaded",
+        status: hasStagedUpdate ? "downloaded" : "available",
         installPercent: 0,
         installStage: null,
         installDetail: null,

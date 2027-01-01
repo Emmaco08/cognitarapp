@@ -98,11 +98,12 @@ EXEMPT_PATH_PREFIXES = (
 
 # Paths permitted during the 15-minute active-exam drain window so in-progress students can finish
 DRAIN_ALLOWED_PREFIXES = (
-    "/exam/",
+    "/exam",
     "/exam_heartbeat",
     "/exam_save_single_answer",
     "/exam_auto_save",
     "/exam_auto_submit_close",
+    "/exam_clear_auto_lock",
     "/exam_check_pause",
     "/exam_get_state",
     "/exam_check_active_session",
@@ -113,13 +114,19 @@ DRAIN_ALLOWED_PREFIXES = (
     "/auto_submit_exam",
     "/log_warning",
     "/api/calculate",
+    "/api/std-exam/save-answer",
+    "/api/std-exam/submit",
+    "/api/std-exam/result",
+    "/api/bank/media",
+    "/uploads/images",
     "/exam_page",
     "/take_exam",
-    "/ce_exam/",
+    "/ce_exam",
     "/ce_heartbeat",
     "/ce_save_single_answer",
     "/ce_auto_save",
     "/ce_auto_submit_close",
+    "/ce_clear_auto_lock",
     "/ce_check_pause",
     "/ce_get_exam_state",
     "/ce_get_saved_state",
@@ -233,6 +240,8 @@ class LicenseGuard:
 
         self._lock = threading.RLock()
         self._last_monotonic = self._clock_monotonic()
+        self._last_seal_monotonic: float = 0.0
+        self._last_seal_utc: int = 0
         self._last_status: Optional[Dict[str, Any]] = None
         self._watchdog_stop = threading.Event()
         self._watchdog_thread: Optional[threading.Thread] = None
@@ -610,7 +619,20 @@ class LicenseGuard:
                 if cur.get("is_licensed"):
                     return {"ok": True, "already_healthy": True, "status": cur}
 
+            prior_state = rec.get("state") or {}
+            if (
+                prior_state.get("trial_used_permanently")
+                or str(prior_state.get("license_id") or "").startswith("TRIAL-")
+            ):
+                self._write_trial_marker(
+                    hwid_hash,
+                    str(prior_state.get("license_id") or f"TRIAL-{hwid_hash[:10].upper()}"),
+                    int(prior_state.get("activated_at_utc") or now_ts),
+                )
+
             self.vault.clear_anchors()
+            self._last_seal_monotonic = 0.0
+            self._last_seal_utc = 0
             status = self.evaluate(advance_monotonic=False)
             return {
                 "ok": True,
@@ -689,7 +711,7 @@ class LicenseGuard:
             "hw_component_hashes": fp["component_hashes"],
             "machine_hostname": fp["hostname"],
             "os_version": fp["os_version"],
-            "app_version": "2.28.1",
+            "app_version": "2.28.2",
         }).encode("utf-8")
         data: Optional[Dict[str, Any]] = None
         last_err = "Could not connect to CogniTara Cloud."
@@ -700,7 +722,7 @@ class LicenseGuard:
                 headers={
                     "Content-Type": "application/json",
                     "Accept": "application/json",
-                    "User-Agent": "CogniTara-Studio/2.28.1",
+                    "User-Agent": "CogniTara-Studio/2.28.2",
                 },
                 method="POST",
             )
@@ -751,7 +773,7 @@ class LicenseGuard:
         req_body = json.dumps({
             "license_id": status["license_id"],
             "hwid_hash": fp["hwid_hash"],
-            "app_version": "2.28.1",
+            "app_version": "2.28.2",
             "client_utc": datetime.fromtimestamp(self._clock_utc(), tz=timezone.utc).isoformat(),
             "used_seconds": status.get("used_seconds", 0),
             "lock_state": status["lock_state"],
@@ -767,7 +789,7 @@ class LicenseGuard:
                 headers={
                     "Content-Type": "application/json",
                     "Accept": "application/json",
-                    "User-Agent": "CogniTara-Studio/2.28.1",
+                    "User-Agent": "CogniTara-Studio/2.28.2",
                 },
                 method="POST",
             )
@@ -991,10 +1013,18 @@ class LicenseGuard:
 
             # Persist updated monotonic counters / state atomically across all 3 anchors
             readonly_worker = os.environ.get("COGNITARA_VAULT_READONLY_WATCHDOG", "").strip() == "1"
-            should_seal = advance_monotonic or (prev_lock != target_lock) or not readonly_worker
+            mono_now = self._clock_monotonic()
+            seal_due = (
+                self._last_seal_monotonic <= 0.0
+                or (mono_now - self._last_seal_monotonic) >= WATCHDOG_INTERVAL_SECONDS
+                or (now_ts - self._last_seal_utc) >= WATCHDOG_INTERVAL_SECONDS
+            )
+            should_seal = advance_monotonic or (prev_lock != target_lock) or (not readonly_worker and seal_due)
             if should_seal:
                 try:
                     self.vault.seal_all(state, hwid_hash)
+                    self._last_seal_monotonic = mono_now
+                    self._last_seal_utc = now_ts
                 except Exception as exc:
                     logger.warning("Triple-anchor seal update error: %s", exc)
 
@@ -1160,7 +1190,8 @@ def _is_exempt_path(path: str) -> bool:
 
 def _is_drain_allowed_path(path: str) -> bool:
     for prefix in DRAIN_ALLOWED_PREFIXES:
-        if path == prefix or path.startswith(prefix + "/"):
+        clean = prefix.rstrip("/")
+        if path == clean or path.startswith(clean + "/"):
             return True
     return False
 

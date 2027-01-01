@@ -50,7 +50,11 @@ export function normalizePassageGroup(raw: any): ExamPassageGroup {
     group_type: String(raw?.group_type ?? 'comprehension'),
     group_content: content,
     passage_text: content,
-    instructions: raw?.instructions ? String(raw.instructions) : undefined,
+    instructions: raw?.instruction_text
+      ? String(raw.instruction_text)
+      : raw?.instructions
+      ? String(raw.instructions)
+      : undefined,
     group_image_data: raw?.group_image_data || null,
     display_order: raw?.display_order != null ? Number(raw.display_order) : 0,
   };
@@ -108,7 +112,7 @@ export function normalizeStaffExam(raw: any, sections?: ExamSection[], groups?: 
         ? Boolean(raw.show_result_immediately)
         : String(raw?.result_release_policy || 'immediate') === 'immediate',
     results_released: raw?.results_released !== undefined ? Boolean(raw.results_released) : false,
-    anti_cheat_enabled: String(raw?.anti_cheating_profile || 'medium').toLowerCase() !== 'off',
+    anti_cheat_enabled: !['none', 'off'].includes(String(raw?.anti_cheating_profile || 'medium').toLowerCase()),
     anti_cheating_profile: raw?.anti_cheating_profile ? String(raw.anti_cheating_profile) : 'medium',
     max_warnings: Number(raw?.max_warnings ?? 5),
     instructions: raw?.instructions ?? undefined,
@@ -167,6 +171,10 @@ function toBackendQuestionPayload(q: Partial<ExamQuestion>): Record<string, unkn
   const o2 = String(q.option_b ?? (q as any).option2 ?? '').trim();
   const o3 = String(q.option_c ?? (q as any).option3 ?? '').trim();
   const o4 = String(q.option_d ?? (q as any).option4 ?? '').trim();
+  const hasExplicitRemove =
+    Boolean((q as any).remove_image) ||
+    ('image_url' in q && (q.image_url === null || q.image_url === '')) ||
+    ('image_data' in (q as any) && ((q as any).image_data === null || (q as any).image_data === ''));
   const rawImg = q.image_url ?? (q as any).image_data;
   const image_data = typeof rawImg === 'string' && rawImg.startsWith('data:image/') ? rawImg : undefined;
   return {
@@ -180,6 +188,7 @@ function toBackendQuestionPayload(q: Partial<ExamQuestion>): Record<string, unkn
     explanation: q.explanation ?? '',
     ...(q.passage_text !== undefined ? { passage_text: q.passage_text } : {}),
     ...(image_data !== undefined ? { image_data } : {}),
+    ...(hasExplicitRemove && image_data === undefined ? { remove_image: true } : {}),
     ...(q.section_id !== undefined ? { section_local_id: q.section_id ? Number(q.section_id) : null } : {}),
     ...(q.group_id !== undefined ? { group_local_id: q.group_id ? Number(q.group_id) : null } : {}),
     ...(q.difficulty ? { difficulty: q.difficulty } : {}),
@@ -305,7 +314,7 @@ export async function createRegularExam(
       name: payload.title.trim(),
       exam_class: payload.target_class,
       target_class: payload.target_class,
-      specialisation: payload.specialisation || 'All',
+      specialisation: payload.specialisation || 'General',
       subject_tag: payload.subject,
       duration: payload.duration_minutes,
       calculator_type: calcType,
@@ -368,19 +377,26 @@ export async function updateExam(
         section_local_id: Number(payload.section_local_id ?? payload.section_id ?? 0),
       };
     } else if (action === 'add_group') {
+      const rawGt = String(payload.group_type ?? 'comprehension').trim().toLowerCase();
+      const groupType = rawGt === 'sequential' ? 'sequence' : rawGt || 'comprehension';
       mappedBody = {
         action: 'add_group',
         group_name: payload.group_name,
-        group_type: payload.group_type ?? 'comprehension',
-        group_content: payload.group_content ?? '',
+        group_type: groupType,
+        group_content: payload.group_content ?? payload.passage_text ?? '',
+        instruction_text: payload.instruction_text ?? payload.instructions ?? '',
         section_local_id: payload.section_local_id ? Number(payload.section_local_id) : null,
       };
     } else if (action === 'update_group') {
+      const rawGt = payload.group_type != null ? String(payload.group_type).trim().toLowerCase() : '';
+      const groupType = rawGt === 'sequential' ? 'sequence' : rawGt || undefined;
       mappedBody = {
         action: 'update_group',
         group_local_id: Number(payload.group_local_id ?? payload.group_id ?? 0),
         group_name: payload.group_name,
-        group_content: payload.group_content,
+        ...(groupType ? { group_type: groupType } : {}),
+        group_content: payload.group_content ?? payload.passage_text,
+        instruction_text: payload.instruction_text ?? payload.instructions,
         section_local_id: payload.section_local_id !== undefined ? (payload.section_local_id ? Number(payload.section_local_id) : null) : undefined,
       };
     } else if (action === 'delete_group') {
@@ -389,10 +405,12 @@ export async function updateExam(
         group_local_id: Number(payload.group_local_id ?? payload.group_id ?? 0),
       };
     } else if (action === 'transfer' || action === 'transfer_exam') {
+      const keepCoTeacher = Boolean(payload.keep_old_as_co_teacher ?? payload.keep_as_collaborator);
       mappedBody = {
         action: 'transfer_exam',
         to_teacher_local_id: Number(payload.to_teacher_local_id ?? payload.new_owner_id ?? 0),
-        keep_as_collaborator: Boolean(payload.keep_as_collaborator),
+        keep_old_as_co_teacher: keepCoTeacher,
+        keep_as_collaborator: keepCoTeacher,
       };
     } else if (action === 'add_collaborator') {
       mappedBody = {
@@ -528,7 +546,7 @@ export async function bulkUpdateExams(payload: {
     restore: 'bulk_reactivate',
     delete: 'bulk_delete',
   };
-  const res = await apiRequest<any>(`/api/v1/portal/exams/${ids[0]}`, {
+  const res = await apiRequest<any>('/api/v1/portal/exams/bulk', {
     method: 'PATCH',
     body: {
       action: actionMap[payload.action],

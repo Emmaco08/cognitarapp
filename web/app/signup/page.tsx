@@ -20,6 +20,7 @@ export default function SignUpPage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [referralCode, setReferralCode] = useState("");
   const [showPw, setShowPw] = useState(false);
 
   const [error, setError] = useState("");
@@ -30,6 +31,13 @@ export default function SignUpPage() {
   const [otpStep, setOtpStep] = useState<{ email: string; challengeToken: string } | null>(null);
   const [otpCode, setOtpCode] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const ref = (params.get("ref") || params.get("referral_code") || "").trim().toUpperCase();
+    if (ref) setReferralCode(ref.slice(0, 40));
+  }, []);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -55,6 +63,7 @@ export default function SignUpPage() {
           email,
           phone,
           password,
+          referral_code: referralCode || undefined,
           client_type: "web",
         }),
       });

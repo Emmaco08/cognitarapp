@@ -1330,6 +1330,7 @@
           headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
           body: JSON.stringify({
             attempt_id: ATTEMPT_ID,
+            session_key: SESSION_KEY,
             answers: answers,
             warning_count: warningCount,
             reason: reason || ""
@@ -1338,6 +1339,12 @@
         const data = await res.json();
         if (!res.ok || !data.ok) {
           submitting = false;
+          if (data.superseded) {
+            submitted = true;
+            showToast("This session was opened on another device. Reloading...");
+            setTimeout(() => window.location.reload(), 1200);
+            return;
+          }
           showToast(data.error || "Submission error. Retrying...");
           return;
         }
@@ -1378,7 +1385,7 @@
         return;
       }
 
-      if (k === "a" || k === "b" || k === "c" || k === "d") {
+      if (k === "a" || k === "b" || k === "c" || k === "d" || k === "e") {
         e.preventDefault();
         selectOption(k.toUpperCase());
       } else if (k === "n" || k === "arrowright") {
@@ -1474,8 +1481,26 @@
           body: JSON.stringify({ attempt_id: ATTEMPT_ID, session_key: SESSION_KEY })
         });
         const data = await res.json().catch(() => ({}));
-        if (data.is_paused) window.location.reload();
-        if (data.force_submit || data.expired) submitExam("Exam ended by invigilator");
+        if (data.superseded || res.status === 403 || res.status === 409) {
+          submitted = true;
+          showToast("This exam session is active on another device. Reloading...");
+          setTimeout(() => window.location.reload(), 1200);
+          return;
+        }
+        if (data.is_paused) {
+          window.location.reload();
+          return;
+        }
+        if (data.completed) {
+          submitted = true;
+          try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+          window.finishPaper(`/result/${EXAM_ID}?attempt_id=${ATTEMPT_ID}`);
+          return;
+        }
+        if (data.force_submit || data.time_up || data.expired) {
+          submitExam(data.time_up || data.expired ? "Time expired" : "Exam ended by invigilator");
+          return;
+        }
         if (typeof data.remaining_time === "number") remainingSec = data.remaining_time;
       } catch (_) {}
     }, 12000);
@@ -1493,7 +1518,13 @@
           await fetch("/log_warning", {
             method: "POST",
             headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
-            body: JSON.stringify({ attempt_id: ATTEMPT_ID, exam_id: EXAM_ID, reason: "Tab switched during JAMB CBT" })
+            body: JSON.stringify({
+              attempt_id: ATTEMPT_ID,
+              exam_id: EXAM_ID,
+              warning_message: "Tab switched during JAMB CBT",
+              reason: "Tab switched during JAMB CBT",
+              warnings_count: warningCount
+            })
           });
         } catch (_) {}
         if (warningCount >= MAX_WARNINGS) submitExam("Maximum tab warnings reached");

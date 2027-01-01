@@ -17,7 +17,11 @@ async function resolveAdminSchoolId(req: NextRequest): Promise<string | null> {
   }
   const portalSess = getPortalSessionFromRequest(req);
   if (portalSess && portalSess.role === "admin") {
-    return portalSess.schoolId;
+    const sql = getSql();
+    const sRows = await sql`SELECT status FROM schools WHERE id = ${portalSess.schoolId}::uuid LIMIT 1`;
+    if (sRows.length && String(sRows[0].status || "") === "active") {
+      return portalSess.schoolId;
+    }
   }
   return null;
 }

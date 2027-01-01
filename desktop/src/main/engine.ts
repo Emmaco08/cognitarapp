@@ -432,6 +432,12 @@ export class EngineManager {
     return { ok: true };
   }
 
+  public clearLockStateIfStopped(): void {
+    if (this.lanState === "locked" && !this.lanProc) {
+      this.setLanState("stopped");
+    }
+  }
+
   public async resumeControl(): Promise<boolean> {
     this.suspended = false;
     return this.ensureControlEngine();
@@ -443,5 +449,20 @@ export class EngineManager {
     const ctrl = this.controlProc;
     this.controlProc = null;
     await this.terminateChild(ctrl);
+  }
+
+  public forceKillAllSync(): void {
+    this.suspended = true;
+    for (const proc of [this.lanProc, this.controlProc]) {
+      if (proc && !proc.killed && proc.exitCode === null) {
+        try {
+          proc.kill("SIGKILL");
+        } catch {
+          // ignore
+        }
+      }
+    }
+    this.lanProc = null;
+    this.controlProc = null;
   }
 }

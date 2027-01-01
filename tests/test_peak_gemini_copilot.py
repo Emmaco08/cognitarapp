@@ -719,7 +719,7 @@ def test_ts_attachment_validator_rejects_invalid_magic_bytes_and_oversize():
               { kind: "document", filename: "6.txt", extracted_text: "f" },
             ]);
 
-            const hugeText = "A".repeat(3600000);
+            const hugeText = "A".repeat(4200000);
             const rOversize = validateOnlineAttachments([{ kind: "document", filename: "big.txt", extracted_text: hugeText }]);
 
             const impYes = isQuestionImportIntent("Add these questions to SS 2 Physics", rGood.ok ? rGood.attachments : []);

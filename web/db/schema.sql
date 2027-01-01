@@ -196,7 +196,7 @@ CREATE TABLE IF NOT EXISTS license_activations (
     deactivated_by UUID REFERENCES users_hq(id),
     deactivation_reason TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_active_license_hwid ON license_activations(license_id) WHERE is_active = TRUE;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_active_license_hwid ON license_activations(license_id, hwid_hash) WHERE is_active = TRUE;
 CREATE INDEX IF NOT EXISTS idx_activations_hwid ON license_activations(hwid_hash);
 
 -- 10. Desktop Telemetry & Anti-Tamper Heartbeats

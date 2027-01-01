@@ -62,7 +62,26 @@ export async function POST(req: NextRequest) {
     }
 
     const sql = getSql();
-    const referralCodeUsed: string | null = null;
+    const rawReferralCode = String(body.referral_code || body.ref || "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, "")
+      .slice(0, 40);
+    let referralCodeUsed: string | null = null;
+    if (rawReferralCode) {
+      const refRows = await sql`
+        SELECT r.referral_code, u.email AS owner_email
+        FROM referrals r
+        JOIN users_hq u ON u.id = r.owner_user_id
+        WHERE UPPER(r.referral_code) = ${rawReferralCode}
+          AND r.is_active = TRUE
+          AND u.status = 'active'
+        LIMIT 1
+      `;
+      if (refRows.length && normalizeEmail(String(refRows[0].owner_email || "")) !== email) {
+        referralCodeUsed = String(refRows[0].referral_code);
+      }
+    }
 
     const otpActive = Boolean(settings.require_email_otp && settings.brevo_configured);
     const clientMeta = {

@@ -4,12 +4,15 @@ import { requirePortalAccess } from "@/lib/portal-auth";
 import { DEFAULT_GRADING_RULES } from "@/lib/portal-sync";
 import { logPortalAudit } from "@/lib/portal-audit";
 import { ensureV290Schema } from "@/lib/platform";
+import { ensurePortalAuthoringSchema } from "@/lib/portal-schema";
 import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 
 const CLASS_PRESETS: Record<string, string[]> = {
   nerdc: ["Primary 1", "Primary 2", "Primary 3", "Primary 4", "Primary 5", "Primary 6", "JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"],
+  nigerian_secondary: ["JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"],
+  primary: ["Primary 1", "Primary 2", "Primary 3", "Primary 4", "Primary 5", "Primary 6"],
   british: ["Year 1", "Year 2", "Year 3", "Year 4", "Year 5", "Year 6", "Year 7", "Year 8", "Year 9", "Year 10", "Year 11", "Year 12", "Year 13"],
   american: ["Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"],
 };
@@ -28,7 +31,7 @@ export async function GET(req: NextRequest) {
   });
 
   try {
-    await ensureV290Schema();
+    await Promise.all([ensureV290Schema(), ensurePortalAuthoringSchema()]);
     const sql = getSql();
     const [settingsRows, schoolRows, exams] = await Promise.all([
       sql`
@@ -72,10 +75,16 @@ export async function GET(req: NextRequest) {
         school_phone: String(sRow.school_phone || ""),
         school_address: String(sRow.school_address || ""),
         school_logo_b64: String(sRow.school_logo_b64 || ""),
-        anti_cheating_profile: String(sRow.anti_cheating_profile || "medium"),
+        anti_cheating_profile:
+          String(sRow.anti_cheating_profile || "medium").toLowerCase() === "high"
+            ? "strict"
+            : ["none", "low", "medium", "strict"].includes(String(sRow.anti_cheating_profile || "medium").toLowerCase())
+              ? String(sRow.anti_cheating_profile).toLowerCase()
+              : "medium",
         max_warnings: Number(sRow.max_warnings || 5),
         default_result_visibility: String(sRow.default_result_visibility || "immediate"),
         teacher_student_registration_mode: String(sRow.teacher_student_registration_mode || "disabled"),
+        allow_student_self_registration: sRow.allow_student_self_registration !== false,
         allow_teacher_release: sRow.allow_teacher_release !== false,
         teachers_can_release_results: sRow.allow_teacher_release !== false,
         allow_student_review: Boolean(sRow.allow_student_review),
@@ -98,6 +107,7 @@ export async function POST(req: NextRequest) {
   const { session } = gate;
 
   try {
+    await Promise.all([ensureV290Schema(), ensurePortalAuthoringSchema()]);
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body) return NextResponse.json({ ok: false, message: "Invalid JSON body." }, { status: 400 });
 
@@ -188,12 +198,16 @@ export async function POST(req: NextRequest) {
         body.school_address !== undefined
           ? String(body.school_address || "").trim().slice(0, 240)
           : String(cur.school_address || "");
+      const normalizeAntiCheat = (raw: unknown): string => {
+        const v = String(raw || "medium").trim().toLowerCase();
+        if (v === "high") return "strict";
+        if (["none", "low", "medium", "strict"].includes(v)) return v;
+        return "medium";
+      };
       const antiCheat =
         body.anti_cheating_profile !== undefined
-          ? ["low", "medium", "high"].includes(String(body.anti_cheating_profile))
-            ? String(body.anti_cheating_profile)
-            : "medium"
-          : String(cur.anti_cheating_profile || "medium");
+          ? normalizeAntiCheat(body.anti_cheating_profile)
+          : normalizeAntiCheat(cur.anti_cheating_profile);
       const maxWarnings =
         body.max_warnings !== undefined
           ? Math.max(1, Math.min(20, Math.floor(Number(body.max_warnings || 5))))
@@ -214,7 +228,11 @@ export async function POST(req: NextRequest) {
       const allowStudentReview =
         typeof body.allow_student_review === "boolean"
           ? body.allow_student_review
-          : cur.allow_student_review !== false;
+          : Boolean(cur.allow_student_review);
+      const allowStudentSelfRegistration =
+        typeof body.allow_student_self_registration === "boolean"
+          ? body.allow_student_self_registration
+          : cur.allow_student_self_registration !== false;
 
       await sql`
         UPDATE portal_school_settings
@@ -230,6 +248,7 @@ export async function POST(req: NextRequest) {
             default_result_visibility = ${defaultVis},
             allow_teacher_release = ${allowTeacherRelease},
             allow_student_review = ${allowStudentReview},
+            allow_student_self_registration = ${allowStudentSelfRegistration},
             teacher_student_registration_mode = COALESCE(${teacherRegMode}, teacher_student_registration_mode),
             updated_at = NOW()
         WHERE school_id = ${session.schoolId}::uuid

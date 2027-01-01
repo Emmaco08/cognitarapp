@@ -191,6 +191,32 @@ export async function POST(req: NextRequest) {
     const trialSeconds = trialDays * 86400;
     const ref = `CTTRIAL_${Date.now()}_${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
+    // Atomically reserve the single-use trial claim before issuing a license to block concurrent race claims
+    const claimRows = await sql`
+      WITH _lock AS (SELECT pg_advisory_xact_lock(hashtextextended('trial:' || ${String(account.school.id)}, 0)))
+      INSERT INTO trial_claims (hwid_hash, user_id, school_id, app_version, ip_address)
+      SELECT ${hwidHash}, ${account.user.id}::uuid, ${account.school.id}::uuid, ${appVersion}, ${ip}
+      WHERE NOT EXISTS (
+        SELECT 1 FROM trial_claims
+        WHERE hwid_hash = ${hwidHash}
+           OR school_id = ${account.school.id}::uuid
+           OR user_id = ${account.user.id}::uuid
+      )
+      ON CONFLICT DO NOTHING
+      RETURNING id
+    `;
+    if (!claimRows.length) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "trial_already_used",
+          message: "Your school or computer has already claimed its single-use free trial.",
+        },
+        { status: 409 }
+      );
+    }
+    const claimId = String(claimRows[0].id);
+
     const payRows = await sql`
       INSERT INTO subscriptions_payments (
         school_id, user_id, plan_id, paystack_reference, currency, amount_minor,
@@ -216,8 +242,7 @@ export async function POST(req: NextRequest) {
     });
 
     await sql`
-      INSERT INTO trial_claims (hwid_hash, user_id, school_id, license_id, app_version, ip_address)
-      VALUES (${hwidHash}, ${account.user.id}::uuid, ${account.school.id}::uuid, ${license.id}::uuid, ${appVersion}, ${ip})
+      UPDATE trial_claims SET license_id = ${license.id}::uuid WHERE id = ${claimId}::uuid
     `;
 
     await logDeveloperAudit({

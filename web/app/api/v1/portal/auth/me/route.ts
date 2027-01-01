@@ -464,6 +464,13 @@ export async function PATCH(req: NextRequest) {
             return NextResponse.json({ ok: false, error: "username_taken", message: "That administrator username is already in use." }, { status: 409 });
           }
         } else if (ownerUserId) {
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextUsername)) {
+            return NextResponse.json(
+              { ok: false, error: "invalid_email", message: "The primary Cloud owner login must be a valid email address." },
+              { status: 400 }
+            );
+          }
+          nextUsername = nextUsername.toLowerCase();
           const dup = await sql`
             SELECT 1 FROM users_hq
             WHERE LOWER(email) = LOWER(${nextUsername}) AND id != ${ownerUserId}::uuid

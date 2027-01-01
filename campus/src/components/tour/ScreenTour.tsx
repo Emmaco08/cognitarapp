@@ -45,7 +45,9 @@ export function ScreenTour({ ready }: { ready: boolean }) {
   const segments = useSegments() as string[];
   const page = segments[segments.length - 1];
   const steps =
-    user && segments[0] === '(' + user.role + ')' && guideFor(user.role, page);
+    user &&
+    (segments[0] === user.role || segments[0] === '(' + user.role + ')') &&
+    guideFor(user.role, page);
   const available = useGuideReady(steps || undefined);
   if (!available || !ready || !steps || !user || busy) return null;
   const token = 'ct.staff-guide.v2.' + identity(user) + '.' + page;

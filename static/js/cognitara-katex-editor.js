@@ -652,9 +652,9 @@
                 span.setAttribute('data-math-source', latex);
                 span.setAttribute('data-math-display', isDisplay ? 'true' : 'false');
                 if (isDisplay) {
-                    span.innerHTML = `\\[${latex}\\]`;
+                    span.textContent = `\\[${latex}\\]`;
                 } else {
-                    span.innerHTML = `\\(${latex}\\)`;
+                    span.textContent = `\\(${latex}\\)`;
                 }
                 if (pill.parentNode) {
                     pill.parentNode.replaceChild(span, pill);

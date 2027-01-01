@@ -87,14 +87,47 @@ export async function POST(req: NextRequest) {
           last_cloud_backup_at: lic.last_cloud_backup_at ? new Date(lic.last_cloud_backup_at).toISOString() : null,
         };
 
-        if ((lic.status === "revoked" || lic.school_status === "banned") && lic.revocation_tombstone_json) {
+        const licStatus = String(lic.status || "").toLowerCase();
+        const schoolStatus = String(lic.school_status || "active").toLowerCase();
+        const isExpired = Boolean(lic.expires_at && new Date(lic.expires_at).getTime() <= Date.now());
+
+        if (licStatus === "revoked" || schoolStatus === "banned") {
           return NextResponse.json(
             {
               ok: false,
               status: "REVOKED",
               revoked: true,
               server_utc: serverUtc,
-              tombstone: lic.revocation_tombstone_json,
+              tombstone: lic.revocation_tombstone_json || null,
+              directives,
+            },
+            { status: 403 }
+          );
+        }
+
+        if (licStatus === "suspended" || schoolStatus === "suspended") {
+          return NextResponse.json(
+            {
+              ok: false,
+              status: "SUSPENDED",
+              error: "license_suspended",
+              server_utc: serverUtc,
+              directives,
+            },
+            { status: 403 }
+          );
+        }
+
+        if (isExpired || !["active", "issued"].includes(licStatus)) {
+          if (isExpired && licStatus !== "expired") {
+            await sql`UPDATE licenses SET status = 'expired', updated_at = NOW() WHERE id = ${lic.id}::uuid`;
+          }
+          return NextResponse.json(
+            {
+              ok: false,
+              status: "EXPIRED",
+              error: "license_expired",
+              server_utc: serverUtc,
               directives,
             },
             { status: 403 }

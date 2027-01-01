@@ -19,6 +19,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import { openSafeExternalUrl, printHtmlDocument } from '../../utils/webPrint';
 import Svg, { Circle, Path, Polyline, SvgXml } from 'react-native-svg';
 import {
   CopilotActorProfile,
@@ -1751,7 +1752,7 @@ export const VisualBlocksView: React.FC<{ blocks: CopilotVisualBlock[] }> = ({ b
                   <Pressable
                     key={si}
                     onPress={() => {
-                      if (src.url) Linking.openURL(src.url).catch(() => {});
+                      if (src.url) void openSafeExternalUrl(src.url);
                     }}
                     style={[styles.sourceItem, { backgroundColor: colors.paper, borderColor: colors.rule }]}
                   >
@@ -1801,16 +1802,7 @@ export const PrintableCardView: React.FC<{
     setPrinting(true);
     try {
       const html = buildPrintableHtml(card, includeAnswers);
-      if (Platform.OS === 'web') {
-        await Print.printAsync({ html });
-      } else {
-        const { uri } = await Print.printToFileAsync({ html });
-        if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: title });
-        } else {
-          await Print.printAsync({ html });
-        }
-      }
+      await printHtmlDocument(html, { dialogTitle: title, shareOnNative: true });
       onNotify('PDF ready');
     } catch {
       onNotify('Could not export PDF right now.');

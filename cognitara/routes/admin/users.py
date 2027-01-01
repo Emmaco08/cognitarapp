@@ -207,6 +207,19 @@ def approve_student(student_id):
     
     if pending:
         pending_dict = dict(pending)
+        uname = str(pending_dict.get("username") or "").strip()
+        collision = False
+        for tbl in ("students", "teachers", "admins", "ce_students"):
+            try:
+                if conn.execute(f"SELECT 1 FROM {tbl} WHERE LOWER(username)=LOWER(?) LIMIT 1", (uname,)).fetchone():
+                    collision = True
+                    break
+            except sqlite3.OperationalError:
+                pass
+        if collision:
+            conn.close()
+            return "Cannot approve: username is already in use by an existing account.", 409
+
         specialisation = pending_dict.get('specialisation', 'General')
         reg_role = pending_dict.get('registered_by_role') or 'self'
         reg_id = pending_dict.get('registered_by_teacher_id')
@@ -1179,9 +1192,12 @@ def delete_student(student_id):
         conn.execute("DELETE FROM exam_question_responses WHERE student_id=?", (student_id,))
         # 2. Delete warning logs
         conn.execute("DELETE FROM warning_logs WHERE student_id=?", (student_id,))
-        # 3. Delete scores
+        # 3. Delete enrollment history if table exists
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='student_enrollment_history'").fetchone():
+            conn.execute("DELETE FROM student_enrollment_history WHERE student_id=?", (student_id,))
+        # 4. Delete scores
         conn.execute("DELETE FROM scores WHERE student_id=?", (student_id,))
-        # 4. Delete student (never touch ce_students - independent ID sequence!)
+        # 5. Delete student (never touch ce_students - independent ID sequence!)
         conn.execute("DELETE FROM students WHERE id=?", (student_id,))
         log_action("Admin", session["username"], f"Deleted student '{student['username']}'", conn=conn)
         conn.commit()

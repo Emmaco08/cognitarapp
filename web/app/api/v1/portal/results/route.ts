@@ -129,6 +129,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, graded, message: "Attempt force-submitted and graded." });
     }
     if (action === "toggle_release") {
+      if (session.role === "teacher") {
+        const stRows = await sql`
+          SELECT allow_teacher_release FROM portal_school_settings
+          WHERE school_id = ${session.schoolId}::uuid LIMIT 1
+        `;
+        if (stRows.length && stRows[0].allow_teacher_release === false) {
+          return NextResponse.json(
+            { ok: false, message: "School settings restrict result release changes to administrators." },
+            { status: 403 }
+          );
+        }
+      }
       const released = Boolean(body?.results_released);
       await sql`
         UPDATE portal_attempts
@@ -152,6 +164,7 @@ export async function POST(req: NextRequest) {
       const attRows = (await sql`
         SELECT a.id, a.exam_local_id, a.student_local_id, a.score, a.total, a.percentage,
                a.grade_label, a.grade_remark, a.answers_json, a.std_result_json, a.std_paper_json,
+               a.question_order_json,
                a.submitted, a.completed_at, a.warnings_count, a.results_released,
                e.name AS exam_name, COALESCE(e.exam_body, '') AS exam_body,
                COALESCE(s.full_name, s.username, 'Student') AS student_name,
@@ -207,27 +220,43 @@ export async function POST(req: NextRequest) {
           };
         });
       } else if (Number(r.exam_local_id) > 0) {
-        const qRows = (await sql`
-          SELECT local_id, question, option1, option2, option3, option4, answer, explanation
-          FROM portal_questions
-          WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${Number(r.exam_local_id)}
-          ORDER BY COALESCE(section_local_id, 0) ASC, display_order ASC, local_id ASC
-        `) as Array<Record<string, any>>;
+        const orderIds: number[] = Array.isArray(r.question_order_json)
+          ? r.question_order_json.map((n: unknown) => Number(n)).filter((n: number) => Number.isFinite(n) && n > 0)
+          : [];
+        const qRows = (orderIds.length
+          ? await sql`
+              SELECT local_id, question, option1, option2, option3, option4, answer, explanation
+              FROM portal_questions
+              WHERE school_id = ${session.schoolId}::uuid
+                AND exam_local_id = ${Number(r.exam_local_id)}
+                AND local_id = ANY(${orderIds}::int[])
+            `
+          : await sql`
+              SELECT local_id, question, option1, option2, option3, option4, answer, explanation
+              FROM portal_questions
+              WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${Number(r.exam_local_id)}
+              ORDER BY COALESCE(section_local_id, 0) ASC, display_order ASC, local_id ASC
+            `) as Array<Record<string, any>>;
+        const orderedRows = orderIds.length
+          ? orderIds
+              .map((id) => qRows.find((q) => Number(q.local_id) === id))
+              .filter((q): q is Record<string, any> => Boolean(q))
+          : qRows;
         const resolveLetter = (val: string, opts: { A: string; B: string; C: string; D: string }): string | null => {
           const clean = String(val || "").trim();
           if (!clean) return null;
+          for (const letter of ["A", "B", "C", "D"] as const) {
+            if (opts[letter].trim() && opts[letter].trim().toLowerCase() === clean.toLowerCase()) return letter;
+          }
           const upper = clean.toUpperCase();
           if (["A", "B", "C", "D"].includes(upper)) return upper;
           if (upper === "OPTION1") return "A";
           if (upper === "OPTION2") return "B";
           if (upper === "OPTION3") return "C";
           if (upper === "OPTION4") return "D";
-          for (const letter of ["A", "B", "C", "D"] as const) {
-            if (opts[letter].trim().toLowerCase() === clean.toLowerCase()) return letter;
-          }
           return null;
         };
-        items = qRows.map((q) => {
+        items = orderedRows.map((q) => {
           const opts = {
             A: String(q.option1 || ""),
             B: String(q.option2 || ""),

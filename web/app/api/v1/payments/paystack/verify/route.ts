@@ -132,7 +132,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Strict server-side currency & amount verification!
+    // Strict server-side mode (test vs live), currency & amount verification!
+    const txIsTest = String(tx.domain || "").toLowerCase() === "test";
+    if (txIsTest !== Boolean(pay.is_test)) {
+      return NextResponse.json(
+        { ok: false, error: "mode_mismatch", message: "Payment environment (test vs live) does not match this order." },
+        { status: 400 }
+      );
+    }
+
     const expectedCurrency = String(pay.currency || "NGN").trim().toUpperCase();
     const actualCurrency = String(tx.currency || "").trim().toUpperCase();
     if (actualCurrency && actualCurrency !== expectedCurrency) {

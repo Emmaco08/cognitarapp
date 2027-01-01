@@ -130,48 +130,71 @@ export async function POST(req: NextRequest) {
     }
 
     const amountMinor = amountNgn * 100;
+    const maskedAcct = `${accountNumber.slice(0, 2)}••••${accountNumber.slice(-4)}`;
+    const payoutNote = `Payout request to ${bankName} (${maskedAcct})`;
     const sql = getSql();
-    const balRows = await sql`
-      SELECT COALESCE(balance_after_minor, 0)::bigint AS bal
-      FROM wallet_ledger
-      WHERE user_id = ${account.user.id}::uuid
-      ORDER BY created_at DESC
-      LIMIT 1
+    const txRows = await sql`
+      WITH
+        _lock AS (SELECT pg_advisory_xact_lock(hashtextextended('wallet:' || ${String(account.user.id)} || ':NGN', 0))),
+        cur AS (
+          SELECT COALESCE((
+            SELECT balance_after_minor
+            FROM wallet_ledger
+            WHERE user_id = ${account.user.id}::uuid
+              AND UPPER(currency) = 'NGN'
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+          ), 0)::bigint AS bal
+        ),
+        ins_payout AS (
+          INSERT INTO payout_requests (user_id, currency, amount_minor, bank_code, account_number_masked, status)
+          SELECT ${account.user.id}::uuid, 'NGN', ${amountMinor}, ${bankName}, ${maskedAcct}, 'pending'
+          FROM cur
+          WHERE cur.bal >= ${amountMinor}
+          RETURNING id, amount_minor, bank_code, account_number_masked, status, created_at
+        ),
+        ins_ledger AS (
+          INSERT INTO wallet_ledger (
+            user_id, payout_request_id, entry_type, currency, amount_minor, balance_after_minor, idempotency_key, notes
+          )
+          SELECT
+            ${account.user.id}::uuid,
+            p.id,
+            'payout_hold',
+            'NGN',
+            ${-amountMinor},
+            cur.bal - ${amountMinor},
+            'payout_hold:' || p.id::text,
+            ${payoutNote}
+          FROM ins_payout p
+          CROSS JOIN cur
+          RETURNING id
+        )
+      SELECT
+        (SELECT bal FROM cur) AS current_bal,
+        p.id, p.amount_minor, p.bank_code, p.account_number_masked, p.status, p.created_at
+      FROM (SELECT 1) _anchor
+      LEFT JOIN ins_payout p ON TRUE
     `;
-    const currentBal = Number(balRows[0]?.bal || 0);
-    if (amountMinor > currentBal) {
+    const row = txRows[0] as Record<string, any> | undefined;
+    if (!row?.id) {
+      const currentBal = Number(row?.current_bal || 0);
       return NextResponse.json(
         { ok: false, message: `Requested amount exceeds your available balance (₦${(currentBal / 100).toLocaleString()}).` },
         { status: 400 }
       );
     }
 
-    const maskedAcct = `${accountNumber.slice(0, 2)}••••${accountNumber.slice(-4)}`;
-    const inserted = await sql`
-      INSERT INTO payout_requests (user_id, currency, amount_minor, bank_code, account_number_masked, status)
-      VALUES (${account.user.id}::uuid, 'NGN', ${amountMinor}, ${bankName}, ${maskedAcct}, 'pending')
-      RETURNING id, amount_minor, bank_code, account_number_masked, status, created_at
-    `;
-    const payoutId = String(inserted[0].id);
-
-    await sql`
-      INSERT INTO wallet_ledger (
-        user_id, payout_request_id, entry_type, currency, amount_minor, balance_after_minor, idempotency_key, notes
-      ) VALUES (
-        ${account.user.id}::uuid,
-        ${payoutId}::uuid,
-        'payout_hold',
-        'NGN',
-        ${-amountMinor},
-        ${currentBal - amountMinor},
-        ${`payout_hold:${payoutId}`},
-        ${`Payout request to ${bankName} (${maskedAcct})`}
-      )
-    `;
-
     return NextResponse.json({
       ok: true,
-      payout: inserted[0],
+      payout: {
+        id: row.id,
+        amount_minor: row.amount_minor,
+        bank_code: row.bank_code,
+        account_number_masked: row.account_number_masked,
+        status: row.status,
+        created_at: row.created_at,
+      },
       message: `Payout request for ₦${amountNgn.toLocaleString()} submitted for HQ review.`,
     });
   } catch (err) {

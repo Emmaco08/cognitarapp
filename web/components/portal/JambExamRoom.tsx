@@ -255,6 +255,8 @@ export function JambExamRoom({
   );
 
   const dirtyRef = useRef(false);
+  const answerVersionRef = useRef(0);
+  const deadlineAtMsRef = useRef<number>(Date.now() + Math.max(0, Number(attempt?.remaining_seconds || 0)) * 1000);
   const answersRef = useRef<Record<string, string>>(answers);
   const warningsRef = useRef(warningsCount);
   const submittedRef = useRef(Boolean(submittedState));
@@ -310,6 +312,7 @@ export function JambExamRoom({
     async (opts?: { force?: boolean; warningEvent?: { type: string; message: string } }) => {
       if (!attempt || submittedRef.current) return;
       if (!opts?.force && !dirtyRef.current && !opts?.warningEvent) return;
+      const syncVersion = answerVersionRef.current;
       setSaveState("saving");
       try {
         const res = await fetch(`/api/v1/portal/student/attempts/${attempt.id}/sync`, {
@@ -327,7 +330,9 @@ export function JambExamRoom({
           setSaveState("offline");
           return;
         }
-        dirtyRef.current = false;
+        if (answerVersionRef.current === syncVersion) {
+          dirtyRef.current = false;
+        }
         setSaveState("saved");
         if (data.submitted && data.result) {
           submittedRef.current = true;
@@ -343,7 +348,11 @@ export function JambExamRoom({
           return;
         }
         if (typeof data.is_paused === "boolean") setIsPaused(data.is_paused);
-        if (typeof data.remaining_seconds === "number") setRemainingSec(data.remaining_seconds);
+        if (typeof data.remaining_seconds === "number") {
+          const nextRem = Math.max(0, data.remaining_seconds);
+          deadlineAtMsRef.current = Date.now() + nextRem * 1000;
+          setRemainingSec(nextRem);
+        }
         if (typeof data.warnings_count === "number") setWarningsCount(data.warnings_count);
       } catch {
         setSaveState("offline");
@@ -370,12 +379,12 @@ export function JambExamRoom({
           }),
         });
         const data = await res.json().catch(() => ({}));
-        try {
-          localStorage.removeItem(`ct_jamb_ans_${attempt.id}`);
-        } catch {
-          // ignore
-        }
         if (data.ok && data.result) {
+          try {
+            localStorage.removeItem(`ct_jamb_ans_${attempt.id}`);
+          } catch {
+            // ignore
+          }
           setSubmitting(false);
           setSubmittedState({
             released: Boolean(data.result.results_released),
@@ -399,6 +408,7 @@ export function JambExamRoom({
     (qid: string, key: string) => {
       if (isPaused || submittedRef.current) return;
       const cleanKey = key.toUpperCase().slice(0, 1);
+      answerVersionRef.current += 1;
       setAnswers((prev) => {
         const next = { ...prev, [qid]: cleanKey };
         answersRef.current = next;
@@ -420,21 +430,32 @@ export function JambExamRoom({
     setFlagged((prev) => ({ ...prev, [qid]: !prev[qid] }));
   }, []);
 
-  // Countdown timer
+  // Authoritative wall-clock countdown (immune to mobile/background setInterval throttling)
   useEffect(() => {
     if (!attempt || isPaused || submittedState || submitting) return;
-    const id = setInterval(() => {
-      setRemainingSec((prev) => {
-        if (prev <= 1) {
-          clearInterval(id);
-          void submitExam(true);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [attempt, isPaused, submittedState, submitting, submitExam]);
+    if (deadlineAtMsRef.current <= 0) {
+      deadlineAtMsRef.current = Date.now() + Math.max(0, remainingSec) * 1000;
+    }
+    const tick = () => {
+      const next = Math.max(0, Math.ceil((deadlineAtMsRef.current - Date.now()) / 1000));
+      setRemainingSec(next);
+      if (next <= 0) {
+        void submitExam(true);
+      }
+    };
+    const id = setInterval(tick, 1000);
+    const onVisResync = () => {
+      if (document.visibilityState === "visible") {
+        tick();
+        void syncWithServer({ force: true });
+      }
+    };
+    document.addEventListener("visibilitychange", onVisResync);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisResync);
+    };
+  }, [attempt, isPaused, submittedState, submitting, submitExam, syncWithServer]);
 
   // Periodic low-frequency sync (every 35s or 15s when paused)
   useEffect(() => {

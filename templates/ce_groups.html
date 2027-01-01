@@ -262,14 +262,14 @@
                 {% if group.instruction_text %}
                 <div class="group-content">
                     <strong><i class="fas fa-info-circle"></i> Instruction:</strong>
-                    <p class="mt-1">{{ group.instruction_text | safe }}</p>
+                    <p class="mt-1">{{ group.instruction_text | sanitize | safe }}</p>
                 </div>
                 {% endif %}
                 
                 {% if group.group_content %}
                 <div class="group-content">
                     <strong><i class="fas fa-file-alt"></i> Passage Content:</strong>
-                    <div class="mt-1">{{ group.group_content | safe }}</div>
+                    <div class="mt-1">{{ group.group_content | sanitize | safe }}</div>
                 </div>
                 {% endif %}
                 
@@ -288,7 +288,7 @@
                             <div class="question-info">
                                 <div class="question-text-small">
                                     <strong>{{ loop.index }}.</strong> 
-                                    {{ q.question[:100] | safe }}{% if q.question|length > 100 %}...{% endif %}
+                                    {{ q.question[:100] | striptags }}{% if q.question|striptags|length > 100 %}...{% endif %}
                                 </div>
                                 <div class="question-meta">
                                     <span class="meta-badge"><i class="fas fa-check-circle"></i> Answer: 
@@ -584,7 +584,7 @@
                 
                 let imageHtml = '';
                 if (q.image && q.image !== 'null' && q.image !== '') {
-                    imageHtml = `<div class="text-center mt-3"><img src="/static/images/${q.image}" class="preview-image" alt="Question Image" style="max-width: 200px; max-height: 150px; border-radius: 10px;"></div>`;
+                    imageHtml = `<div class="text-center mt-3"><img src="/static/images/${encodeURIComponent(String(q.image))}" class="preview-image" alt="Question Image" style="max-width: 200px; max-height: 150px; border-radius: 10px;"></div>`;
                 }
                 
                 let optionsHtml = '<div class="preview-options">';
@@ -602,14 +602,14 @@
                 const modalBody = `
                     <div class="preview-question-text" style="font-size: 16px; line-height: 1.6; padding: 15px; background: var(--ct-surface-2); border-radius: 12px; margin-bottom: 15px;">
                         <strong><i class="fas fa-question-circle"></i> Question:</strong><br>
-                        <div style="margin-top: 10px;">${q.question}</div>
+                        <div style="margin-top: 10px;">${escapeHtml(q.question)}</div>
                     </div>
                     ${imageHtml}
                     ${optionsHtml}
                     <div class="mt-3 pt-2 border-top">
                         <div class="row">
                             <div class="col-6">
-                                <small class="text-muted"><i class="fas fa-tag"></i> Question ID: ${q.id}</small>
+                                <small class="text-muted"><i class="fas fa-tag"></i> Question ID: ${Number(q.id) || 0}</small>
                             </div>
                             <div class="col-6 text-end">
                                 ${q.mandatory == 1 ? '<span class="badge bg-warning text-dark"><i class="fas fa-star"></i> Mandatory</span>' : ''}
@@ -620,28 +620,21 @@
                 
                 document.getElementById('previewModalBody').innerHTML = modalBody;
             } else {
-                document.getElementById('previewModalBody').innerHTML = `<div class="alert alert-danger">${data.error || 'Could not load question'}</div>`;
+                document.getElementById('previewModalBody').innerHTML = `<div class="alert alert-danger">${escapeHtml(data.error || 'Could not load question')}</div>`;
             }
         })
         .catch(error => {
             console.error('Error:', error);
-            document.getElementById('previewModalBody').innerHTML = `<div class="alert alert-danger">Network error: ${error.message}</div>`;
+            document.getElementById('previewModalBody').innerHTML = `<div class="alert alert-danger">Network error: ${escapeHtml(error.message)}</div>`;
         });
 }
 
 function escapeHtml(text) {
     if (!text) return '';
     const div = document.createElement('div');
-    div.textContent = text;
+    div.textContent = String(text);
     return div.innerHTML;
 }
-        
-        function escapeHtml(text) {
-            if (!text) return '';
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
-        }
         
         function removeQuestionFromGroup(questionId, groupId) {
             Swal.fire({

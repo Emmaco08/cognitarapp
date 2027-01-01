@@ -329,7 +329,7 @@ export async function updateMyProfile(payload: {
 
 export async function logoutSession(): Promise<void> {
   await setStoredToken(null);
-  await apiRequest('/api/v1/portal/auth/logout', {method:'POST',skipAuth:true,timeoutMs:6000});
+  await apiRequest('/api/v1/portal/auth/logout', { method: 'POST', skipAuth: true, timeoutMs: 6000 }).catch(() => {});
 }
 
 export async function fetchRegistrationMeta(schoolCode: string): Promise<{

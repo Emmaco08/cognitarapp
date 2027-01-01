@@ -6,7 +6,7 @@ class AttemptRepository:
         c = conn or get_db_connection()
         try:
             return c.execute("""
-                SELECT s.*, e.name as exam_name, e.duration, e.passing_percentage
+                SELECT s.*, e.name as exam_name, e.duration
                 FROM scores s
                 JOIN exams e ON s.exam_id = e.id
                 WHERE s.id=?

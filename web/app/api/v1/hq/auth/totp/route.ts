@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { requireHqAdmin, verifyPassword } from "@/lib/auth";
-import { encryptSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { logDeveloperAudit } from "@/lib/platform";
 import { getClientIp } from "@/lib/rate-limit";
+import { verifyMutationOrigin } from "@/lib/security";
 import {
   buildTotpUri,
   generateRecoveryCodes,
@@ -53,6 +54,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!verifyMutationOrigin(req)) {
+      return NextResponse.json({ ok: false, error: "invalid_origin", message: "Cross-origin 2FA change blocked." }, { status: 403 });
+    }
     const hq = await requireHqAdmin(req);
     if (!hq) {
       return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
@@ -60,10 +64,34 @@ export async function POST(req: NextRequest) {
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     const secret = String(body?.secret || "").trim().toUpperCase();
     const code = String(body?.code || "").trim();
+    const password = String(body?.password || "");
+    const currentCode = String(body?.current_code || "").trim();
 
     if (!secret || secret.length < 16) {
       return NextResponse.json({ ok: false, message: "Invalid authenticator secret. Restart setup." }, { status: 400 });
     }
+
+    const sql = getSql();
+    const userRows = await sql`
+      SELECT password_hash, totp_enabled, totp_secret_enc
+      FROM users_hq
+      WHERE id = ${hq.user.id}::uuid
+      LIMIT 1
+    `;
+    const uRow = (userRows[0] || {}) as Record<string, any>;
+    if (!userRows.length || !verifyPassword(password, String(uRow.password_hash || ""))) {
+      return NextResponse.json({ ok: false, message: "Confirm your current HQ password to activate authenticator 2FA." }, { status: 400 });
+    }
+    if (uRow.totp_enabled && uRow.totp_secret_enc) {
+      const existingSecret = decryptSecret(String(uRow.totp_secret_enc));
+      if (!existingSecret || !verifyTotpCode(existingSecret, currentCode)) {
+        return NextResponse.json(
+          { ok: false, message: "Enter a valid 6-digit code from your existing authenticator app before replacing it." },
+          { status: 400 }
+        );
+      }
+    }
+
     if (!verifyTotpCode(secret, code)) {
       return NextResponse.json(
         { ok: false, message: "That 6-digit code did not match. Scan the key in Google Authenticator / Authy and enter the current code." },
@@ -73,7 +101,6 @@ export async function POST(req: NextRequest) {
 
     const encrypted = encryptSecret(secret);
     const { plainCodes, hashedCodes } = generateRecoveryCodes();
-    const sql = getSql();
     await sql`
       UPDATE users_hq
       SET totp_secret_enc = ${encrypted},
@@ -107,6 +134,9 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    if (!verifyMutationOrigin(req)) {
+      return NextResponse.json({ ok: false, error: "invalid_origin", message: "Cross-origin 2FA change blocked." }, { status: 403 });
+    }
     const hq = await requireHqAdmin(req);
     if (!hq) {
       return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });

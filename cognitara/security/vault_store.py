@@ -481,6 +481,14 @@ class TripleAnchorVaultStore:
             return [env_override]
         return _default_vault_paths()
 
+    @property
+    def vault_paths(self) -> list[str]:
+        return self._candidate_vault_paths()
+
+    @property
+    def vault_path(self) -> str:
+        return self.get_active_vault_path()
+
     def get_active_vault_path(self) -> str:
         if self._resolved_vault_path:
             return self._resolved_vault_path

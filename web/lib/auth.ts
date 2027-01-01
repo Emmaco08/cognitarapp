@@ -370,7 +370,12 @@ export async function resolveSchoolAccountForRequest(req: NextRequest) {
   }
   const { getPortalSessionFromRequest } = await import("./portal-auth");
   const portalSess = getPortalSessionFromRequest(req);
-  if (portalSess && portalSess.role === "admin" && portalSess.schoolId) {
+  if (
+    portalSess &&
+    portalSess.role === "admin" &&
+    portalSess.schoolId &&
+    (portalSess.localId === 0 || portalSess.isSuperAdmin === true)
+  ) {
     return resolveAccountBySchoolId(portalSess.schoolId);
   }
   return null;

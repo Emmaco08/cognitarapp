@@ -130,18 +130,45 @@ def resume_regular_attempt(attempt_id, actor_name, role="Admin", conn=None):
             
         rem = int(attempt["remaining_time"] or 0)
         if rem <= 0:
-            rem = int(attempt["duration"] or 30) * 60
+            finalize_regular_exam_attempt(
+                attempt_id,
+                conn=conn,
+                force_submit=1,
+                auto_submitted_reason="Time expired before resume",
+            )
+            return {
+                "error": "Exam time has already expired; attempt has been finalized.",
+                "status_code": 409,
+            }
             
         new_dl = (get_utc_now() + timedelta(seconds=rem)).strftime('%Y-%m-%d %H:%M:%S')
         new_session_key = secrets.token_hex(16)
-        
-        conn.execute("""
-            UPDATE scores 
-            SET is_paused=0, paused_at=NULL, paused_by=NULL, pause_reason=NULL,
-                resume_requested=0, tab_closed=0, authoritative_deadline=?,
-                session_key=?, last_heartbeat=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
-            WHERE id=?
-        """, (new_dl, new_session_key, attempt_id))
+        score_cols = {row[1] for row in conn.execute("PRAGMA table_info(scores)").fetchall()}
+        set_clauses = ["is_paused=0"]
+        params = []
+        for col, expr in (
+            ("paused_at", "paused_at=NULL"),
+            ("paused_by", "paused_by=NULL"),
+            ("pause_reason", "pause_reason=NULL"),
+            ("resume_requested", "resume_requested=0"),
+            ("tab_closed", "tab_closed=0"),
+            ("last_heartbeat", "last_heartbeat=CURRENT_TIMESTAMP"),
+            ("updated_at", "updated_at=CURRENT_TIMESTAMP"),
+        ):
+            if col in score_cols:
+                set_clauses.append(expr)
+        if "authoritative_deadline" in score_cols:
+            set_clauses.append("authoritative_deadline=?")
+            params.append(new_dl)
+        if "session_key" in score_cols:
+            set_clauses.append("session_key=?")
+            params.append(new_session_key)
+        params.append(attempt_id)
+
+        conn.execute(
+            f"UPDATE scores SET {', '.join(set_clauses)} WHERE id=? AND status='in_progress'",
+            tuple(params),
+        )
         
         conn.commit()
         return {"success": True, "message": "Exam resumed successfully", "session_key": new_session_key}
@@ -175,18 +202,45 @@ def resume_ce_attempt(attempt_id, actor_name, role="Admin", conn=None):
             
         rem = int(attempt["remaining_time"] or 0)
         if rem <= 0:
-            rem = int(attempt["duration"] or 30) * 60
+            finalize_ce_exam_attempt(
+                attempt_id,
+                conn=conn,
+                force_submit=1,
+                auto_submitted_reason="Time expired before resume",
+            )
+            return {
+                "error": "Exam time has already expired; attempt has been finalized.",
+                "status_code": 409,
+            }
             
         new_dl = (get_utc_now() + timedelta(seconds=rem)).strftime('%Y-%m-%d %H:%M:%S')
         new_session_key = secrets.token_hex(16)
-        
-        conn.execute("""
-            UPDATE ce_attempts 
-            SET is_paused=0, paused_at=NULL, paused_by=NULL, pause_reason=NULL,
-                resume_requested=0, tab_closed=0, authoritative_deadline=?,
-                session_key=?, last_heartbeat=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
-            WHERE id=?
-        """, (new_dl, new_session_key, attempt_id))
+        ce_cols = {row[1] for row in conn.execute("PRAGMA table_info(ce_attempts)").fetchall()}
+        set_clauses = ["is_paused=0"]
+        params = []
+        for col, expr in (
+            ("paused_at", "paused_at=NULL"),
+            ("paused_by", "paused_by=NULL"),
+            ("pause_reason", "pause_reason=NULL"),
+            ("resume_requested", "resume_requested=0"),
+            ("tab_closed", "tab_closed=0"),
+            ("last_heartbeat", "last_heartbeat=CURRENT_TIMESTAMP"),
+            ("updated_at", "updated_at=CURRENT_TIMESTAMP"),
+        ):
+            if col in ce_cols:
+                set_clauses.append(expr)
+        if "authoritative_deadline" in ce_cols:
+            set_clauses.append("authoritative_deadline=?")
+            params.append(new_dl)
+        if "session_key" in ce_cols:
+            set_clauses.append("session_key=?")
+            params.append(new_session_key)
+        params.append(attempt_id)
+
+        conn.execute(
+            f"UPDATE ce_attempts SET {', '.join(set_clauses)} WHERE id=? AND status='in_progress'",
+            tuple(params),
+        )
         
         conn.commit()
         return {"success": True, "message": "Exam resumed successfully", "session_key": new_session_key}
@@ -203,7 +257,7 @@ def sweep_disconnected_attempts(conn=None, force=False):
     """
     Authoritative active disconnect detection without background threads.
     Scans active in-progress attempts whose last_heartbeat is older than HEARTBEAT_TIMEOUT_SECONDS
-    and transitions them safely to is_paused=1 with freeze of remaining_time.
+    and transitions them safely to is_paused=1 with freeze of remaining_time (or finalizes if expired).
     Throttled to run at most once every 10 seconds unless force=True.
     """
     global _LAST_SWEEP_TIME
@@ -241,12 +295,20 @@ def sweep_disconnected_attempts(conn=None, force=False):
                 
             if elapsed > HEARTBEAT_TIMEOUT_SECONDS:
                 rem = calculate_authoritative_remaining_time(att, att["duration"])
-                conn.execute("""
-                    UPDATE scores 
-                    SET is_paused = 1, paused_at = CURRENT_TIMESTAMP, paused_by = 'heartbeat_timeout',
-                        pause_reason = 'Connection lost / heartbeat timeout', tab_closed = 1, remaining_time = ?
-                    WHERE id = ? AND is_paused = 0 AND status = 'in_progress'
-                """, (rem, att["id"]))
+                if rem <= 0:
+                    finalize_regular_exam_attempt(
+                        att["id"],
+                        conn=conn,
+                        force_submit=1,
+                        auto_submitted_reason="Time expired while disconnected",
+                    )
+                else:
+                    conn.execute("""
+                        UPDATE scores 
+                        SET is_paused = 1, paused_at = CURRENT_TIMESTAMP, paused_by = 'heartbeat_timeout',
+                            pause_reason = 'Connection lost / heartbeat timeout', tab_closed = 1, remaining_time = ?
+                        WHERE id = ? AND is_paused = 0 AND status = 'in_progress'
+                    """, (rem, att["id"]))
                 paused_count += 1
                 
         # 2. Sweep Common Entrance ce_attempts
@@ -268,12 +330,20 @@ def sweep_disconnected_attempts(conn=None, force=False):
                 
             if elapsed > HEARTBEAT_TIMEOUT_SECONDS:
                 rem = calculate_authoritative_remaining_time(att, att["duration"])
-                conn.execute("""
-                    UPDATE ce_attempts 
-                    SET is_paused = 1, paused_at = CURRENT_TIMESTAMP, paused_by = 'heartbeat_timeout',
-                        pause_reason = 'Connection lost / heartbeat timeout', tab_closed = 1, remaining_time = ?
-                    WHERE id = ? AND is_paused = 0 AND status = 'in_progress'
-                """, (rem, att["id"]))
+                if rem <= 0:
+                    finalize_ce_exam_attempt(
+                        att["id"],
+                        conn=conn,
+                        force_submit=1,
+                        auto_submitted_reason="Time expired while disconnected",
+                    )
+                else:
+                    conn.execute("""
+                        UPDATE ce_attempts 
+                        SET is_paused = 1, paused_at = CURRENT_TIMESTAMP, paused_by = 'heartbeat_timeout',
+                            pause_reason = 'Connection lost / heartbeat timeout', tab_closed = 1, remaining_time = ?
+                        WHERE id = ? AND is_paused = 0 AND status = 'in_progress'
+                    """, (rem, att["id"]))
                 paused_count += 1
                 
         conn.commit()

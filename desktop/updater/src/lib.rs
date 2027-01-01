@@ -857,8 +857,13 @@ pub fn apply_job(job: &UpdaterJob) -> UpdaterResult {
         let _ = fs::remove_file(&job.ready_file_path);
     }
 
-    // 5. Relaunch Studio when not delegated to the user-session watcher
-    if !job.skip_relaunch && !job.relaunch_delegated && !job.app_exe.trim().is_empty() {
+    // 5. Relaunch Studio when not delegated to the user-session watcher (or if watcher spawn failed)
+    let no_watcher_marker = format!("{}.no-watcher", job.result_file_path);
+    let watcher_failed = !job.result_file_path.trim().is_empty() && Path::new(&no_watcher_marker).exists();
+    if watcher_failed {
+        let _ = fs::remove_file(&no_watcher_marker);
+    }
+    if !job.skip_relaunch && (!job.relaunch_delegated || watcher_failed) && !job.app_exe.trim().is_empty() {
         spawn_app_detached(
             Path::new(&job.app_exe),
             Path::new(&clean_install),

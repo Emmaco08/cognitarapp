@@ -36,7 +36,28 @@ def ensure_deadline_columns(conn):
         for col_name, col_type in new_scores_cols:
             if col_name not in scores_cols:
                 conn.execute(f"ALTER TABLE scores ADD COLUMN {col_name} {col_type};")
+        # Heal legacy scores rows where in_progress defaulted to submitted=1 or online merge wrote status='submitted'
+        if "submitted" in scores_cols and "status" in scores_cols:
+            conn.execute("UPDATE scores SET submitted = 0 WHERE status = 'in_progress' AND COALESCE(submitted, 1) != 0;")
+            conn.execute("UPDATE scores SET status = 'completed', submitted = 1 WHERE status = 'submitted';")
         conn.commit()
+
+        cur.execute("SELECT name FROM sqlite_master WHERE type='index' AND name='uq_scores_student_exam_in_progress';")
+        if not cur.fetchone():
+            cur.execute("""
+                SELECT 1 FROM scores
+                WHERE status = 'in_progress'
+                GROUP BY student_id, exam_id
+                HAVING COUNT(*) > 1
+                LIMIT 1;
+            """)
+            if cur.fetchone() is None:
+                conn.execute("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_scores_student_exam_in_progress
+                    ON scores(student_id, exam_id)
+                    WHERE status = 'in_progress';
+                """)
+                conn.commit()
 
         cur.execute("PRAGMA table_info(ce_attempts);")
         ce_cols = {c[1] for c in cur.fetchall()}
@@ -49,11 +70,39 @@ def ensure_deadline_columns(conn):
             ("time_adjusted_at", "DATETIME"),
             ("tab_closed", "INTEGER DEFAULT 0"),
             ("pause_reason", "TEXT"),
+            ("resume_requested_at", "DATETIME"),
             ("updated_at", "TIMESTAMP")
         ]
         for col_name, col_type in new_ce_cols:
             if col_name not in ce_cols:
                 conn.execute(f"ALTER TABLE ce_attempts ADD COLUMN {col_name} {col_type};")
+        conn.commit()
+
+        cur.execute("SELECT name FROM sqlite_master WHERE type='index' AND name='uq_ce_attempts_student_exam_in_progress';")
+        if not cur.fetchone():
+            cur.execute("""
+                SELECT 1 FROM ce_attempts
+                WHERE status = 'in_progress'
+                GROUP BY student_id, exam_id
+                HAVING COUNT(*) > 1
+                LIMIT 1;
+            """)
+            if cur.fetchone() is None:
+                conn.execute("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_ce_attempts_student_exam_in_progress
+                    ON ce_attempts(student_id, exam_id)
+                    WHERE status = 'in_progress';
+                """)
+                conn.commit()
+
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='ce_question_groups';")
+        if cur.fetchone():
+            cur.execute("PRAGMA table_info(ce_question_groups);")
+            ce_grp_cols = {c[1] for c in cur.fetchall()}
+            if "instruction_text" not in ce_grp_cols:
+                conn.execute("ALTER TABLE ce_question_groups ADD COLUMN instruction_text TEXT;")
+            conn.commit()
+
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='ce_students';")
         if cur.fetchone():
             cur.execute("PRAGMA table_info(ce_students);")
@@ -104,6 +153,8 @@ def ensure_deadline_columns(conn):
                 conn.execute("ALTER TABLE ce_attempt_questions ADD COLUMN client_timestamp INTEGER DEFAULT 0;")
             if "time_spent" not in ce_aq_cols:
                 conn.execute("ALTER TABLE ce_attempt_questions ADD COLUMN time_spent INTEGER DEFAULT 0;")
+            if "started_at" not in ce_aq_cols:
+                conn.execute("ALTER TABLE ce_attempt_questions ADD COLUMN started_at DATETIME;")
             if "completed_at" not in ce_aq_cols:
                 conn.execute("ALTER TABLE ce_attempt_questions ADD COLUMN completed_at TIMESTAMP;")
             conn.commit()

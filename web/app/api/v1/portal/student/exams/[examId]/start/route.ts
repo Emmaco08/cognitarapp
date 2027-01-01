@@ -52,18 +52,49 @@ export async function POST(
     }
 
     const sql = getSql();
-    const examRows = await sql`
-      SELECT * FROM portal_exams
-      WHERE school_id = ${session.schoolId}::uuid
-        AND local_id = ${examLocalId}
-        AND active = TRUE
-        AND deactivated = FALSE
-      LIMIT 1
-    `;
+    const [examRows, stuRows] = await Promise.all([
+      sql`
+        SELECT * FROM portal_exams
+        WHERE school_id = ${session.schoolId}::uuid
+          AND local_id = ${examLocalId}
+          AND active = TRUE
+          AND deactivated = FALSE
+        LIMIT 1
+      `,
+      sql`
+        SELECT student_class, specialisation, status
+        FROM portal_students
+        WHERE school_id = ${session.schoolId}::uuid
+          AND local_id = ${session.localId}
+        LIMIT 1
+      `,
+    ]);
     if (!examRows.length) {
       return NextResponse.json({ ok: false, message: "This exam is not currently active." }, { status: 404 });
     }
+    if (!stuRows.length || String(stuRows[0].status || "").trim().toLowerCase() !== "approved") {
+      return NextResponse.json(
+        { ok: false, message: "Your student account is not approved to take examinations." },
+        { status: 403 }
+      );
+    }
     const exam = examRows[0] as Record<string, any>;
+    const liveClass = String(stuRows[0].student_class || "").trim().toLowerCase();
+    const liveSpec = String(stuRows[0].specialisation || "").trim().toLowerCase();
+    const examClass = String(exam.exam_class || "").trim().toLowerCase();
+    const examSpec = String(exam.specialisation || "").trim().toLowerCase();
+    if (examClass && examClass !== "general" && examClass !== "all" && liveClass && examClass !== liveClass) {
+      return NextResponse.json(
+        { ok: false, message: "This examination is not assigned to your class." },
+        { status: 403 }
+      );
+    }
+    if (examSpec && examSpec !== "general" && examSpec !== "all" && liveSpec !== examSpec) {
+      return NextResponse.json(
+        { ok: false, message: "This examination is restricted to a different specialisation track." },
+        { status: 403 }
+      );
+    }
     const examBody = String(exam.exam_body || "").trim().toLowerCase();
 
     // Standardized Exam Body branch (JAMB UTME, future WAEC / NECO / JUPEB / BECE)
@@ -87,6 +118,11 @@ export async function POST(
       let attempt = existingStdAttempts[0] as Record<string, any> | undefined;
 
       if (attempt?.submitted) {
+        let safeJambResult: Record<string, unknown> | null = null;
+        if (attempt.results_released && attempt.std_result_json && typeof attempt.std_result_json === "object") {
+          const { review: _omitted, ...rest } = attempt.std_result_json as Record<string, unknown>;
+          safeJambResult = rest;
+        }
         return NextResponse.json({
           ok: true,
           already_submitted: true,
@@ -94,7 +130,7 @@ export async function POST(
           student: {
             full_name: session.fullName,
             username: session.username,
-            student_class: session.studentClass || "",
+            student_class: String(stuRows[0].student_class || session.studentClass || ""),
           },
           exam_name: String(exam.name),
           result: {
@@ -105,7 +141,7 @@ export async function POST(
             grade_label: attempt.results_released ? String(attempt.grade_label || "") : null,
             grade_remark: attempt.results_released ? String(attempt.grade_remark || "") : null,
             results_released: Boolean(attempt.results_released),
-            jamb_result: attempt.results_released ? attempt.std_result_json || null : null,
+            jamb_result: safeJambResult,
           },
         });
       }
@@ -171,9 +207,24 @@ export async function POST(
               FALSE,
               NOW()
             )
+            ON CONFLICT (school_id, student_local_id, exam_local_id) DO NOTHING
             RETURNING *
           `;
-          attempt = inserted[0] as Record<string, any>;
+          if (inserted.length) {
+            attempt = inserted[0] as Record<string, any>;
+          } else {
+            const existingAfterRace = await sql`
+              SELECT * FROM portal_attempts
+              WHERE school_id = ${session.schoolId}::uuid
+                AND student_local_id = ${session.localId}
+                AND exam_local_id = ${examLocalId}
+              LIMIT 1
+            `;
+            attempt = existingAfterRace[0] as Record<string, any>;
+            if (attempt?.std_paper_json && typeof attempt.std_paper_json === "object" && Array.isArray(attempt.std_paper_json.questions)) {
+              paper = attempt.std_paper_json as AssembledPaper;
+            }
+          }
         } else {
           await sql`
             UPDATE portal_attempts
@@ -415,7 +466,8 @@ export async function POST(
         selectedOrder = selected.map((u) => Number((u.questions[0] as Record<string, any>).local_id));
       }
 
-      // Shuffle A-D options per question cleanly per student
+      // Shuffle A-D options per question only when randomize_options is enabled
+      const shouldShuffleOpts = exam.randomize_options !== false;
       const optionShuffle: Record<string, string[]> = {};
       for (const qid of selectedOrder) {
         const q = qById.get(qid);
@@ -423,7 +475,7 @@ export async function POST(
         const opts = [q.option1, q.option2, q.option3, q.option4]
           .map((o) => String(o || ""))
           .filter((o) => o.trim() !== "");
-        optionShuffle[String(qid)] = shuffle(opts);
+        optionShuffle[String(qid)] = shouldShuffleOpts ? shuffle(opts) : opts;
       }
 
       const deadlineIso = new Date(nowMs + durationSec * 1000).toISOString();
@@ -454,9 +506,21 @@ export async function POST(
           FALSE,
           NOW()
         )
+        ON CONFLICT (school_id, student_local_id, exam_local_id) DO NOTHING
         RETURNING *
       `;
-      attempt = inserted[0] as Record<string, any>;
+      if (inserted.length) {
+        attempt = inserted[0] as Record<string, any>;
+      } else {
+        const existingAfterRace = await sql`
+          SELECT * FROM portal_attempts
+          WHERE school_id = ${session.schoolId}::uuid
+            AND student_local_id = ${session.localId}
+            AND exam_local_id = ${examLocalId}
+          LIMIT 1
+        `;
+        attempt = existingAfterRace[0] as Record<string, any>;
+      }
     }
 
     // Check if deadline already expired while resuming -> auto-submit immediately!

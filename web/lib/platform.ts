@@ -162,6 +162,34 @@ export async function ensureV290Schema(): Promise<void> {
       await sql`CREATE INDEX IF NOT EXISTS idx_trial_claims_user ON trial_claims(user_id) WHERE user_id IS NOT NULL`;
       await sql`CREATE INDEX IF NOT EXISTS idx_trial_claims_school ON trial_claims(school_id) WHERE school_id IS NOT NULL`;
       await sql`
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1 FROM pg_indexes
+            WHERE schemaname = 'public'
+              AND indexname = 'uq_active_license_hwid'
+              AND indexdef NOT LIKE '%hwid_hash%'
+          ) THEN
+            DROP INDEX IF EXISTS uq_active_license_hwid;
+          END IF;
+        END $$;
+      `;
+      await sql`CREATE UNIQUE INDEX IF NOT EXISTS uq_active_license_hwid ON license_activations(license_id, hwid_hash) WHERE is_active = TRUE`;
+      await sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_indexes
+            WHERE schemaname = 'public' AND indexname = 'uq_trial_claims_school_id'
+          ) THEN
+            CREATE UNIQUE INDEX uq_trial_claims_school_id ON trial_claims(school_id) WHERE school_id IS NOT NULL;
+          END IF;
+        EXCEPTION WHEN unique_violation THEN
+          -- Legacy duplicate rows exist; leave enforced at application layer
+          NULL;
+        END $$;
+      `;
+      await sql`
         CREATE TABLE IF NOT EXISTS error_reports (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           school_id UUID REFERENCES schools(id) ON DELETE SET NULL,

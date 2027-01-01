@@ -511,7 +511,7 @@ export default function TeacherImportScreen() {
             onPress={() =>
               destMode === 'existing' && paperId
                 ? router.replace({ pathname: '/teacher/paper', params: { examId: String(paperId) } } as any)
-                : router.replace('/teacher/papers' as any)
+                : router.replace('/teacher/(tabs)/papers' as any)
             }
           />
         ) : parsed.length > 0 ? (

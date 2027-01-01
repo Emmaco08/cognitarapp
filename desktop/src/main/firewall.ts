@@ -163,15 +163,18 @@ export async function allowWindowsFirewall(
   }
 
   // Otherwise request a single UAC elevation via PowerShell Start-Process -Verb RunAs
+  // Quote the entire key=value token so PowerShell passes a single Windows-quoted argv item to netsh.exe
+  const escapedPortRule = rulePort.replace(/'/g, "''");
+  const escapedProgramRule = PROGRAM_RULE_NAME.replace(/'/g, "''");
   const psScriptLines = [
-    `netsh advfirewall firewall delete rule name='${rulePort}' | Out-Null`,
-    `netsh advfirewall firewall add rule name='${rulePort}' dir=in action=allow protocol=TCP localport=${safePort} enable=yes profile=any | Out-Null`,
+    `& netsh.exe advfirewall firewall delete rule 'name=${escapedPortRule}' | Out-Null`,
+    `& netsh.exe advfirewall firewall add rule 'name=${escapedPortRule}' dir=in action=allow protocol=TCP localport=${safePort} enable=yes profile=any | Out-Null`,
   ];
   if (enginePath) {
     const escapedPath = enginePath.replace(/'/g, "''");
     psScriptLines.push(
-      `netsh advfirewall firewall delete rule name='${PROGRAM_RULE_NAME}' | Out-Null`,
-      `netsh advfirewall firewall add rule name='${PROGRAM_RULE_NAME}' dir=in action=allow program='${escapedPath}' enable=yes profile=any protocol=TCP | Out-Null`
+      `& netsh.exe advfirewall firewall delete rule 'name=${escapedProgramRule}' | Out-Null`,
+      `& netsh.exe advfirewall firewall add rule 'name=${escapedProgramRule}' dir=in action=allow 'program=${escapedPath}' enable=yes profile=any protocol=TCP | Out-Null`
     );
   }
   const encodedInner = Buffer.from(psScriptLines.join("; "), "utf16le").toString("base64");

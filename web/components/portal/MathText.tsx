@@ -69,18 +69,76 @@ function hasMathSyntax(text: string): boolean {
   return /\$\$[\s\S]+?\$\$|\$[^$]+?\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]/.test(text);
 }
 
+const ALLOWED_RICH_TAGS = new Set([
+  "b", "strong", "i", "em", "u", "s", "sub", "sup", "br", "hr",
+  "p", "div", "span", "ul", "ol", "li", "code", "pre", "blockquote",
+  "table", "thead", "tbody", "tr", "th", "td", "img",
+]);
+const VOID_RICH_TAGS = new Set(["br", "hr", "img"]);
+const SAFE_IMG_SRC_RE =
+  /^(?:https:\/\/[^\s"'<>]+|\/(?!\/)[^\s"'<>]+|data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+)$/i;
+
+function escapeHtmlAttr(val: string): string {
+  return val
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function escapeHtmlTag(raw: string): string {
+  return raw.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 /**
- * Strips dangerous tags/attributes from synced HTML snippets while preserving
- * benign formatting tags (span, sup, sub, b, strong, i, em, u, br, p, table, img data/https).
+ * Strict allowlist HTML sanitizer for synced rich-text/question snippets.
+ * Eliminates XSS vectors (svg, img onerror, style, script, javascript: URLs, etc.)
+ * while preserving benign formatting tags and safe raster image embeds.
  */
 function sanitizeRichText(raw: string): string {
-  return String(raw || "")
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<style[\s\S]*?<\/style>/gi, "")
-    .replace(/<(iframe|object|embed|form|input|button)[^>]*>[\s\S]*?<\/\1>/gi, "")
-    .replace(/<(iframe|object|embed|input)[^>]*\/?>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/javascript\s*:/gi, "");
+  const withoutDangerousBlocks = String(raw || "")
+    .replace(/<(script|style|svg|math|iframe|object|embed|form|template|noscript)\b[\s\S]*?<\/\1>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "");
+
+  return withoutDangerousBlocks.replace(/<\/?([a-zA-Z][a-zA-Z0-9:-]*)(\s[^>]*)?\/?>/g, (full, rawTag, rawAttrs = "") => {
+    const tag = String(rawTag || "").toLowerCase();
+    if (!ALLOWED_RICH_TAGS.has(tag)) {
+      return escapeHtmlTag(full);
+    }
+    const isClosing = full.startsWith("</");
+    if (isClosing) {
+      return VOID_RICH_TAGS.has(tag) ? "" : `</${tag}>`;
+    }
+
+    const keptAttrs: string[] = [];
+    const attrRe = /([a-zA-Z][a-zA-Z0-9:-]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+    let m: RegExpExecArray | null;
+    while ((m = attrRe.exec(String(rawAttrs || ""))) !== null) {
+      const attrName = m[1].toLowerCase();
+      const attrVal = (m[2] ?? m[3] ?? m[4] ?? "").trim();
+      if (attrName === "class") {
+        const cleanClass = attrVal.replace(/[^a-zA-Z0-9 _-]/g, "").trim();
+        if (cleanClass) keptAttrs.push(`class="${escapeHtmlAttr(cleanClass)}"`);
+      } else if (tag === "img" && attrName === "src") {
+        const normalizedSrc = attrVal.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+        if (SAFE_IMG_SRC_RE.test(normalizedSrc)) {
+          keptAttrs.push(`src="${escapeHtmlAttr(normalizedSrc)}"`);
+        }
+      } else if (tag === "img" && attrName === "alt") {
+        keptAttrs.push(`alt="${escapeHtmlAttr(attrVal.slice(0, 200))}"`);
+      } else if ((tag === "td" || tag === "th") && (attrName === "colspan" || attrName === "rowspan")) {
+        const n = Math.max(1, Math.min(20, Number.parseInt(attrVal, 10) || 1));
+        keptAttrs.push(`${attrName}="${n}"`);
+      }
+    }
+
+    if (tag === "img" && !keptAttrs.some((a) => a.startsWith("src="))) {
+      return "";
+    }
+    const attrStr = keptAttrs.length ? ` ${keptAttrs.join(" ")}` : "";
+    return VOID_RICH_TAGS.has(tag) ? `<${tag}${attrStr} />` : `<${tag}${attrStr}>`;
+  });
 }
 
 function decodeHtmlEntitiesForMath(expr: string): string {

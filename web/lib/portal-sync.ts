@@ -384,6 +384,34 @@ export async function syncSqliteBufferToOnlinePortal(params: {
         };
       });
 
+    const existingPortalTeachers = (await sql`
+      SELECT local_id, username
+      FROM portal_teachers
+      WHERE school_id = ${schoolId}::uuid
+    `) as Array<Record<string, any>>;
+    const existingTeacherByUname = new Map<string, number>();
+    for (const row of existingPortalTeachers) {
+      const uLow = String(row.username || "").trim().toLowerCase();
+      const lid = Number(row.local_id || 0);
+      if (uLow && lid > 0) existingTeacherByUname.set(uLow, lid);
+    }
+    for (const t of cleanTeachers) {
+      const uLow = String(t.username || "").trim().toLowerCase();
+      const prevLid = existingTeacherByUname.get(uLow);
+      if (prevLid && prevLid !== t.local_id) {
+        await sql`
+          UPDATE portal_exams
+          SET teacher_local_id = ${t.local_id}
+          WHERE school_id = ${schoolId}::uuid AND teacher_local_id = ${prevLid}
+        `;
+        await sql`
+          DELETE FROM portal_teachers
+          WHERE school_id = ${schoolId}::uuid AND local_id = ${prevLid}
+        `;
+        existingTeacherByUname.set(uLow, t.local_id);
+      }
+    }
+
     for (const batch of chunkArray(cleanTeachers, 250)) {
       await sql`
         INSERT INTO portal_teachers (
@@ -459,22 +487,32 @@ export async function syncSqliteBufferToOnlinePortal(params: {
         };
       });
 
-    // Prune stale offline-synced synthetic pending rows whose username is now approved in Desktop students
-    if (approvedLower.size > 0) {
-      const stalePendingIds: number[] = [];
-      for (const [uLow, ex] of existingStuByUname.entries()) {
-        if (ex.status === "pending" && !ex.created_online && approvedLower.has(uLow)) {
-          stalePendingIds.push(ex.local_id);
-        }
-      }
-      if (stalePendingIds.length) {
+    // Reconcile any existing portal_students row with same LOWER(username) but different local_id (e.g., created online or stale pending)
+    for (const st of cleanStudents) {
+      const uLow = st.username.toLowerCase();
+      const ex = existingStuByUname.get(uLow);
+      if (ex && ex.local_id !== st.local_id) {
+        await sql`
+          UPDATE portal_attempts
+          SET student_local_id = ${st.local_id}
+          WHERE school_id = ${schoolId}::uuid
+            AND student_local_id = ${ex.local_id}
+            AND NOT EXISTS (
+              SELECT 1 FROM portal_attempts pa2
+              WHERE pa2.school_id = portal_attempts.school_id
+                AND pa2.exam_local_id = portal_attempts.exam_local_id
+                AND pa2.student_local_id = ${st.local_id}
+            )
+        `;
         await sql`
           DELETE FROM portal_students
-          WHERE school_id = ${schoolId}::uuid
-            AND local_id = ANY(${stalePendingIds}::int[])
-            AND status = 'pending'
-            AND created_online = FALSE
+          WHERE school_id = ${schoolId}::uuid AND local_id = ${ex.local_id}
         `;
+        existingStuByUname.set(uLow, {
+          local_id: st.local_id,
+          status: st.status,
+          created_online: false,
+        });
       }
     }
 
@@ -682,13 +720,15 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           mappedSubjLid != null && portalSubjectNameByLocalId.has(mappedSubjLid)
             ? portalSubjectNameByLocalId.get(mappedSubjLid)!
             : rawSubjTag;
-        let stdCfgObj: Record<string, unknown> | null = null;
+        let stdCfgObj: Record<string, unknown> = {};
         if (ex.std_config_json) {
           try {
             const parsed = typeof ex.std_config_json === "string" ? JSON.parse(ex.std_config_json) : ex.std_config_json;
-            if (parsed && typeof parsed === "object") stdCfgObj = parsed as Record<string, unknown>;
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              stdCfgObj = parsed as Record<string, unknown>;
+            }
           } catch {
-            stdCfgObj = null;
+            stdCfgObj = {};
           }
         }
         return {
@@ -731,7 +771,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           x.specialisation, x.subject_tag, x.subject_local_id, x.max_warnings, x.calculator_type, x.deactivated,
           x.result_release_policy, x.results_released, x.anti_cheating_profile,
           x.difficulty_balance_mode, x.difficulty_mix_easy, x.difficulty_mix_medium, x.difficulty_mix_hard,
-          x.exam_body, x.std_config_json,
+          x.exam_body, COALESCE(x.std_config_json, '{}'::jsonb),
           FALSE, NOW()
         FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
           AS x(
@@ -761,7 +801,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           difficulty_mix_medium = EXCLUDED.difficulty_mix_medium,
           difficulty_mix_hard = EXCLUDED.difficulty_mix_hard,
           exam_body = EXCLUDED.exam_body,
-          std_config_json = EXCLUDED.std_config_json,
+          std_config_json = COALESCE(EXCLUDED.std_config_json, '{}'::jsonb),
           updated_at = NOW()
         WHERE portal_exams.created_online = FALSE
       `;

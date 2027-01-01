@@ -705,25 +705,25 @@ function downloadSingleSegment(
           // Copy slice if subarray or queue sequential offset write on fd
           const copy = Buffer.from(slice);
           writeChain = writeChain.then(() => {
-            if (settled) return;
+            if (settled || isCanceled(signal)) return;
             return writeBufferAtOffset(fd, copy, targetPos);
           });
           writeChain.catch((wErr) => {
             req.destroy();
-            fail(wErr instanceof Error ? wErr : new Error(String(wErr)));
+            failWithDrain(wErr instanceof Error ? wErr : new Error(String(wErr)));
           });
         });
 
-        res.on("error", (err) => fail(err));
+        res.on("error", (err) => failWithDrain(err));
 
         res.on("end", () => {
           if (settled) return;
           clearStall();
           if (isCanceled(signal)) {
-            return fail(new Error("DOWNLOAD_CANCELED"));
+            return failWithDrain(new Error("DOWNLOAD_CANCELED"));
           }
           if (received !== expectedLen) {
-            return fail(
+            return failWithDrain(
               new Error(`Truncated segment ${start}-${end}: got ${received} of ${expectedLen} bytes.`)
             );
           }
@@ -734,14 +734,36 @@ function downloadSingleSegment(
               signal?.removeEventListener("abort", onAbort);
               resolve();
             })
-            .catch((wErr) => fail(wErr instanceof Error ? wErr : new Error(String(wErr))));
+            .catch((wErr) => failWithDrain(wErr instanceof Error ? wErr : new Error(String(wErr))));
         });
       }
     );
 
+    const failWithDrain = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearStall();
+      signal?.removeEventListener("abort", onAbort);
+      try {
+        req.destroy();
+      } catch {
+        // ignore
+      }
+      // Wait for any already-dispatched libuv rawFs.write(fd, ...) to complete before settling
+      // so the caller never closes fd while a worker write is still in flight.
+      writeChain
+        .catch(() => {})
+        .finally(() => {
+          if (received > 0) {
+            onBytesDelta(-received);
+          }
+          reject(err);
+        });
+    };
+
     const onAbort = () => {
       req.destroy(new Error("DOWNLOAD_CANCELED"));
-      fail(new Error("DOWNLOAD_CANCELED"));
+      failWithDrain(new Error("DOWNLOAD_CANCELED"));
     };
     signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -759,8 +781,8 @@ function downloadSingleSegment(
 
     req.on("error", (err) => {
       if (settled) return;
-      if (isCanceled(signal)) return fail(new Error("DOWNLOAD_CANCELED"));
-      fail(err);
+      if (isCanceled(signal)) return failWithDrain(new Error("DOWNLOAD_CANCELED"));
+      failWithDrain(err);
     });
   });
 }
@@ -773,7 +795,7 @@ export async function fastDownloadFile(options: FastDownloadOptions): Promise<Fa
   const {
     url,
     destPath,
-    userAgent = "CogniTara-Studio-Updater/2.28.1",
+    userAgent = "CogniTara-Studio-Updater/2.28.2",
     minBytes = 64 * 1024,
     minParallelBytes = 256 * 1024,
     maxRetriesPerSegment = 3,
@@ -975,7 +997,12 @@ export async function fastDownloadFile(options: FastDownloadOptions): Promise<Fa
             }
             if (err instanceof SignedUrlExpiredError && attempt < maxRetriesPerSegment) {
               attempt++;
-              await refreshActiveUrl();
+              try {
+                await refreshActiveUrl();
+              } catch (refreshErr) {
+                localAbort.abort();
+                throw refreshErr;
+              }
               continue;
             }
             attempt++;
@@ -989,9 +1016,18 @@ export async function fastDownloadFile(options: FastDownloadOptions): Promise<Fa
       }
     };
 
+    const workerPromises = Array.from({ length: concurrency }, () => worker());
     try {
-      await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      const results = await Promise.allSettled(workerPromises);
+      const firstRejected = results.find(
+        (r): r is PromiseRejectedResult => r.status === "rejected"
+      );
+      if (firstRejected) {
+        throw firstRejected.reason;
+      }
     } finally {
+      localAbort.abort();
+      await Promise.allSettled(workerPromises);
       signal?.removeEventListener("abort", forwardExternalAbort);
     }
 
@@ -1029,24 +1065,29 @@ export async function fastDownloadFile(options: FastDownloadOptions): Promise<Fa
     cleanupPart();
 
     if (fallBackToSingle && !isCanceled(signal)) {
-      const single = await downloadSingleStream(
-        activeUrl,
-        partPath,
-        userAgent,
-        minBytes,
-        stallTimeoutMs,
-        signal,
-        onProgress
-      );
-      if (rawFs.existsSync(destPath)) rawFs.unlinkSync(destPath);
-      rawFs.renameSync(partPath, destPath);
-      return {
-        path: destPath,
-        sha256: single.sha256,
-        size: single.size,
-        parallelUsed: false,
-        connectionsUsed: 1,
-      };
+      try {
+        const single = await downloadSingleStream(
+          activeUrl,
+          partPath,
+          userAgent,
+          minBytes,
+          stallTimeoutMs,
+          signal,
+          onProgress
+        );
+        if (rawFs.existsSync(destPath)) rawFs.unlinkSync(destPath);
+        rawFs.renameSync(partPath, destPath);
+        return {
+          path: destPath,
+          sha256: single.sha256,
+          size: single.size,
+          parallelUsed: false,
+          connectionsUsed: 1,
+        };
+      } catch (singleErr) {
+        cleanupPart();
+        throw singleErr;
+      }
     }
 
     throw err;

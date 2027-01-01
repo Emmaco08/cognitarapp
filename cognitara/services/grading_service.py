@@ -328,7 +328,7 @@ def finalize_regular_exam_attempt(attempt_id, conn=None, force_submit=0, auto_su
                 time_spent = int(time_data.get(f"time_{q_dict['id']}", 0))
             except Exception:
                 pass
-            is_correct = 1 if (user_ans and user_ans == q_dict["answer"]) else 0
+            is_correct = 1 if (user_ans is not None and str(user_ans).strip() != "" and str(user_ans).strip() == str(q_dict["answer"] or "").strip()) else 0
             if is_correct:
                 score += 1
             try:
@@ -374,13 +374,27 @@ def finalize_regular_exam_attempt(attempt_id, conn=None, force_submit=0, auto_su
             results_released = 1
 
         f_submit = 1 if force_submit else 0
-        conn.execute("""
-            UPDATE scores SET 
-            score=?, total=?, percentage=?, grade_label=?, grade_remark=?, results_released=?,
-            status='completed', end_time=CURRENT_TIMESTAMP, remaining_time=0, is_paused=0, 
-            force_submit=?, auto_submitted_reason=?
-            WHERE id=?
-        """, (score, total, percentage, grade_label, grade_remark, results_released, f_submit, auto_submitted_reason, attempt_id))
+        score_cols = {row[1] for row in conn.execute("PRAGMA table_info(scores)").fetchall()}
+        set_clauses = ["score=?", "total=?", "status='completed'"]
+        params = [score, total]
+        for col, val in (
+            ("percentage", percentage),
+            ("grade_label", grade_label),
+            ("grade_remark", grade_remark),
+            ("results_released", results_released),
+            ("submitted", 1),
+            ("remaining_time", 0),
+            ("is_paused", 0),
+            ("force_submit", f_submit),
+            ("auto_submitted_reason", auto_submitted_reason),
+        ):
+            if col in score_cols:
+                set_clauses.append(f"{col}=?")
+                params.append(val)
+        if "end_time" in score_cols:
+            set_clauses.append("end_time=CURRENT_TIMESTAMP")
+        params.append(attempt_id)
+        conn.execute(f"UPDATE scores SET {', '.join(set_clauses)} WHERE id=?", tuple(params))
         conn.commit()
         updated = conn.execute("SELECT * FROM scores WHERE id=?", (attempt_id,)).fetchone()
         return dict(updated) if updated else None
@@ -445,7 +459,7 @@ def finalize_ce_exam_attempt(attempt_id, conn=None, force_submit=0, auto_submitt
             except Exception:
                 t_spent = 0
                 
-            if user_ans and user_ans == aq["answer"]:
+            if user_ans is not None and str(user_ans).strip() != "" and str(user_ans).strip() == str(aq["answer"] or "").strip():
                 score += 1
                 conn.execute("""
                     UPDATE ce_attempt_questions 
@@ -478,12 +492,26 @@ def finalize_ce_exam_attempt(attempt_id, conn=None, force_submit=0, auto_submitt
         submission_status = ('approved' if passed else 'rejected') if direct_submit else 'pending'
 
         f_submit = 1 if force_submit else 0
-        conn.execute("""
-            UPDATE ce_attempts SET 
-            score=?, total=?, percentage=?, passed=?, grade_label=?, grade_remark=?, status=?,
-            completed_at=CURRENT_TIMESTAMP, is_paused=0, force_submit=?, auto_submitted_reason=?, remaining_time=0
-            WHERE id=?
-        """, (score, total, percentage, passed, grade_label, grade_remark, submission_status, f_submit, auto_submitted_reason, attempt_id))
+        ce_cols = {row[1] for row in conn.execute("PRAGMA table_info(ce_attempts)").fetchall()}
+        set_clauses = ["score=?", "total=?", "status=?"]
+        params = [score, total, submission_status]
+        for col, val in (
+            ("percentage", percentage),
+            ("passed", passed),
+            ("grade_label", grade_label),
+            ("grade_remark", grade_remark),
+            ("is_paused", 0),
+            ("force_submit", f_submit),
+            ("auto_submitted_reason", auto_submitted_reason),
+            ("remaining_time", 0),
+        ):
+            if col in ce_cols:
+                set_clauses.append(f"{col}=?")
+                params.append(val)
+        if "completed_at" in ce_cols:
+            set_clauses.append("completed_at=CURRENT_TIMESTAMP")
+        params.append(attempt_id)
+        conn.execute(f"UPDATE ce_attempts SET {', '.join(set_clauses)} WHERE id=?", tuple(params))
         conn.commit()
         updated = conn.execute("SELECT * FROM ce_attempts WHERE id=?", (attempt_id,)).fetchone()
         return dict(updated) if updated else None

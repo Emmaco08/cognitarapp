@@ -28,8 +28,8 @@ function AdminCloudHubInner() {
     try {
       const [ctrlRes, accRes, payRes, bkRes] = await Promise.all([
         fetch("/api/v1/portal/control", { credentials: "include" }),
-        fetch("/api/v1/account/me", { credentials: "include" }),
-        fetch("/api/v1/account/payments", { credentials: "include" }),
+        fetch("/api/v1/auth/me", { credentials: "include" }),
+        fetch("/api/v1/payments/history", { credentials: "include" }),
         fetch("/api/v1/backups", { credentials: "include" }),
       ]);
       if (ctrlRes.status === 401 || ctrlRes.status === 403) {

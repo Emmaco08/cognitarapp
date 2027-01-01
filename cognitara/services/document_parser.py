@@ -393,16 +393,20 @@ def extract_docx_content(file_bytes: bytes) -> Dict[str, Any]:
         image_cache: Dict[str, Optional[str]] = {}
 
         def _get_media_data_url(rid: str) -> Optional[str]:
+            import posixpath
+
             if rid in image_cache:
                 return image_cache[rid]
             target = rels.get(rid, "")
             if not target:
                 image_cache[rid] = None
                 return None
-            norm = target.lstrip("/")
-            if not norm.startswith("word/"):
-                norm = "word/" + norm
-            if norm not in zf.namelist():
+            clean_target = target.replace("\\", "/")
+            if clean_target.startswith("/"):
+                norm = posixpath.normpath(clean_target.lstrip("/"))
+            else:
+                norm = posixpath.normpath(posixpath.join("word", clean_target))
+            if norm.startswith("..") or norm not in zf.namelist():
                 image_cache[rid] = None
                 return None
             data_url = _compress_image_to_data_url(zf.read(norm))
@@ -559,11 +563,44 @@ def extract_docx_content(file_bytes: bytes) -> Dict[str, Any]:
     }
 
 
+def _strip_rtf_destination_groups(text: str) -> str:
+    """Remove nested RTF destination groups like fonttbl, colortbl, stylesheet, info, pict."""
+    destinations = ("fonttbl", "colortbl", "stylesheet", "info", "pict", "header", "footer", "listtable")
+    out: List[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] == "{":
+            # Peek ahead after '{' and optional '\*'
+            head = text[i + 1 : i + 40].lstrip()
+            if head.startswith("\\*"):
+                head = head[2:].lstrip()
+            is_skip = any(head.lower().startswith("\\" + d) for d in destinations)
+            if is_skip:
+                depth = 1
+                j = i + 1
+                while j < n and depth > 0:
+                    ch = text[j]
+                    if ch == "\\" and j + 1 < n:
+                        j += 2
+                        continue
+                    if ch == "{":
+                        depth += 1
+                    elif ch == "}":
+                        depth -= 1
+                    j += 1
+                i = j
+                continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
 def strip_rtf(raw_bytes: bytes) -> str:
     """Lightweight RTF-to-plain-text stripper for older teacher `.rtf` exam files."""
     text = raw_bytes.decode("latin-1", errors="replace")
-    # Remove header groups like fonttbl, colortbl, stylesheet, info
-    text = re.sub(r"\{\\\*?[^{}]*(?:fonttbl|colortbl|stylesheet|info|pict)[^{}]*\}", "", text, flags=re.IGNORECASE)
+    # Remove nested header groups like fonttbl, colortbl, stylesheet, info, pict
+    text = _strip_rtf_destination_groups(text)
     text = re.sub(r"\\par[d]?\b ?", "\n", text)
     text = re.sub(r"\\line\b ?", "\n", text)
     text = re.sub(r"\\tab\b ?", "   ", text)
@@ -760,14 +797,18 @@ def resolve_answer_letter(raw: str, o1: str, o2: str, o3: str, o4: str) -> str:
         return "C"
     if up in ("D", "4"):
         return "D"
+    # Match exact option text BEFORE leading-letter regex so answers like "A cell wall" or "C programming" resolve accurately
+    low = s.lower()
+    low_clean = clean.lower()
+    for letter, opt in (("A", o1), ("B", o2), ("C", o3), ("D", o4)):
+        if opt:
+            opt_low = opt.strip().lower()
+            if low == opt_low or low_clean == opt_low:
+                return letter
     # Check leading letter like "B. Mitochondria" or "(C) 16"
     m = re.match(r"^\(?([A-D])\)?[\.\):\-\s]+", up)
     if m:
         return m.group(1)
-    low = s.lower()
-    for letter, opt in (("A", o1), ("B", o2), ("C", o3), ("D", o4)):
-        if opt and low == opt.strip().lower():
-            return letter
     return ""
 
 
@@ -836,22 +877,43 @@ def parse_exam_text(
 
     raw_lines = raw_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
-    # First pass: locate any end-of-document Answer Key block
+    # First pass: locate any Answer Key block(s) without discarding trailing sections/questions
     answer_key_map: Dict[int, str] = {}
-    key_start_idx: Optional[int] = None
-    for idx, ln in enumerate(raw_lines):
-        if RE_ANSWER_KEY_HEADER.match(ln.strip()):
-            key_start_idx = idx
-            break
+    skip_key_indices: set[int] = set()
+    idx = 0
+    total_raw = len(raw_lines)
+    while idx < total_raw:
+        if RE_ANSWER_KEY_HEADER.match(raw_lines[idx].strip()):
+            skip_key_indices.add(idx)
+            j = idx + 1
+            while j < total_raw:
+                stripped = raw_lines[j].strip()
+                if not stripped:
+                    skip_key_indices.add(j)
+                    j += 1
+                    continue
+                if RE_SECTION_HEADER.match(stripped):
+                    break
+                key_matches = list(RE_KEY_PAIR.finditer(stripped))
+                if key_matches:
+                    for m in key_matches:
+                        answer_key_map[int(m.group(1))] = m.group(2).upper()
+                    skip_key_indices.add(j)
+                    j += 1
+                    continue
+                # Stop if a real question stem begins (non-key numbered line)
+                if RE_QUESTION_START.match(stripped) and not RE_KEY_PAIR.search(stripped):
+                    break
+                # Stop if option lines appear (we exited the key block)
+                if re.match(r"^\(?[A-Da-d][\.\)]\s+\S", stripped):
+                    break
+                skip_key_indices.add(j)
+                j += 1
+            idx = j
+            continue
+        idx += 1
 
-    if key_start_idx is not None:
-        key_blob = "\n".join(raw_lines[key_start_idx + 1:])
-        for m in RE_KEY_PAIR.finditer(key_blob):
-            qnum = int(m.group(1))
-            answer_key_map[qnum] = m.group(2).upper()
-        parse_lines = raw_lines[:key_start_idx]
-    else:
-        parse_lines = raw_lines
+    parse_lines = [ln for i, ln in enumerate(raw_lines) if i not in skip_key_indices]
 
     questions: List[Dict[str, Any]] = []
     current_section = default_section

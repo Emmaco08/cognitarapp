@@ -323,10 +323,11 @@ export default function AdminSchoolSettingsPage() {
                 <div className="tc-form-row2">
                   <div className="tc-field">
                     <label className="tc-label">Anti-Cheating Strictness</label>
-                    <select className="tc-select" value={antiCheat} onChange={(e) => setAntiCheat(e.target.value)}>
+                    <select className="tc-select" value={antiCheat === "high" ? "strict" : antiCheat} onChange={(e) => setAntiCheat(e.target.value)}>
+                      <option value="none">None (Disabled)</option>
                       <option value="low">Low (Focus notices only)</option>
                       <option value="medium">Medium (Tab &amp; Copy protection)</option>
-                      <option value="high">High (Strict warning threshold)</option>
+                      <option value="strict">Strict (Maximum proctoring enforcement)</option>
                     </select>
                   </div>
                   <div className="tc-field">

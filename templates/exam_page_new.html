@@ -1202,11 +1202,21 @@
     let examLocked = false;
     let timerInterval;
     let duration;
+    let serverRemainingTime = parseInt("{{ remaining_time }}", 10);
     let sections = [];
     let currentSection = 0;
     let isPaused = false;
     let pauseCheckInterval = null;
     let isRestoring = false; // true while loadFullStateFromBackend is running
+
+    function escapeHtml(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
 
     // ============ KATEX MATH RENDERING ============
     function renderMathInPage(target) {
@@ -1563,7 +1573,7 @@
         else if (type === 'info') icon = '<i class="fas fa-info-circle"></i>';
         else if (type === 'danger') icon = '<i class="fas fa-times-circle"></i>';
         toastEl.className = `toast-custom ${type}`;
-        toastEl.innerHTML = `<div class="toast-icon ${type}">${icon}</div><div class="toast-message">${message}</div><button class="toast-close" onclick="this.parentElement.remove()"><i class="fas fa-times"></i></button>`;
+        toastEl.innerHTML = `<div class="toast-icon ${type}">${icon}</div><div class="toast-message">${escapeHtml(message)}</div><button class="toast-close" onclick="this.parentElement.remove()"><i class="fas fa-times"></i></button>`;
         toastContainer.appendChild(toastEl);
         setTimeout(() => { if (toastEl && toastEl.remove) toastEl.remove(); }, 4000);
     }
@@ -1631,13 +1641,12 @@
         if (isPaused) return;
         let timer = document.getElementById('timer');
         let timerContainer = document.getElementById('timerContainer');
-        const serverInitialTime = parseInt("{{ remaining_time }}", 10);
         const fallbackDuration = (parseInt("{{ exam.duration }}", 10) || 0) * 60;
         const rawSaved = sessionStorage.getItem(`exam_time_${ATTEMPT_ID}`);
         const parsedSaved = rawSaved !== null ? parseInt(rawSaved, 10) : NaN;
         const hasValidSaved = Number.isFinite(parsedSaved) && parsedSaved >= 0 && !examLocked;
-        if (Number.isFinite(serverInitialTime) && serverInitialTime >= 0) {
-            duration = hasValidSaved ? Math.min(serverInitialTime, parsedSaved) : serverInitialTime;
+        if (Number.isFinite(serverRemainingTime) && serverRemainingTime >= 0) {
+            duration = hasValidSaved ? Math.min(serverRemainingTime, parsedSaved) : serverRemainingTime;
         } else if (hasValidSaved) {
             duration = parsedSaved;
         } else if (!Number.isFinite(duration) || duration <= 0) {
@@ -1818,11 +1827,15 @@
 
             // Sync the local timer if the admin added or subtracted time
             if (data.remaining_time !== undefined && data.remaining_time !== null) {
-                // Only update if the database time is significantly different (admin changed it)
-                if (Math.abs(data.remaining_time - duration) > 20) {
-                    duration = data.remaining_time;
-                    sessionStorage.setItem(`exam_time_${ATTEMPT_ID}`, duration);
-                    showToast("Your exam time has been adjusted by the administrator.", "info");
+                const parsedServerRem = parseInt(data.remaining_time, 10);
+                if (Number.isFinite(parsedServerRem) && parsedServerRem >= 0) {
+                    serverRemainingTime = parsedServerRem;
+                    // Only toast/jump if the database time is significantly different (admin changed it)
+                    if (Math.abs(parsedServerRem - duration) > 20) {
+                        duration = parsedServerRem;
+                        sessionStorage.setItem(`exam_time_${ATTEMPT_ID}`, String(duration));
+                        showToast("Your exam time has been adjusted by the administrator.", "info");
+                    }
                 }
             }
             // Sync the local warnings if the admin reset them
@@ -1865,19 +1878,6 @@
         document.getElementById('pausedOverlay').classList.remove('show');
         startTimer();
     }
-    // Ctrl+Q for teacher pause
-    document.addEventListener('keydown', function(e) {
-        if (e.ctrlKey && e.key === 'q') {
-            e.preventDefault();
-            if (!isPaused) {
-                fetch(`/teacher/pause_exam/${ATTEMPT_ID}`, { method: 'POST' })
-                    .then(() => checkPauseStatus());
-            } else {
-                fetch(`/teacher/resume_exam/${ATTEMPT_ID}`, { method: 'POST' })
-                    .then(() => checkPauseStatus());
-            }
-        }
-    });
 
     // ============ SAVE/LOAD LOCAL STATE ============
     function saveExamState() {
@@ -1955,8 +1955,12 @@
                 }
                 
                 if (data.remaining_time !== undefined && data.remaining_time !== null) {
-                    duration = parseInt(data.remaining_time);
-                    sessionStorage.setItem(`exam_time_${ATTEMPT_ID}`, duration);
+                    const parsedRem = parseInt(data.remaining_time, 10);
+                    if (Number.isFinite(parsedRem) && parsedRem >= 0) {
+                        duration = parsedRem;
+                        serverRemainingTime = parsedRem;
+                        sessionStorage.setItem(`exam_time_${ATTEMPT_ID}`, String(duration));
+                    }
                 } else if (!duration || isNaN(duration)) {
                     // Safe fallback to template duration just in case
                     duration = parseInt("{{ exam.duration }}") * 60;
@@ -2133,7 +2137,7 @@
         const jump = document.getElementById('nextBlank');
         jump.disabled = answered >= totalQuestions;
         jump.textContent = jump.disabled ? 'All answered' : 'Next unanswered';
-
+        updateSectionProgress();
     }
 
     function updatePaletteHighlight(smooth) { updatePaletteColors(smooth === undefined ? true : smooth); }
@@ -2151,7 +2155,7 @@
         sections = Array.from(sectionMap.values());
         if (sections.length > 0) {
             const tabContainer = document.getElementById('sectionTabs');
-            tabContainer.innerHTML = sections.map((section, idx) => `<button class="section-tab ${idx === currentSection ? 'active' : ''}" onclick="switchToSection(${idx})">${section.name}<span class="section-progress" id="section-progress-${idx}">0/${section.questions.length}</span></button>`).join('');
+            tabContainer.innerHTML = sections.map((section, idx) => `<button class="section-tab ${idx === currentSection ? 'active' : ''}" onclick="switchToSection(${idx})">${escapeHtml(section.name)}<span class="section-progress" id="section-progress-${idx}">0/${section.questions.length}</span></button>`).join('');
         }
     }
 
@@ -2249,8 +2253,9 @@ document.addEventListener('keydown', function(event) {
     // Prevent shortcuts from firing if typing in a text box (like the calculator)
     if ((event.target.tagName === 'INPUT' && event.target.type !== 'radio') || event.target.tagName === 'TEXTAREA') return;
 
-    // Ignore if exam is paused or locked
-    if (typeof examLocked !== 'undefined' && examLocked) return;
+    // Ignore modifier combos (Ctrl/Cmd/Alt) and paused/locked states
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if ((typeof examLocked !== 'undefined' && examLocked) || (typeof isPaused !== 'undefined' && isPaused)) return;
 
     // 1. Left & Right Arrows for Navigation
     if (event.key === 'ArrowRight') {

@@ -17,6 +17,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { ExamQuestion } from '../../src/api';
@@ -514,6 +515,7 @@ function SubjectChip({
 
 export default function ExamSittingScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const { colors, edge, width, reduceMotion, isCompactWidth } = useTheme();
   const showToast = useUiStore((s) => s.showToast);
@@ -616,12 +618,13 @@ export default function ExamSittingScreen() {
   useEffect(() => {
     if (!receipt || routed.current) return;
     routed.current = true;
+    void queryClient.invalidateQueries({ queryKey: ['student-dashboard'] });
     // A late resume can otherwise leave the timer warning covering the receipt.
     const ui = useUiStore.getState();
     if (ui.toastMessage === FINAL_MINUTE_NOTICE) ui.clearToast();
     setNextNavIntent('tab');
     router.replace('/student/finished' as any);
-  }, [receipt, router]);
+  }, [queryClient, receipt, router]);
 
   const submitExpired = useCallback(() => {
     nextRetry.current = Date.now() + 12000;

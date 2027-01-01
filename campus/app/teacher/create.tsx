@@ -27,7 +27,7 @@ import { RiseView } from '../../src/motion/v11Motion';
 
 const CALC_LABELS = ['None', 'Simple', 'Scientific'] as const;
 const RELEASE_LABELS = ['Hold for review', 'Release after submission'] as const;
-const ANTI_CHEAT_PROFILES = ['Standard (Medium)', 'Strict', 'Relaxed'] as const;
+const ANTI_CHEAT_PROFILES = ['Standard (Medium)', 'Strict', 'Low', 'Off (None)'] as const;
 
 function calcLabelFromType(type?: string | null): (typeof CALC_LABELS)[number] {
   const t = String(type || '').toLowerCase();
@@ -42,16 +42,18 @@ function calcTypeFromLabel(label: string): 'none' | 'basic' | 'scientific' {
   return 'none';
 }
 
-function profileFromLabel(label: string): 'strict' | 'medium' | 'relaxed' {
+function profileFromLabel(label: string): 'strict' | 'medium' | 'low' | 'none' {
   if (label === 'Strict') return 'strict';
-  if (label === 'Relaxed') return 'relaxed';
+  if (label === 'Low') return 'low';
+  if (label === 'Off (None)') return 'none';
   return 'medium';
 }
 
 function labelFromProfile(profile?: string | null): (typeof ANTI_CHEAT_PROFILES)[number] {
   const p = String(profile || '').toLowerCase();
-  if (p === 'strict') return 'Strict';
-  if (p === 'relaxed') return 'Relaxed';
+  if (p === 'strict' || p === 'high') return 'Strict';
+  if (p === 'low' || p === 'relaxed') return 'Low';
+  if (p === 'none' || p === 'off') return 'Off (None)';
   return 'Standard (Medium)';
 }
 
@@ -182,7 +184,7 @@ export default function TeacherCreateExamScreen() {
 
     const calcType = calcTypeFromLabel(calcLabel);
     const immediate = releaseLabel === RELEASE_LABELS[1];
-    const specialisation = track === 'General' ? 'All' : track;
+    const specialisation = track || 'General';
     const antiCheating = profileFromLabel(antiCheatLabel);
 
     setSaving(true);

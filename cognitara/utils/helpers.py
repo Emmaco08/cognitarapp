@@ -94,11 +94,14 @@ class SafeMathEvaluator:
         if open_count > 0:
             expr += ')' * open_count
             
-        expr = expr.replace("×", "*").replace("÷", "/").replace("^", "**")
+        expr = expr.replace("×", "*").replace("÷", "/").replace("−", "-").replace("^", "**")
+        expr = expr.replace("sin⁻¹(", "asin(").replace("cos⁻¹(", "acos(").replace("tan⁻¹(", "atan(")
+        expr = expr.replace("arcsin(", "asin(").replace("arccos(", "acos(").replace("arctan(", "atan(")
         expr = expr.replace("√", "sqrt").replace("∛", "cbrt")
         expr = expr.replace("π", "pi")
         expr = expr.replace("x²", "**2").replace("xʸ", "**").replace("x³", "**3")
         expr = re.sub(r'(\d+(?:\.\d+)?)%', r'(\1/100)', expr)
+        expr = re.sub(r'(\d+)!', r'factorial(\1)', expr)
         
         funcs = cls.FUNCS_RAD if angle_unit == 'rad' else cls.FUNCS
         tree = ast.parse(expr, mode='eval')
@@ -183,6 +186,20 @@ def sanitize_html(html_content):
         strip=True
     )
 
+
+def safe_json_dumps(value):
+    """Serialize JSON safely for inline <script> embedding without script-tag breakout."""
+    import json as _json
+
+    return (
+        _json.dumps(value)
+        .replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
 def get_utc_now():
     """Return naive datetime in UTC matching SQLite CURRENT_TIMESTAMP format."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -222,15 +239,14 @@ def log_action(user_role, username, action, conn):
 
 def compress_image(file, output_path, max_size_kb=None, **kwargs):
     """
-    Saves any uploaded image of unlimited file size / resolution after verifying it is
-    a genuine image with Pillow. Applies EXIF orientation, preserves quality, and safely
-    converts color modes when saving to JPEG.
+    Saves an uploaded raster image after verifying it is a genuine image with Pillow
+    and enforcing a safe decompression-bomb pixel ceiling.
     """
     try:
         from PIL import Image, ImageOps
 
-        # Allow ultra-high-resolution images without DecompressionBombError
-        Image.MAX_IMAGE_PIXELS = None
+        # Enforce a 40MP ceiling to guard against decompression-bomb DoS
+        Image.MAX_IMAGE_PIXELS = 40_000_000
 
         if hasattr(file, 'seek'):
             file.seek(0)

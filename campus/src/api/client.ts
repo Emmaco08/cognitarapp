@@ -124,7 +124,7 @@ function needsWriteConfirmation(path: string): boolean {
   const prefix = '/api/v1/portal/';
   if (!path.startsWith(prefix)) return false;
   const route = path.slice(prefix.length);
-  return confirmedPortalWrites.has(route) || /^exams\/\d+(?:\/questions)?$/.test(route);
+  return confirmedPortalWrites.has(route) || /^exams\/(?:\d+(?:\/questions)?|bulk)$/.test(route);
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {

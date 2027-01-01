@@ -23,8 +23,19 @@ def _recompute_completed_grades(conn, scheme_type="school"):
         return 0
     updated = 0
     if scheme_type == "school":
+        exam_cols = {r[1] for r in conn.execute("PRAGMA table_info(exams)").fetchall()}
+        where_clauses = ["s.status = 'completed'", "s.percentage IS NOT NULL"]
+        if "exam_body" in exam_cols:
+            where_clauses.append("COALESCE(TRIM(e.exam_body), '') = ''")
+        if "grading_scheme_id" in exam_cols:
+            where_clauses.append("e.grading_scheme_id IS NULL")
         rows = conn.execute(
-            "SELECT id, percentage FROM scores WHERE status = 'completed' AND percentage IS NOT NULL"
+            f"""
+            SELECT s.id, s.percentage
+            FROM scores s
+            JOIN exams e ON e.id = s.exam_id
+            WHERE {' AND '.join(where_clauses)}
+            """
         ).fetchall()
         for r in rows:
             g = GradingSchemeValidator.resolve_grade(r["percentage"], rules)
@@ -34,8 +45,17 @@ def _recompute_completed_grades(conn, scheme_type="school"):
             )
             updated += 1
     else:
+        ce_cols = {r[1] for r in conn.execute("PRAGMA table_info(ce_exams)").fetchall()}
+        where_clauses = ["a.status != 'in_progress'", "a.percentage IS NOT NULL"]
+        if "grading_scheme_id" in ce_cols:
+            where_clauses.append("e.grading_scheme_id IS NULL")
         rows = conn.execute(
-            "SELECT id, percentage FROM ce_attempts WHERE status != 'in_progress' AND percentage IS NOT NULL"
+            f"""
+            SELECT a.id, a.percentage
+            FROM ce_attempts a
+            JOIN ce_exams e ON e.id = a.exam_id
+            WHERE {' AND '.join(where_clauses)}
+            """
         ).fetchall()
         for r in rows:
             g = GradingSchemeValidator.resolve_grade(r["percentage"], rules)
@@ -154,15 +174,28 @@ def admin_update_school_logo():
         return jsonify({"ok": False, "error": "Please select an image file for the school logo."}), 400
 
     ext = os.path.splitext(file.filename)[1].lower().lstrip(".")
-    if ext not in ("png", "jpg", "jpeg", "webp", "svg", "gif"):
-        return jsonify({"ok": False, "error": "Unsupported image format. Use PNG, JPG, WebP, or SVG."}), 400
+    if ext not in ("png", "jpg", "jpeg", "webp", "gif"):
+        return jsonify({"ok": False, "error": "Unsupported image format. Use PNG, JPG, WebP, or GIF."}), 400
     if ext == "jpeg":
         ext = "jpg"
+
+    from io import BytesIO
+    from PIL import Image
+
+    raw_bytes = file.read()
+    if not raw_bytes:
+        return jsonify({"ok": False, "error": "Uploaded logo image is empty."}), 400
+    try:
+        with Image.open(BytesIO(raw_bytes)) as img:
+            img.verify()
+    except Exception:
+        return jsonify({"ok": False, "error": "Invalid or corrupted image file."}), 400
 
     logo_filename = f"school_logo.{ext}"
     save_path = get_upload_path(logo_filename)
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
-    file.save(save_path)
+    with open(save_path, "wb") as fh:
+        fh.write(raw_bytes)
 
     conn = get_db_connection()
     try:

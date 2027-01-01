@@ -539,6 +539,22 @@ export async function PATCH(req: NextRequest) {
           { status: 403 }
         );
       }
+      const touchesResultRelease =
+        (typeof body?.results_released === "boolean" && body.results_released !== Boolean(cur.results_released)) ||
+        (typeof body?.result_release_policy === "string" &&
+          body.result_release_policy !== String(cur.result_release_policy || "immediate"));
+      if (touchesResultRelease) {
+        const stRows = await sql`
+          SELECT allow_teacher_release FROM portal_school_settings
+          WHERE school_id = ${session.schoolId}::uuid LIMIT 1
+        `;
+        if (stRows.length && stRows[0].allow_teacher_release === false) {
+          return NextResponse.json(
+            { ok: false, message: "School settings restrict result release changes to administrators." },
+            { status: 403 }
+          );
+        }
+      }
     }
 
     const nextName = typeof body?.name === "string" && body.name.trim() ? body.name.trim().slice(0, 160) : String(cur.name);
@@ -554,7 +570,7 @@ export async function PATCH(req: NextRequest) {
         ? normalizeCalculatorType(body.calculator_type)
         : normalizeCalculatorType(cur.calculator_type);
     const nextPolicy =
-      typeof body?.result_release_policy === "string" && ["immediate", "withheld"].includes(body.result_release_policy)
+      typeof body?.result_release_policy === "string" && ["immediate", "withheld", "inherit"].includes(body.result_release_policy)
         ? body.result_release_policy
         : String(cur.result_release_policy || "immediate");
     const nextReleased =
@@ -590,10 +606,11 @@ export async function PATCH(req: NextRequest) {
     }
     const nextMaxWarn =
       typeof body?.max_warnings === "number" ? Math.max(1, Math.min(20, Math.floor(body.max_warnings))) : Number(cur.max_warnings || 5);
-    const nextProfile =
-      typeof body?.anti_cheating_profile === "string" && ["none", "low", "medium", "strict"].includes(body.anti_cheating_profile)
-        ? body.anti_cheating_profile
-        : String(cur.anti_cheating_profile || "medium");
+    const rawProfile = typeof body?.anti_cheating_profile === "string" ? body.anti_cheating_profile.trim().toLowerCase() : "";
+    const mappedProfile = rawProfile === "high" ? "strict" : rawProfile;
+    const nextProfile = ["none", "low", "medium", "strict"].includes(mappedProfile)
+      ? mappedProfile
+      : String(cur.anti_cheating_profile || "medium");
     const nextRandQ =
       typeof body?.randomize_questions === "boolean" ? body.randomize_questions : Boolean(cur.randomize_questions);
     const nextRandO =
@@ -642,15 +659,22 @@ export async function PATCH(req: NextRequest) {
           SET is_paused = TRUE,
               remaining_time = GREATEST(0, EXTRACT(EPOCH FROM (authoritative_deadline - NOW()))::int),
               updated_at = NOW()
-          WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${localId} AND submitted = FALSE
+          WHERE school_id = ${session.schoolId}::uuid
+            AND exam_local_id = ${localId}
+            AND submitted = FALSE
+            AND is_paused = FALSE
         `;
       } else {
         await sql`
           UPDATE portal_attempts
           SET is_paused = FALSE,
-              authoritative_deadline = NOW() + (GREATEST(60, remaining_time) * INTERVAL '1 second'),
+              resume_requested = FALSE,
+              authoritative_deadline = NOW() + (GREATEST(60, COALESCE(remaining_time, 60)) * INTERVAL '1 second'),
               updated_at = NOW()
-          WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${localId} AND submitted = FALSE
+          WHERE school_id = ${session.schoolId}::uuid
+            AND exam_local_id = ${localId}
+            AND submitted = FALSE
+            AND is_paused = TRUE
         `;
       }
     }

@@ -3,6 +3,8 @@ import { gzipSync } from "node:zlib";
 import { getSql } from "@/lib/db";
 import { ensureStandardizedBankSchema } from "@/lib/standardized-bank-schema";
 import { getBankMediaBaseUrl, triggerSilentBankSyncIfDue } from "@/lib/standardized-bank-sync";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { verifyLicenseLeaseEnvelope } from "@/lib/crypto";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +16,18 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    const leaseHeader = (req.headers.get("x-cognitara-license-lease") || "").trim();
+    const hasValidLease = Boolean(leaseHeader && verifyLicenseLeaseEnvelope(leaseHeader).valid);
+    const rl = checkRateLimit(
+      `bank-snap:${hasValidLease ? "auth" : "pub"}:${ip}`,
+      hasValidLease ? 90 : 20,
+      5 * 60 * 1000
+    );
+    if (!rl.allowed) {
+      return NextResponse.json({ ok: false, error: "Too many snapshot requests" }, { status: 429 });
+    }
+
     await ensureStandardizedBankSchema();
     triggerSilentBankSyncIfDue();
 

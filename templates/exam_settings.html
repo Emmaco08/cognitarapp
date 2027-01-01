@@ -841,12 +841,6 @@
                                             onclick="toggleSectionActive(${data.section.id}, true, '${escapeHtml(data.section.section_name)}')">
                                         <i class="fas fa-ban"></i> Deactivate Section
                                     </button>
-                                    <button class="btn-group-action btn-scan-section" 
-            onclick="event.stopPropagation(); openScanModal({{ section.id }})"
-            title="Scan Exam Paper">
-        <i class="fas fa-camera-retro"></i> Scan Paper
-    </button>
-
                                     <a href="/teacher/exam_section/${data.section.id}/questions" class="btn-group-action btn-manage-questions"><i class="fas fa-plus-circle"></i> Manage Questions</a>
                                     <a href="/teacher/exam_section/${data.section.id}/groups" class="btn-group-action btn-manage-groups"><i class="fas fa-layer-group"></i> Question Groups</a>
                                     <button class="btn-group-action btn-delete-section" data-section-id="${data.section.id}" data-section-name="${escapeHtml(data.section.section_name)}"><i class="fas fa-trash"></i> Delete Section</button>

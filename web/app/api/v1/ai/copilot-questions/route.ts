@@ -45,27 +45,44 @@ async function resolveCallerContext(req: NextRequest): Promise<
   const leaseHeader = (req.headers.get("x-cognitara-license-lease") || "").trim();
   if (leaseHeader) {
     const verified = verifyLicenseLeaseEnvelope(leaseHeader);
-    if (verified.valid && verified.licenseId) {
-      let schoolId: string | null = null;
-      if (!verified.isTrial && UUID_RE.test(verified.licenseId)) {
-        try {
-          const sql = getSql();
-          const rows = await sql`
-            SELECT school_id FROM licenses WHERE id = ${verified.licenseId}::uuid LIMIT 1
-          `;
-          if (rows.length && rows[0].school_id) {
-            schoolId = String(rows[0].school_id);
-          }
-        } catch {
-          // ignore
+    if (verified.valid && verified.licenseId && UUID_RE.test(verified.licenseId)) {
+      try {
+        const sql = getSql();
+        const rows = (await sql`
+          SELECT l.school_id, l.status, l.expires_at, COALESCE(s.status, 'active') AS school_status
+          FROM licenses l
+          LEFT JOIN schools s ON s.id = l.school_id
+          WHERE l.id = ${verified.licenseId}::uuid
+          LIMIT 1
+        `) as Array<Record<string, any>>;
+        if (!rows.length) {
+          return {
+            ok: false,
+            response: NextResponse.json({ ok: false, error: "invalid_lease", message: "Licence record not found." }, { status: 403 }),
+          };
         }
+        const licStatus = String(rows[0].status || "").toLowerCase();
+        const schoolStatus = String(rows[0].school_status || "active").toLowerCase();
+        const expired = rows[0].expires_at && new Date(rows[0].expires_at).getTime() <= Date.now();
+        if (!["active", "issued"].includes(licStatus) || schoolStatus !== "active" || expired) {
+          return {
+            ok: false,
+            response: NextResponse.json({ ok: false, error: "license_inactive", message: "Licence is no longer active." }, { status: 403 }),
+          };
+        }
+        const schoolId = rows[0].school_id ? String(rows[0].school_id) : null;
+        return {
+          ok: true,
+          actorKey: verified.isTrial ? `trial:${verified.hwidHash || verified.licenseId}` : `lease:${verified.licenseId}`,
+          schoolId,
+          isTrial: Boolean(verified.isTrial),
+        };
+      } catch {
+        return {
+          ok: false,
+          response: NextResponse.json({ ok: false, error: "license_check_failed", message: "Could not verify licence status." }, { status: 503 }),
+        };
       }
-      return {
-        ok: true,
-        actorKey: verified.isTrial ? `trial:${verified.hwidHash || verified.licenseId}` : `lease:${verified.licenseId}`,
-        schoolId,
-        isTrial: Boolean(verified.isTrial),
-      };
     }
     return {
       ok: false,

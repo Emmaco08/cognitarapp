@@ -12,6 +12,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import { EASE_BROWSER } from '../../motion/v11Motion';
 import { containsMathMarkup, InlineMathText } from '../exam/InlineMathText';
+import { openSafeExternalUrl } from '../../utils/webPrint';
 import { Icon } from '../ui';
 
 export interface CopilotMarkdownProps {
@@ -351,7 +352,7 @@ function InlineRichLine({
           key={idx}
           onPress={() => {
             if (tok.url.startsWith('/')) onInternalRoute?.(tok.url);
-            else Linking.openURL(tok.url).catch(() => {});
+            else void openSafeExternalUrl(tok.url);
           }}
           style={{ textDecorationLine: 'underline', fontFamily: fonts.semibold, color: colors.ink }}
         >

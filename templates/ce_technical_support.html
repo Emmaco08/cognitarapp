@@ -593,12 +593,21 @@ setInterval(async () => {
                 cardEl.dataset.liveState = `${session.is_paused ? 1 : 0}-${session.resume_requested ? 1 : 0}`;
                 cardEl.style.order = session.resume_requested ? "-2" : (session.is_paused ? "-1" : "0");
 
+                const escHtml = (val) => String(val ?? '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+                const sid = Number(session.id) || 0;
                 const mins = Math.floor((session.remaining_time || 0) / 60);
                 const secs = ((session.remaining_time || 0) % 60).toString().padStart(2, '0');
-                const studentName = session.student_name || session.full_name || 'Candidate';
-                const initial = studentName[0].toUpperCase();
+                const studentName = String(session.student_name || session.full_name || 'Candidate');
+                const safeStudentName = escHtml(studentName);
+                const initial = escHtml((studentName[0] || 'C').toUpperCase());
+                const safePhoto = session.photo ? encodeURIComponent(String(session.photo)) : '';
                 const avatarBg = session.resume_requested ? 'linear-gradient(135deg,#2B2926,#171614)' : (session.is_paused ? 'linear-gradient(135deg,#171614,#2B2926)' : 'linear-gradient(135deg,#171614,#2B2926)');
-                const photoContent = session.photo ? `<img src="/static/images/${session.photo}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" onerror="this.outerHTML='${initial}'">` : initial;
+                const photoContent = safePhoto ? `<img src="/static/images/${safePhoto}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" data-fallback="${initial}" onerror="this.replaceWith(document.createTextNode(this.dataset.fallback || 'C'))">` : initial;
 
                 cardEl.innerHTML = `
                     <div class="card-top">
@@ -607,11 +616,11 @@ setInterval(async () => {
                                 ${photoContent}
                             </div>
                             <div>
-                                <div class="student-name">${studentName}</div>
-                                <div class="student-meta">@${session.username || session.student_id} &middot; ${session.exam_name || 'Entrance Exam'}</div>
+                                <div class="student-name">${safeStudentName}</div>
+                                <div class="student-meta">@${escHtml(session.username || session.student_id)} &middot; ${escHtml(session.exam_name || 'Entrance Exam')}</div>
                             </div>
                         </div>
-                        <span id="status-tag-${session.id}" class="status-badge ${session.resume_requested ? 'badge-resume' : (session.is_paused ? 'badge-paused' : 'badge-active')}">
+                        <span id="status-tag-${sid}" class="status-badge ${session.resume_requested ? 'badge-resume' : (session.is_paused ? 'badge-paused' : 'badge-active')}">
                             <i class="fas ${session.resume_requested ? 'fa-clock' : (session.is_paused ? 'fa-pause-circle' : 'fa-circle-notch fa-spin')}"></i>
                             ${session.resume_requested ? 'Waiting for Approval' : (session.is_paused ? 'Paused' : 'Active')}
                         </span>
@@ -620,47 +629,47 @@ setInterval(async () => {
                     <div class="info-row">
                         <div class="info-chip">
                             <i class="fas fa-hourglass-half"></i>
-                            Time left: <strong id="time-display-${session.id}">${mins}m ${secs}s</strong>
+                            Time left: <strong id="time-display-${sid}">${mins}m ${secs}s</strong>
                         </div>
-                        <div class="info-chip" id="warning-badge-${session.id}">
+                        <div class="info-chip" id="warning-badge-${sid}">
                             <i class="fas fa-exclamation-triangle"></i>
-                            Warnings: ${session.warnings_count || 0}
+                            Warnings: ${Number(session.warnings_count || 0)}
                         </div>
                         <div class="info-chip">
                             <i class="fas fa-hashtag"></i>
-                            Attempt #${session.id}
+                            Attempt #${sid}
                         </div>
                         <div class="info-chip">
                             <i class="fas fa-graduation-cap"></i>
-                            ${session.target_class || 'Candidate'}
+                            ${escHtml(session.target_class || 'Candidate')}
                         </div>
                     </div>
 
                     <div class="time-control-group">
-                        <span class="time-display" id="time-value-${session.id}">${mins}:${secs}</span>
-                        <input type="number" id="custom-time-${session.id}" placeholder="Mins" min="1" style="width: 75px; padding: 5px 10px; border: 1px solid #F3F2F0; border-radius: 30px; font-size: 13px; outline: none;">
-                        <button class="time-btn add" onclick="adjustCustomTime(${session.id}, 'add')">
+                        <span class="time-display" id="time-value-${sid}">${mins}:${secs}</span>
+                        <input type="number" id="custom-time-${sid}" placeholder="Mins" min="1" style="width: 75px; padding: 5px 10px; border: 1px solid #F3F2F0; border-radius: 30px; font-size: 13px; outline: none;">
+                        <button class="time-btn add" onclick="adjustCustomTime(${sid}, 'add')">
                             <i class="fas fa-plus-circle"></i> Add
                         </button>
-                        <button class="time-btn subtract" onclick="adjustCustomTime(${session.id}, 'subtract')">
+                        <button class="time-btn subtract" onclick="adjustCustomTime(${sid}, 'subtract')">
                             <i class="fas fa-minus-circle"></i> Sub
                         </button>
                     </div>
 
                     <div class="action-row">
-                        <span id="dynamic-actions-${session.id}" style="display:inline-flex; gap:10px;">
+                        <span id="dynamic-actions-${sid}" style="display:inline-flex; gap:10px;">
                             ${session.resume_requested ?
-                                `<button class="action-btn btn-approve" onclick="approveResume(${session.id})"><i class="fas fa-unlock-alt"></i> Approve Resume</button>` :
+                                `<button class="action-btn btn-approve" onclick="approveResume(${sid})"><i class="fas fa-unlock-alt"></i> Approve Resume</button>` :
                                 (session.is_paused ?
-                                    `<button class="action-btn btn-resume" onclick="resumeExam(${session.id})"><i class="fas fa-play"></i> Resume Exam</button>` :
-                                    `<button class="action-btn btn-pause" onclick="pauseExam(${session.id})"><i class="fas fa-pause"></i> Pause Exam</button>`
+                                    `<button class="action-btn btn-resume" onclick="resumeExam(${sid})"><i class="fas fa-play"></i> Resume Exam</button>` :
+                                    `<button class="action-btn btn-pause" onclick="pauseExam(${sid})"><i class="fas fa-pause"></i> Pause Exam</button>`
                                 )
                             }
                         </span>
-                        <button class="action-btn btn-force-submit" onclick="forceSubmit(${session.id}, '${studentName.replace(/'/g, "\\'")}')">
+                        <button class="action-btn btn-force-submit" data-student-name="${safeStudentName}" onclick="forceSubmit(${sid}, this.dataset.studentName)">
                             <i class="fas fa-paper-plane"></i> Force Submit
                         </button>
-                        <button class="action-btn" style="background:#D6D4CF; color:white;" onclick="resetWarnings(${session.id})">
+                        <button class="action-btn" style="background:#D6D4CF; color:white;" onclick="resetWarnings(${sid})">
                             <i class="fas fa-undo"></i> Reset Warnings
                         </button>
                     </div>

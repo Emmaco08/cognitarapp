@@ -131,7 +131,8 @@ def _materialize_shared_paper(conn, exam_id: int, paper: Dict[str, Any]) -> None
         section_id_by_subj[sid] = int(cur.lastrowid)
 
     group_id_by_passage: Dict[str, int] = {}
-    for q in paper.get("questions") or []:
+    grp_order = 0
+    for q_idx, q in enumerate(paper.get("questions") or [], start=1):
         sid = int(q["subject_id"])
         sec_id = section_id_by_subj.get(sid)
         grp_id = None
@@ -139,10 +140,14 @@ def _materialize_shared_paper(conn, exam_id: int, paper: Dict[str, Any]) -> None
         if isinstance(passage, dict) and passage.get("id"):
             pkey = f"{sid}:{passage['id']}"
             if pkey not in group_id_by_passage:
+                grp_order += 1
                 cur.execute(
                     """
-                    INSERT INTO question_groups (exam_id, section_id, group_name, group_type, group_content, instruction_text)
-                    VALUES (?, ?, ?, 'passage', ?, ?)
+                    INSERT INTO exam_question_groups (
+                        exam_id, section_id, group_name, group_type,
+                        group_content, instruction_text, display_order
+                    )
+                    VALUES (?, ?, ?, 'passage', ?, ?, ?)
                     """,
                     (
                         exam_id,
@@ -150,6 +155,7 @@ def _materialize_shared_paper(conn, exam_id: int, paper: Dict[str, Any]) -> None
                         str(passage.get("title") or q.get("section_label") or "Passage")[:180],
                         str(passage.get("body") or ""),
                         str(q.get("section_instruction") or ""),
+                        grp_order,
                     ),
                 )
                 group_id_by_passage[pkey] = int(cur.lastrowid)
@@ -177,7 +183,7 @@ def _materialize_shared_paper(conn, exam_id: int, paper: Dict[str, Any]) -> None
                 str(opts.get("C") or ""),
                 str(opts.get("D") or ""),
                 str(ans_text),
-                int(q["subject_number"]),
+                int(q.get("subject_number") or q_idx),
                 str(q.get("difficulty") or "medium"),
                 str(q.get("explanation") or ""),
                 str(q["question_id"]),
@@ -282,7 +288,25 @@ def api_bank_sync_now():
 
 @standardized_bp.route("/api/bank/media/<path:rel_path>", methods=["GET"])
 def api_bank_media(rel_path: str):
-    local_path = ensure_bank_media_cached(rel_path)
+    if not ("student_id" in session or is_teacher() or is_admin()):
+        return ("", 401)
+    from cognitara.database.bank_db import get_bank_connection
+    from cognitara.services.standardized_bank_sync import sanitize_bank_media_relpath
+
+    clean_rel = sanitize_bank_media_relpath(rel_path)
+    if not clean_rel:
+        return ("", 404)
+    bconn = get_bank_connection()
+    try:
+        exists = bconn.execute(
+            "SELECT 1 FROM std_questions WHERE image_path = ? OR image_path = ? LIMIT 1",
+            (clean_rel, "/" + clean_rel),
+        ).fetchone()
+    finally:
+        bconn.close()
+    if not exists:
+        return ("", 404)
+    local_path = ensure_bank_media_cached(clean_rel)
     if not local_path or not os.path.isfile(local_path):
         return ("", 404)
     mime = mimetypes.guess_type(local_path)[0] or "image/jpeg"
@@ -503,8 +527,9 @@ def api_std_exam_save_answer():
             return jsonify({"ok": False, "error": "Attempt already completed", "completed": True}), 409
         if att["is_paused"] == 1:
             return jsonify({"ok": False, "error": "Exam is paused", "is_paused": True}), 423
-        if session_key and att["session_key"] and session_key != att["session_key"]:
-            return jsonify({"ok": False, "error": "Session replaced on another device"}), 409
+        effective_key = session_key or str(session.get(f"std_attempt_key_{int(attempt_id)}") or "").strip()
+        if att["session_key"] and (not effective_key or effective_key != att["session_key"]):
+            return jsonify({"ok": False, "superseded": True, "error": "Session replaced on another device"}), 409
 
         exam = conn.execute("SELECT duration FROM exams WHERE id=?", (att["exam_id"],)).fetchone()
         rem = calculate_authoritative_remaining_time(att, exam["duration"] if exam else 120)
@@ -558,6 +583,7 @@ def api_std_exam_submit():
     submitted_answers = data.get("answers") if isinstance(data.get("answers"), dict) else {}
     warning_count = int(data.get("warning_count") or 0)
     reason = str(data.get("reason") or "").strip() or None
+    session_key = str(data.get("session_key") or "").strip()
 
     if not attempt_id:
         return jsonify({"ok": False, "error": "attempt_id required"}), 400
@@ -575,31 +601,42 @@ def api_std_exam_submit():
         if not exam:
             return jsonify({"ok": False, "error": "Exam not found"}), 404
 
-        final_att = finalize_regular_exam_attempt(
-            int(attempt_id),
-            conn=conn,
-            auto_submitted_reason=reason,
-            answers=submitted_answers,
-        )
-        if warning_count > 0 and att["status"] == "in_progress":
-            try:
-                conn.execute(
-                    """
-                    INSERT INTO warning_logs (student_id, student_name, exam_id, exam_name, warning_message, warning_count)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        int(session["student_id"]),
-                        session.get("username", "student"),
-                        int(exam["id"]),
-                        str(exam["name"]),
-                        f"JAMB CBT submitted with {warning_count} warnings",
-                        warning_count,
-                    ),
-                )
-            except sqlite3.Error:
-                pass
-        conn.commit()
+        if att["status"] == "in_progress":
+            if att["is_paused"] == 1:
+                return jsonify({"ok": False, "is_paused": True, "error": "Exam is currently paused by invigilator"}), 423
+            effective_key = session_key or str(session.get(f"std_attempt_key_{int(attempt_id)}") or "").strip()
+            if att["session_key"] and (not effective_key or effective_key != att["session_key"]):
+                return jsonify({"ok": False, "superseded": True, "error": "Session replaced on another device"}), 409
+
+            rem = calculate_authoritative_remaining_time(att, exam["duration"] if exam else 120)
+            if rem <= 0 and not reason:
+                reason = "Time expired"
+
+            finalize_regular_exam_attempt(
+                int(attempt_id),
+                conn=conn,
+                auto_submitted_reason=reason,
+                answers=submitted_answers,
+            )
+            if warning_count > 0:
+                try:
+                    conn.execute(
+                        """
+                        INSERT INTO warning_logs (student_id, student_name, exam_id, exam_name, warning_message, warning_count)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            int(session["student_id"]),
+                            session.get("username", "student"),
+                            int(exam["id"]),
+                            str(exam["name"]),
+                            f"JAMB CBT submitted with {warning_count} warnings",
+                            warning_count,
+                        ),
+                    )
+                except sqlite3.Error:
+                    pass
+            conn.commit()
 
         fresh = conn.execute("SELECT * FROM scores WHERE id=?", (int(attempt_id),)).fetchone()
         exam_dict = dict(exam)
@@ -651,6 +688,21 @@ def api_std_exam_result(attempt_id: int):
             if int(row["student_id"]) != int(session["student_id"]):
                 return jsonify({"ok": False, "error": "Forbidden"}), 403
         exam = conn.execute("SELECT * FROM exams WHERE id=?", (row["exam_id"],)).fetchone()
+        if is_teacher() and not is_admin():
+            tid = int(session["teacher_id"])
+            owner_id = exam["teacher_id"] if (exam and "teacher_id" in exam.keys()) else None
+            has_access = (owner_id is not None and int(owner_id) == tid)
+            if not has_access and exam:
+                try:
+                    collab = conn.execute(
+                        "SELECT 1 FROM exam_collaborators WHERE exam_id=? AND teacher_id=? AND deleted_at IS NULL LIMIT 1",
+                        (int(exam["id"]), tid),
+                    ).fetchone()
+                    has_access = collab is not None
+                except sqlite3.Error:
+                    has_access = False
+            if not has_access:
+                return jsonify({"ok": False, "error": "Forbidden"}), 403
         std_res = _parse_json(row["std_result_json"] if "std_result_json" in row.keys() else None, None)
         if "student_id" in session and not (is_teacher() or is_admin()):
             if not exam or row["status"] != "completed":

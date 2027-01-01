@@ -21,7 +21,7 @@ from cognitara.security.permissions import (
     teacher_exam_access, has_exam_role, get_accessible_exam_ids, require_ce_access,
 )
 from cognitara.utils.helpers import (
-    SafeMathEvaluator, sanitize_html, get_utc_now, log_action, compress_image
+    SafeMathEvaluator, sanitize_html, safe_json_dumps, get_utc_now, log_action, compress_image
 )
 from cognitara.services.timing_service import calculate_authoritative_remaining_time
 from cognitara.services.grading_service import (
@@ -1718,19 +1718,42 @@ def apply_section_ai_ops(section_id):
     actor_role = "Admin" if "admin_id" in session and "teacher_id" not in session else "Teacher"
     actor_name = session.get("username") or "Teacher"
 
-    # Undo restore mode
+    # Undo restore mode (requires valid server-generated HMAC signature)
+    import hmac as _hmac
+    import hashlib as _hashlib
+    from flask import current_app as _current_app
+
+    def _sign_section_undo(sec_id: int, del_ids: list, rest_rows: list) -> str:
+        secret_bytes = str(_current_app.secret_key or "cognitara-fallback-undo").encode("utf-8")
+        canonical = json.dumps(
+            {"section_id": int(sec_id), "delete_ids": del_ids, "restore_rows": rest_rows},
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return _hmac.new(secret_bytes, canonical, _hashlib.sha256).hexdigest()
+
     undo_restore = body.get("undo_restore")
     if isinstance(undo_restore, dict):
         delete_ids = [int(x) for x in (undo_restore.get("delete_ids") or []) if str(x).isdigit()]
         restore_rows = undo_restore.get("restore_rows") if isinstance(undo_restore.get("restore_rows"), list) else []
+        provided_sig = str(undo_restore.get("undo_sig") or "").strip()
+        expected_sig = _sign_section_undo(section_id, delete_ids, restore_rows)
+        if not provided_sig or not _hmac.compare_digest(provided_sig, expected_sig):
+            conn.close()
+            return jsonify({"ok": False, "message": "Invalid or expired undo token."}), 403
 
+        has_eqr = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='exam_question_responses'").fetchone() is not None
         for qid in delete_ids:
+            if has_eqr:
+                conn.execute("DELETE FROM exam_question_responses WHERE question_id = ?", (qid,))
             conn.execute("DELETE FROM questions WHERE id = ? AND section_id = ?", (qid, section_id))
 
         for row in restore_rows:
             if not isinstance(row, dict):
                 continue
             qid = row.get("id")
+            raw_img = row.get("image")
+            safe_img = os.path.basename(str(raw_img).strip()) if raw_img and not any(sep in str(raw_img) for sep in ("/", "\\", "..")) else None
             exists = conn.execute(
                 "SELECT id FROM questions WHERE id = ? AND section_id = ?",
                 (qid, section_id),
@@ -1751,7 +1774,7 @@ def apply_section_ai_ops(section_id):
                         str(row.get("option4") or ""),
                         str(row.get("answer") or ""),
                         str(row.get("explanation") or ""),
-                        row.get("image") or None,
+                        safe_img,
                         1 if row.get("mandatory") else 0,
                         int(row.get("display_order") or 0),
                         qid,
@@ -1773,7 +1796,7 @@ def apply_section_ai_ops(section_id):
                         str(row.get("option3") or ""),
                         str(row.get("option4") or ""),
                         str(row.get("answer") or ""),
-                        row.get("image") or None,
+                        safe_img,
                         1 if row.get("mandatory") else 0,
                         int(row.get("display_order") or 0),
                         str(row.get("explanation") or ""),
@@ -1818,6 +1841,7 @@ def apply_section_ai_ops(section_id):
 
     removed_count = 0
     removed_set = set()
+    has_eqr = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='exam_question_responses'").fetchone() is not None
     for raw_id in remove_ids:
         try:
             qid = int(raw_id)
@@ -1825,6 +1849,8 @@ def apply_section_ai_ops(section_id):
             continue
         if qid in by_id and qid not in removed_set:
             _capture_before(qid)
+            if has_eqr:
+                conn.execute("DELETE FROM exam_question_responses WHERE question_id = ?", (qid,))
             conn.execute("DELETE FROM questions WHERE id = ? AND section_id = ?", (qid, section_id))
             removed_set.add(qid)
             removed_count += 1
@@ -1942,6 +1968,7 @@ def apply_section_ai_ops(section_id):
     conn.commit()
     conn.close()
 
+    undo_sig = _sign_section_undo(section_id, added_ids, restore_rows)
     return jsonify({
         "ok": True,
         "updated": updated_count,
@@ -1951,6 +1978,7 @@ def apply_section_ai_ops(section_id):
         "undo_payload": {
             "restore_rows": restore_rows,
             "delete_ids": added_ids,
+            "undo_sig": undo_sig,
         },
         "message": f"Applied {updated_count} update{'s' if updated_count != 1 else ''}, {removed_count} removal{'s' if removed_count != 1 else ''}, {len(added_ids)} addition{'s' if len(added_ids) != 1 else ''}.",
     })
@@ -2832,8 +2860,8 @@ def teacher_analytics():
                          all_exams=all_exams,
                          filter_class=filter_class,
                          filter_exam=filter_exam,
-                         grade_labels=json.dumps(grade_labels),
-                         grade_counts=json.dumps(grade_counts),
+                         grade_labels=safe_json_dumps(grade_labels),
+                         grade_counts=safe_json_dumps(grade_counts),
                          top_students=top_students,
                          bottom_students=bottom_students,
                          section_performance=section_performance,
@@ -2968,8 +2996,8 @@ def exam_analytics(exam_id):
     
     return render_template("exam_analytics.html",
                          exam=exam,
-                         grade_labels=json.dumps(grade_labels),
-                         grade_counts=json.dumps(grade_counts),
+                         grade_labels=safe_json_dumps(grade_labels),
+                         grade_counts=safe_json_dumps(grade_counts),
                          score_stats=score_stats,
                          most_missed=most_missed,
                          most_correct=most_correct,
@@ -3130,9 +3158,9 @@ def student_exam_detail(student_id, exam_id):
             FROM exam_question_responses eqr
             JOIN questions q ON eqr.question_id = q.id
             LEFT JOIN exam_sections es ON q.section_id = es.id
-            WHERE eqr.student_id = ? AND eqr.exam_id = ?
+            WHERE eqr.student_id = ? AND eqr.exam_id = ? AND eqr.attempt_id = ?
             ORDER BY es.section_order, q.display_order, q.id
-        """, (student_id, exam_id)).fetchall()
+        """, (student_id, exam_id, score["id"])).fetchall()
     except sqlite3.OperationalError:
         questions_detail = []
     
@@ -3262,7 +3290,7 @@ def student_exam_detail(student_id, exam_id):
                          percentage=percentage)
 
 
-@teacher_bp.route("/teacher/promote_student/<int:student_id>")
+@teacher_bp.route("/teacher/promote_student/<int:student_id>", methods=["GET", "POST"])
 def promote_student(student_id):
     if "teacher_id" not in session:
         return redirect("/")
@@ -3271,14 +3299,37 @@ def promote_student(student_id):
     student = conn.execute("SELECT * FROM students WHERE id=?", (student_id,)).fetchone()
     
     if student:
-        current_class = student["class"]
+        tid = int(session["teacher_id"])
+        current_class = str(student["class"] or "").strip()
+        allowed = False
+        t_row = conn.execute("SELECT class, class_teacher_of FROM teachers WHERE id=?", (tid,)).fetchone()
+        if t_row and current_class and (
+            str(t_row["class_teacher_of"] or "").strip().lower() == current_class.lower()
+            or str(t_row["class"] or "").strip().lower() == current_class.lower()
+        ):
+            allowed = True
+        if not allowed and current_class:
+            try:
+                ca = conn.execute(
+                    "SELECT 1 FROM teacher_class_assignments WHERE teacher_id=? AND LOWER(class_name)=LOWER(?) LIMIT 1",
+                    (tid, current_class),
+                ).fetchone()
+                if ca:
+                    allowed = True
+            except sqlite3.OperationalError:
+                pass
+        if not allowed:
+            conn.close()
+            return "Forbidden: You are not assigned to this student's class.", 403
+
         parts = current_class.split()
         if len(parts) == 2 and parts[0].lower() == "grade" and parts[1].isdigit():
-            new_grade = int(parts[1]) + 1
-            new_class = f"Grade {new_grade}"
-            conn.execute("UPDATE students SET class=? WHERE id=?", (new_class, student_id))
-            log_action("Teacher", session["username"], f"Promoted student '{student['username']}' from {current_class} to {new_class}", conn=conn)
-            conn.commit()
+            cur_grade = int(parts[1])
+            if cur_grade < 12:
+                new_class = f"Grade {cur_grade + 1}"
+                conn.execute("UPDATE students SET class=? WHERE id=?", (new_class, student_id))
+                log_action("Teacher", session["username"], f"Promoted student '{student['username']}' from {current_class} to {new_class}", conn=conn)
+                conn.commit()
     
     conn.close()
     return redirect("/teacher")
@@ -3368,6 +3419,11 @@ def teacher_toggle_exam(exam_id):
     if not exam:
         conn.close()
         return ({"error": "Exam not found"}, 404) if is_ajax else ("Exam not found", 404)
+
+    if "deactivated" in exam.keys() and exam["deactivated"] == 1:
+        conn.close()
+        msg = "This exam has been deactivated by an administrator and cannot be started by a teacher."
+        return ({"error": msg}, 403) if is_ajax else (msg, 403)
     
     new_status = 0 if exam["active"] == 1 else 1
     conn.execute("UPDATE exams SET active=? WHERE id=?", (new_status, exam_id))
@@ -3874,10 +3930,40 @@ def import_exam():
         sections = exam_data.get("sections", [])
         total_questions = 0
 
+        def _save_b64_image(raw_b64, prefix_name):
+            try:
+                import base64 as _b64
+                from io import BytesIO as _BytesIO
+                from PIL import Image as _Image
+
+                if not raw_b64 or not isinstance(raw_b64, str):
+                    return None
+                payload = raw_b64.split(",", 1)[1] if "," in raw_b64 else raw_b64
+                raw_bytes = _b64.b64decode(payload, validate=False)
+                if not raw_bytes or len(raw_bytes) > 15 * 1024 * 1024:
+                    return None
+                _Image.MAX_IMAGE_PIXELS = 40_000_000
+                with _Image.open(_BytesIO(raw_bytes)) as _im:
+                    _im.verify()
+                fname = f"{prefix_name}.jpg"
+                save_path = get_upload_path(fname)
+                os.makedirs(os.path.dirname(save_path), exist_ok=True)
+                with open(save_path, "wb") as _f:
+                    _f.write(raw_bytes)
+                return fname
+            except Exception:
+                return None
+
         for sec_order, section in enumerate(sections):
             section_name = section.get("name", f"Section {sec_order + 1}")
-            questions_to_show = section.get("questionsToShow", 0)
-            randomize = section.get("randomize", 1)
+            try:
+                questions_to_show = max(0, int(section.get("questionsToShow", 0) or 0))
+            except (TypeError, ValueError):
+                questions_to_show = 0
+            try:
+                randomize = 1 if int(section.get("randomize", 1)) else 0
+            except (TypeError, ValueError):
+                randomize = 1
 
             cursor.execute("""
                 INSERT INTO exam_sections (exam_id, section_name, questions_to_show, randomize, section_order, active)
@@ -3900,19 +3986,10 @@ def import_exam():
                 elif answer_num == 3: answer_text = opt3
                 elif answer_num == 4: answer_text = opt4
 
-                image_filename = None
-                if q.get("img"):
-                    image_filename = f"exam_{exam_id}_{section_id}_{q_order}_{int(datetime.now().timestamp())}.jpg"
-                    save_path = get_upload_path(image_filename)
-                    try:
-                        import base64
-                        img_data = q["img"]
-                        if ',' in img_data:
-                            img_data = img_data.split(',')[1]
-                        with open(save_path, 'wb') as f:
-                            f.write(base64.b64decode(img_data))
-                    except Exception:
-                        image_filename = None
+                image_filename = (
+                    _save_b64_image(q.get("img"), f"exam_{exam_id}_{section_id}_{q_order}_{int(datetime.now().timestamp())}")
+                    if q.get("img") else None
+                )
 
                 try:
                     cursor.execute("""
@@ -3932,19 +4009,10 @@ def import_exam():
                 group_content = group.get("content", "")
                 instruction_text = group.get("instruction", "")
 
-                group_image = None
-                if group.get("img"):
-                    group_image = f"exam_grp_{exam_id}_{section_id}_{grp_order}_{int(datetime.now().timestamp())}.jpg"
-                    save_path = get_upload_path(group_image)
-                    try:
-                        import base64
-                        img_data = group["img"]
-                        if ',' in img_data:
-                            img_data = img_data.split(',')[1]
-                        with open(save_path, 'wb') as f:
-                            f.write(base64.b64decode(img_data))
-                    except Exception:
-                        group_image = None
+                group_image = (
+                    _save_b64_image(group.get("img"), f"exam_grp_{exam_id}_{section_id}_{grp_order}_{int(datetime.now().timestamp())}")
+                    if group.get("img") else None
+                )
 
                 cursor.execute("""
                     INSERT INTO exam_question_groups (exam_id, section_id, group_name, group_type, group_content, group_image, instruction_text, display_order)
@@ -3959,6 +4027,7 @@ def import_exam():
                     opt3 = gq.get("opt3", "")
                     opt4 = gq.get("opt4", "")
                     answer_num = gq.get("answer", 1)
+                    explanation = gq.get("explanation", "")
                     mandatory = 1 if gq.get("mandatory") else 0
 
                     answer_text = opt1
@@ -3966,10 +4035,21 @@ def import_exam():
                     elif answer_num == 3: answer_text = opt3
                     elif answer_num == 4: answer_text = opt4
 
-                    cursor.execute("""
-                        INSERT INTO questions (exam_id, section_id, group_id, question, option1, option2, option3, option4, answer, mandatory, display_order)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, (exam_id, section_id, group_id, question_text, opt1, opt2, opt3, opt4, answer_text, mandatory, gq_order))
+                    gq_image = (
+                        _save_b64_image(gq.get("img"), f"exam_{exam_id}_{section_id}_g{group_id}_{gq_order}_{int(datetime.now().timestamp())}")
+                        if gq.get("img") else None
+                    )
+
+                    try:
+                        cursor.execute("""
+                            INSERT INTO questions (exam_id, section_id, group_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order, explanation)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, (exam_id, section_id, group_id, question_text, opt1, opt2, opt3, opt4, answer_text, gq_image, mandatory, gq_order, explanation))
+                    except sqlite3.OperationalError:
+                        cursor.execute("""
+                            INSERT INTO questions (exam_id, section_id, group_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, (exam_id, section_id, group_id, question_text, opt1, opt2, opt3, opt4, answer_text, gq_image, mandatory, gq_order))
                     total_questions += 1
 
         log_action("Teacher", session.get("username") or session.get("teacher_username") or "teacher", f"Imported exam '{name}' with {total_questions} questions", conn=conn)
@@ -4100,10 +4180,29 @@ def pause_exam(attempt_id):
 @require_ce_access("exam_manager", attempt_param="attempt_id")
 def resume_exam(attempt_id):
     conn = get_db_connection()
-    attempt = conn.execute("SELECT remaining_time FROM ce_attempts WHERE id=?", (attempt_id,)).fetchone()
-    rem = int(attempt['remaining_time'] or 0) if attempt else 0
+    attempt = conn.execute("SELECT status, remaining_time FROM ce_attempts WHERE id=?", (attempt_id,)).fetchone()
+    if not attempt:
+        conn.close()
+        return {"error": "Attempt not found"}, 404
+    if attempt["status"] != "in_progress":
+        conn.close()
+        return {"error": "Attempt is already completed"}, 409
+    rem = int(attempt['remaining_time'] or 0)
+    if rem <= 0:
+        finalize_ce_exam_attempt(attempt_id, conn=conn, auto_submitted_reason="Time expired")
+        conn.commit()
+        conn.close()
+        return {"success": True, "message": "Attempt had 0 seconds remaining and was finalized."}
     new_dl = (get_utc_now() + timedelta(seconds=rem)).strftime('%Y-%m-%d %H:%M:%S')
-    conn.execute("UPDATE ce_attempts SET is_paused=0, paused_at=NULL, paused_by=NULL, resume_requested=0, authoritative_deadline=? WHERE id=?", (new_dl, attempt_id))
+    conn.execute(
+        """
+        UPDATE ce_attempts
+        SET is_paused=0, paused_at=NULL, paused_by=NULL, resume_requested=0,
+            authoritative_deadline=?, last_heartbeat=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
+        WHERE id=?
+        """,
+        (new_dl, attempt_id),
+    )
     conn.commit()
     conn.close()
     return {"success": True, "message": "Exam resumed"}

@@ -19,6 +19,7 @@ import {
   sanitizePortalImageData,
 } from "./portal-schema";
 import { consumePortalUndoSnapshot, savePortalUndoSnapshot } from "./copilot-memory";
+import { isStudentAnswerCorrect } from "./portal-grading";
 import { renderStemDiagramSvg, validatePngDataUri } from "./copilot-diagrams";
 import {
   CE_TEACHER_READ_TOOL_TIERS,
@@ -3155,7 +3156,52 @@ export async function executePortalAdminV219WriteAction(
       } else if (op === "extend_time") {
         await sql`UPDATE portal_ce_attempts SET remaining_time = COALESCE(remaining_time, 0) + ${mins * 60}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND id = ${uid}::uuid`;
       } else if (op === "force_submit") {
-        await sql`UPDATE portal_ce_attempts SET force_submit = TRUE, completed_at = NOW(), updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND id = ${uid}::uuid`;
+        const ceQs = (await sql`
+          SELECT local_id, answer, option1, option2, option3, option4
+          FROM portal_ce_questions
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${Number(t.exam_local_id)}
+        `) as Array<Record<string, any>>;
+        const ceExamRows = (await sql`
+          SELECT passing_score FROM portal_ce_exams
+          WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(t.exam_local_id)}
+          LIMIT 1
+        `) as Array<Record<string, any>>;
+        const ansObj =
+          t.answers_json && typeof t.answers_json === "object"
+            ? (t.answers_json as Record<string, string>)
+            : {};
+        let score = 0;
+        for (const q of ceQs) {
+          const given = ansObj[String(q.local_id)] ?? "";
+          if (
+            given &&
+            isStudentAnswerCorrect(String(given), {
+              answer: String(q.answer || ""),
+              option1: String(q.option1 || ""),
+              option2: String(q.option2 || ""),
+              option3: String(q.option3 || ""),
+              option4: String(q.option4 || ""),
+            })
+          ) {
+            score += 1;
+          }
+        }
+        const total = ceQs.length > 0 ? ceQs.length : Number(t.total || 0);
+        const pct = total > 0 ? Math.round((score / total) * 10000) / 100 : 0;
+        const passMark = Number(ceExamRows[0]?.passing_score ?? 50);
+        const passed = pct >= passMark;
+        await sql`
+          UPDATE portal_ce_attempts
+          SET force_submit = TRUE,
+              is_paused = FALSE,
+              score = ${score},
+              total = ${total},
+              percentage = ${pct},
+              passed = ${passed},
+              completed_at = COALESCE(completed_at, NOW()),
+              updated_at = NOW()
+          WHERE school_id = ${actor.schoolId}::uuid AND id = ${uid}::uuid
+        `;
       } else if (op === "reset_warnings") {
         await sql`UPDATE portal_ce_attempts SET warnings_count = 0, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND id = ${uid}::uuid`;
       }
@@ -3527,7 +3573,7 @@ export async function executePortalAdminV219WriteAction(
       } else {
         await sql`
           UPDATE portal_exams
-          SET deactivated = FALSE, deactivation_note = NULL, deactivated_at = NULL, updated_at = NOW()
+          SET deactivated = FALSE, deactivation_note = '', deactivated_at = NULL, updated_at = NOW()
           WHERE school_id = ${actor.schoolId}::uuid AND local_id = ANY(${ids}::int[])
         `;
       }

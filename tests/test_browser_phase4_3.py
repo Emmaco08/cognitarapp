@@ -42,23 +42,42 @@ def setup_browser_test_db():
     conn = sqlite3.connect(TEST_DB_PATH)
     conn.row_factory = sqlite3.Row
     
-    # 1. Create or ensure test student
-    conn.execute("""
-        INSERT INTO students (id, username, password, class, full_name, status)
-        VALUES (9999, 'browser_student', ?, 'Grade 12', 'Browser Test Student', 'approved')
-        ON CONFLICT(id) DO UPDATE SET
-            username = 'browser_student',
-            password = excluded.password,
-            status = 'approved'
-    """, (generate_password_hash("TestPassword123!"),))
-
-    # 2. Ensure an active exam with at least 5 questions
-    exam = conn.execute("SELECT id FROM exams WHERE active=1 LIMIT 1").fetchone()
+    # 1. Ensure an active exam with at least 5 questions
+    exam = conn.execute("SELECT * FROM exams WHERE active=1 LIMIT 1").fetchone()
     if not exam:
         conn.execute("UPDATE exams SET active=1 WHERE id=(SELECT id FROM exams LIMIT 1)")
-        exam = conn.execute("SELECT id FROM exams WHERE active=1 LIMIT 1").fetchone()
+        exam = conn.execute("SELECT * FROM exams WHERE active=1 LIMIT 1").fetchone()
     
     exam_id = exam["id"]
+    exam_dict = dict(exam)
+    exam_class = (exam_dict.get("class") or "Grade 12").strip() or "Grade 12"
+    exam_spec = (exam_dict.get("specialisation_tag") or exam_dict.get("specialisation") or "General").strip() or "General"
+    if "deactivated" in exam_dict:
+        conn.execute("UPDATE exams SET deactivated=0 WHERE id=?", (exam_id,))
+
+    # 2. Create or ensure test student matching the selected exam's class/specialisation
+    student_cols = {r[1] for r in conn.execute("PRAGMA table_info(students)").fetchall()}
+    if "specialisation" in student_cols:
+        conn.execute("""
+            INSERT INTO students (id, username, password, class, full_name, status, specialisation)
+            VALUES (9999, 'browser_student', ?, ?, 'Browser Test Student', 'approved', ?)
+            ON CONFLICT(id) DO UPDATE SET
+                username = 'browser_student',
+                password = excluded.password,
+                class = excluded.class,
+                specialisation = excluded.specialisation,
+                status = 'approved'
+        """, (generate_password_hash("TestPassword123!"), exam_class, exam_spec))
+    else:
+        conn.execute("""
+            INSERT INTO students (id, username, password, class, full_name, status)
+            VALUES (9999, 'browser_student', ?, ?, 'Browser Test Student', 'approved')
+            ON CONFLICT(id) DO UPDATE SET
+                username = 'browser_student',
+                password = excluded.password,
+                class = excluded.class,
+                status = 'approved'
+        """, (generate_password_hash("TestPassword123!"), exam_class))
     
     # A fresh installation can have an empty active paper. Seed the isolated copy.
     section = conn.execute(

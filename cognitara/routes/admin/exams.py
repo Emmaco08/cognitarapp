@@ -191,20 +191,6 @@ def reset_exam(student_id, exam_id):
         exam_name = exam["name"] if exam else None
 
         if not exam:
-            # Check if Common Entrance exam
-            ce_exam = conn.execute("SELECT * FROM ce_exams WHERE id=?", (exam_id,)).fetchone()
-            if ce_exam:
-                exam_name = ce_exam["name"]
-                attempt = conn.execute("SELECT id FROM ce_attempts WHERE student_id=? AND exam_id=?", (student_id, exam_id)).fetchone()
-                if attempt:
-                    conn.execute("DELETE FROM ce_attempt_questions WHERE attempt_id=?", (attempt["id"],))
-                    conn.execute("DELETE FROM ce_warning_logs WHERE student_id=? AND exam_id=?", (student_id, exam_id))
-                    conn.execute("DELETE FROM ce_attempts WHERE id=?", (attempt["id"],))
-                    conn.commit()
-                    log_action("Admin", session["username"], f"Reset CE exam '{exam_name}' for student ID {student_id}", conn=conn)
-                if request.is_json or 'fetch' in request.headers.get('Sec-Fetch-Mode', '') or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return {"success": True, "message": f"Score reset for student in {exam_name}"}
-                return redirect("/admin")
             return ("Exam not found", 404) if not request.is_json else ({"error": "Exam not found"}, 404)
 
         # 1. Delete question responses FIRST to respect FOREIGN KEY (attempt_id -> scores.id)
@@ -513,17 +499,20 @@ def admin_toggle_exam_status(exam_id):
     if "admin_id" not in session:
         return {"error": "Unauthorized"}, 401
     
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     new_status = data.get('active', None)
     
     conn = get_db_connection()
+    exam = conn.execute("SELECT active FROM exams WHERE id = ?", (exam_id,)).fetchone()
+    if not exam:
+        conn.close()
+        return {"error": "Exam not found"}, 404
     
     if new_status is not None:
-        conn.execute("UPDATE exams SET active = ? WHERE id = ?", (new_status, exam_id))
+        new_status = 1 if int(new_status) else 0
     else:
-        exam = conn.execute("SELECT active FROM exams WHERE id = ?", (exam_id,)).fetchone()
         new_status = 0 if exam["active"] == 1 else 1
-        conn.execute("UPDATE exams SET active = ? WHERE id = ?", (new_status, exam_id))
+    conn.execute("UPDATE exams SET active = ? WHERE id = ?", (new_status, exam_id))
     
     log_action("Admin", session["username"], 
                f"{'Activated' if new_status == 1 else 'Deactivated'} exam ID {exam_id}", conn=conn)
@@ -570,32 +559,18 @@ def admin_deactivate_exam(exam_id):
     except:
         pass
     
-    # Auto-submit all in-progress attempts for this exam
+    # Auto-submit and authoritatively grade all in-progress attempts (regular + JAMB/standardized)
     in_progress = conn.execute("""
-        SELECT id, current_progress FROM scores WHERE exam_id = ? AND status = 'in_progress'
+        SELECT id FROM scores WHERE exam_id = ? AND status = 'in_progress'
     """, (exam_id,)).fetchall()
     
-    import json as _json
     for attempt in in_progress:
-        score = 0
-        total = 0
-        try:
-            progress = _json.loads(attempt["current_progress"]) if attempt["current_progress"] else {}
-            answers = progress.get("answers", {})
-            questions = conn.execute("SELECT * FROM questions WHERE exam_id = ?", (exam_id,)).fetchall()
-            total = len(questions)
-            for q in questions:
-                user_ans = answers.get(f"q{q['id']}", "")
-                if user_ans and user_ans == q["answer"]:
-                    score += 1
-        except:
-            pass
-        
-        percentage = (score / total * 100) if total > 0 else 0
-        conn.execute("""
-            UPDATE scores SET status = 'completed', score = ?, total = ?, percentage = ?,
-            end_time = CURRENT_TIMESTAMP, is_paused = 0 WHERE id = ?
-        """, (score, total, percentage, attempt["id"]))
+        finalize_regular_exam_attempt(
+            attempt["id"],
+            conn=conn,
+            force_submit=1,
+            auto_submitted_reason=f"Exam deactivated by administrator: {reason}",
+        )
     
     log_action("Admin", session["username"], f"Deactivated exam ID {exam_id}. Reason: {reason}", conn=conn)
     conn.commit()
@@ -1010,11 +985,11 @@ def admin_exam_live_monitoring(exam_id):
     active_students = conn.execute("""
         SELECT s.id, s.username, s.full_name, s.photo,
                sc.id as attempt_id, sc.warnings_count, sc.remaining_time,
-               sc.current_progress, sc.started_at, sc.is_paused
+               sc.current_progress, sc.start_time, sc.start_time as started_at, sc.is_paused
         FROM scores sc
         JOIN students s ON sc.student_id = s.id
         WHERE sc.exam_id = ? AND sc.status = 'in_progress'
-        ORDER BY sc.started_at DESC
+        ORDER BY sc.start_time DESC
     """, (exam_id,)).fetchall()
     
     conn.close()

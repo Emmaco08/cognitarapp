@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { ensureStandardizedBankSchema } from "@/lib/standardized-bank-schema";
 import { getBankMediaBaseUrl, triggerSilentBankSyncIfDue } from "@/lib/standardized-bank-sync";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { verifyLicenseLeaseEnvelope } from "@/lib/crypto";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +14,18 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    const leaseHeader = (req.headers.get("x-cognitara-license-lease") || "").trim();
+    const hasValidLease = Boolean(leaseHeader && verifyLicenseLeaseEnvelope(leaseHeader).valid);
+    const rl = checkRateLimit(
+      `bank-delta:${hasValidLease ? "auth" : "pub"}:${ip}`,
+      hasValidLease ? 120 : 30,
+      5 * 60 * 1000
+    );
+    if (!rl.allowed) {
+      return NextResponse.json({ ok: false, error: "Too many sync requests" }, { status: 429 });
+    }
+
     await ensureStandardizedBankSchema();
     // Secretly trigger non-blocking Supabase delta check if >20 mins since last check
     triggerSilentBankSyncIfDue();
@@ -43,8 +57,9 @@ export async function GET(req: NextRequest) {
                  status, deleted_at,
                  to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at
           FROM std_questions
-          WHERE updated_at > ${sinceIso}::timestamptz
-             OR (updated_at = ${sinceIso}::timestamptz AND id > ${cursorId})
+          WHERE (status = 'published' OR deleted_at IS NOT NULL)
+            AND (updated_at > ${sinceIso}::timestamptz
+                 OR (updated_at = ${sinceIso}::timestamptz AND id > ${cursorId}))
           ORDER BY updated_at ASC, id ASC
           LIMIT ${limit + 1}
         `

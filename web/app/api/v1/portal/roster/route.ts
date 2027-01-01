@@ -2,12 +2,44 @@ import { ensureUsernameGuard, isUsernameConflict, takenUsername, usernameInUse }
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
-import { ensurePortalAuthoringSchema } from "@/lib/portal-schema";
+import { ensurePortalAuthoringSchema, sanitizePortalImageData } from "@/lib/portal-schema";
 import { hashWerkzeugPassword } from "@/lib/werkzeug-password";
 import { logPortalAudit } from "@/lib/portal-audit";
 import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
+
+function normalizeSpecialisationsByClass(
+  rawMap: unknown,
+  assignments: Array<{ class_name?: string; specialisation?: string }>
+): Record<string, string[]> | null {
+  if (rawMap && typeof rawMap === "object" && !Array.isArray(rawMap)) {
+    const out: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(rawMap as Record<string, unknown>)) {
+      const cls = String(k || "").trim().slice(0, 60);
+      if (!cls) continue;
+      const arr = Array.isArray(v)
+        ? Array.from(new Set(v.map((x) => String(x || "").trim().slice(0, 60)).filter(Boolean)))
+        : typeof v === "string" && v.trim()
+        ? [v.trim().slice(0, 60)]
+        : [];
+      out[cls] = arr.length ? arr : ["General"];
+    }
+    return out;
+  }
+  if (assignments.length) {
+    const out: Record<string, string[]> = {};
+    for (const a of assignments) {
+      const cls = String(a.class_name || "").trim().slice(0, 60);
+      const spec = String(a.specialisation || "General").trim().slice(0, 60) || "General";
+      if (!cls) continue;
+      if (!out[cls]) out[cls] = [];
+      if (!out[cls].includes(spec)) out[cls].push(spec);
+    }
+    return out;
+  }
+  return null;
+}
 
 export async function GET(req: NextRequest) {
   const gate = await requirePortalAccess(req, ["admin", "teacher"]);
@@ -37,32 +69,38 @@ export async function GET(req: NextRequest) {
   const singleId = Number(req.nextUrl.searchParams.get("local_id") || 0);
   if (singleKind === "teacher" && singleId > 0 && session.role === "admin") {
     const [tRows, sRows] = await Promise.all([
-      sql`SELECT local_id, username, full_name, primary_class, classes_json, specialisations_json, class_teacher_of FROM portal_teachers WHERE school_id = ${session.schoolId}::uuid AND local_id = ${singleId} LIMIT 1`,
+      sql`SELECT local_id, username, full_name, primary_class, classes_json, specialisations_json, specialisations_by_class_json, class_teacher_of, photo FROM portal_teachers WHERE school_id = ${session.schoolId}::uuid AND local_id = ${singleId} LIMIT 1`,
       sql`SELECT classes_json FROM portal_school_settings WHERE school_id = ${session.schoolId}::uuid LIMIT 1`,
     ]);
     if (!tRows.length) return NextResponse.json({ ok: false, message: "Teacher not found." }, { status: 404 });
+    const t = tRows[0] as Record<string, any>;
     return NextResponse.json({
       ok: true,
-      teacher: tRows[0],
+      teacher: {
+        ...t,
+        photo_url: String(t.photo || "").trim() || null,
+        specialisations_by_class: t.specialisations_by_class_json && typeof t.specialisations_by_class_json === "object" ? t.specialisations_by_class_json : {},
+      },
       classes: Array.isArray(sRows[0]?.classes_json) && sRows[0].classes_json.length ? sRows[0].classes_json : ["Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"],
     });
   }
   if (singleKind === "student" && singleId > 0) {
     const [stRows, sRows] = await Promise.all([
-      sql`SELECT local_id, username, full_name, email, student_class, specialisation, status, registered_by_role, registered_by_teacher_id, registered_by_name FROM portal_students WHERE school_id = ${session.schoolId}::uuid AND local_id = ${singleId} LIMIT 1`,
+      sql`SELECT local_id, username, full_name, email, student_class, specialisation, status, photo, registered_by_role, registered_by_teacher_id, registered_by_name FROM portal_students WHERE school_id = ${session.schoolId}::uuid AND local_id = ${singleId} LIMIT 1`,
       sql`SELECT classes_json FROM portal_school_settings WHERE school_id = ${session.schoolId}::uuid LIMIT 1`,
     ]);
     if (!stRows.length) return NextResponse.json({ ok: false, message: "Student not found." }, { status: 404 });
+    const st = stRows[0] as Record<string, any>;
     return NextResponse.json({
       ok: true,
-      student: stRows[0],
+      student: { ...st, photo_url: String(st.photo || "").trim() || null },
       classes: Array.isArray(sRows[0]?.classes_json) && sRows[0].classes_json.length ? sRows[0].classes_json : ["Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"],
     });
   }
 
   const [studentsRaw, teachersRaw, adminsRaw, settingsRows, schoolRows, attemptRows, teacherExamRows] = await Promise.all([
     sql`
-      SELECT local_id, username, full_name, email, student_class, specialisation, status,
+      SELECT local_id, username, full_name, email, student_class, specialisation, status, photo,
              COALESCE(registered_by_role, 'admin') AS registered_by_role,
              registered_by_teacher_id,
              COALESCE(registered_by_name, '') AS registered_by_name,
@@ -73,7 +111,8 @@ export async function GET(req: NextRequest) {
       LIMIT 600
     `,
     sql`
-      SELECT local_id, username, full_name, primary_class, classes_json, specialisations_json, class_teacher_of, created_online
+      SELECT local_id, username, full_name, primary_class, classes_json, specialisations_json,
+             specialisations_by_class_json, class_teacher_of, photo, created_online
       FROM portal_teachers
       WHERE school_id = ${session.schoolId}::uuid
       ORDER BY full_name ASC
@@ -145,6 +184,11 @@ export async function GET(req: NextRequest) {
 
   const teachers: Record<string, any>[] = (teachersRaw as Record<string, any>[]).map((t) => ({
     ...t,
+    photo_url: String(t.photo || "").trim() || null,
+    specialisations_by_class:
+      t.specialisations_by_class_json && typeof t.specialisations_by_class_json === "object"
+        ? t.specialisations_by_class_json
+        : {},
     exams_authored: examsByTeacher.get(Number(t.local_id)) || 0,
   }));
 
@@ -191,6 +235,7 @@ export async function GET(req: NextRequest) {
       const avg = done.length ? Math.round((done.reduce((acc, x) => acc + x.percentage, 0) / done.length) * 10) / 10 : null;
       return {
         ...s,
+        photo_url: String(s.photo || "").trim() || null,
         exams_taken: done.length,
         avg_score: avg,
         attempts: atts,
@@ -227,8 +272,26 @@ export async function POST(req: NextRequest) {
     const sql = getSql();
     const action = String(body.action || "").trim();
 
-    // Teacher or Admin: Bulk promote, retain/repeat, or graduate students
+    // Teacher (class teacher only, scoped to own class) or Admin: Bulk promote, retain/repeat, or graduate students
     if (action === "promote_students" || action === "progress_students") {
+      let teacherClassScope: string | null = null;
+      if (session.role === "teacher") {
+        const tRows = await sql`
+          SELECT class_teacher_of
+          FROM portal_teachers
+          WHERE school_id = ${session.schoolId}::uuid AND local_id = ${session.localId}
+          LIMIT 1
+        `;
+        const assignedClass = String(tRows[0]?.class_teacher_of || "").trim();
+        if (!assignedClass) {
+          return NextResponse.json(
+            { ok: false, message: "Only an assigned Class Teacher or Admin can promote or graduate students." },
+            { status: 403 }
+          );
+        }
+        teacherClassScope = assignedClass;
+      }
+
       const rawItems = Array.isArray(body.decisions)
         ? (body.decisions as Array<Record<string, any>>)
         : Array.isArray(body.promotions)
@@ -249,27 +312,64 @@ export async function POST(req: NextRequest) {
         const targetClass = String(u.target_class || u.to_class || "").trim().slice(0, 60);
         const targetSpec = String(u.specialisation || "").trim().slice(0, 60);
         if (decision === "graduate" || (decision === "promote" && targetClass.toLowerCase() === "graduated")) {
-          await sql`
-            UPDATE portal_students
-            SET student_class = 'Graduated',
-                status = 'graduated',
-                created_online = TRUE,
-                updated_at = NOW()
-            WHERE school_id = ${session.schoolId}::uuid AND local_id = ${sid}
-          `;
-          graduated++;
+          const updated = teacherClassScope
+            ? await sql`
+                UPDATE portal_students
+                SET student_class = 'Graduated',
+                    status = 'graduated',
+                    created_online = TRUE,
+                    updated_at = NOW()
+                WHERE school_id = ${session.schoolId}::uuid
+                  AND local_id = ${sid}
+                  AND LOWER(student_class) = LOWER(${teacherClassScope})
+                RETURNING local_id
+              `
+            : await sql`
+                UPDATE portal_students
+                SET student_class = 'Graduated',
+                    status = 'graduated',
+                    created_online = TRUE,
+                    updated_at = NOW()
+                WHERE school_id = ${session.schoolId}::uuid AND local_id = ${sid}
+                RETURNING local_id
+              `;
+          if (updated.length) graduated++;
         } else if (decision === "repeat" || decision === "retain") {
-          retained++;
+          if (teacherClassScope) {
+            const existsInScope = await sql`
+              SELECT 1 FROM portal_students
+              WHERE school_id = ${session.schoolId}::uuid
+                AND local_id = ${sid}
+                AND LOWER(student_class) = LOWER(${teacherClassScope})
+              LIMIT 1
+            `;
+            if (existsInScope.length) retained++;
+          } else {
+            retained++;
+          }
         } else if (decision === "promote" && targetClass) {
-          await sql`
-            UPDATE portal_students
-            SET student_class = ${targetClass},
-                specialisation = COALESCE(NULLIF(${targetSpec}, ''), specialisation),
-                created_online = TRUE,
-                updated_at = NOW()
-            WHERE school_id = ${session.schoolId}::uuid AND local_id = ${sid}
-          `;
-          promoted++;
+          const updated = teacherClassScope
+            ? await sql`
+                UPDATE portal_students
+                SET student_class = ${targetClass},
+                    specialisation = COALESCE(NULLIF(${targetSpec}, ''), specialisation),
+                    created_online = TRUE,
+                    updated_at = NOW()
+                WHERE school_id = ${session.schoolId}::uuid
+                  AND local_id = ${sid}
+                  AND LOWER(student_class) = LOWER(${teacherClassScope})
+                RETURNING local_id
+              `
+            : await sql`
+                UPDATE portal_students
+                SET student_class = ${targetClass},
+                    specialisation = COALESCE(NULLIF(${targetSpec}, ''), specialisation),
+                    created_online = TRUE,
+                    updated_at = NOW()
+                WHERE school_id = ${session.schoolId}::uuid AND local_id = ${sid}
+                RETURNING local_id
+              `;
+          if (updated.length) promoted++;
         }
       }
       const totalProcessed = promoted + retained + graduated;
@@ -350,6 +450,7 @@ export async function POST(req: NextRequest) {
     await ensureUsernameGuard();
     if(await usernameInUse(session.schoolId, username)) return takenUsername();
     const pwdHash = hashWerkzeugPassword(password);
+    const photo = sanitizePortalImageData(body.photo ?? body.photo_url ?? "", 320_000);
 
     if (kind === "admin") {
       if (password.length < 6) {
@@ -370,9 +471,9 @@ export async function POST(req: NextRequest) {
       const nextId = Number(maxRows[0]?.max_id || 100000) + 1;
       await sql`
         INSERT INTO portal_admins (
-          school_id, local_id, username, full_name, password_hash, is_superadmin, created_online, updated_at
+          school_id, local_id, username, full_name, password_hash, is_superadmin, photo, created_online, updated_at
         ) VALUES (
-          ${session.schoolId}::uuid, ${nextId}, ${username}, ${fullName}, ${pwdHash}, FALSE, TRUE, NOW()
+          ${session.schoolId}::uuid, ${nextId}, ${username}, ${fullName}, ${pwdHash}, FALSE, ${photo}, TRUE, NOW()
         )
       `;
       await logPortalAudit({
@@ -397,16 +498,23 @@ export async function POST(req: NextRequest) {
 
     if (kind === "teacher") {
       const assignments = Array.isArray(body.assignments) ? (body.assignments as Array<{ class_name?: string; specialisation?: string }>) : [];
+      const specByClass = normalizeSpecialisationsByClass(body.specialisations_by_class, assignments) || {};
+      const specMapClasses = Object.keys(specByClass);
       const classes = assignments.length
         ? Array.from(new Set(assignments.map((a) => String(a.class_name || "").trim()).filter(Boolean)))
         : Array.isArray(body.classes)
         ? body.classes.map((c) => String(c || "").trim()).filter(Boolean)
+        : specMapClasses.length
+        ? specMapClasses
         : String(body.classes || "")
             .split(",")
             .map((c) => c.trim())
             .filter(Boolean);
+      const specValuesFromMap = Array.from(new Set(Object.values(specByClass).flat().filter(Boolean)));
       const specs = assignments.length
         ? Array.from(new Set(assignments.map((a) => String(a.specialisation || "General").trim()).filter(Boolean)))
+        : specValuesFromMap.length
+        ? specValuesFromMap
         : ["General"];
       const classTeacherOf = String(body.class_teacher_of || "").trim().slice(0, 60);
 
@@ -418,11 +526,11 @@ export async function POST(req: NextRequest) {
       await sql`
         INSERT INTO portal_teachers (
           school_id, local_id, username, password_hash, full_name, primary_class,
-          classes_json, specialisations_json, class_teacher_of, created_online, updated_at
+          classes_json, specialisations_json, specialisations_by_class_json, class_teacher_of, photo, created_online, updated_at
         ) VALUES (
           ${session.schoolId}::uuid, ${nextId}, ${username}, ${pwdHash}, ${fullName},
           ${classes[0] || ""}, ${JSON.stringify(classes)}::jsonb, ${JSON.stringify(specs)}::jsonb,
-          ${classTeacherOf}, TRUE, NOW()
+          ${JSON.stringify(specByClass)}::jsonb, ${classTeacherOf}, ${photo}, TRUE, NOW()
         )
       `;
       await logPortalAudit({
@@ -446,10 +554,10 @@ export async function POST(req: NextRequest) {
     await sql`
       INSERT INTO portal_students (
         school_id, local_id, username, password_hash, full_name, email,
-        student_class, specialisation, status, created_online, updated_at
+        student_class, specialisation, status, photo, created_online, updated_at
       ) VALUES (
         ${session.schoolId}::uuid, ${nextId}, ${username}, ${pwdHash}, ${fullName},
-        ${email}, ${studentClass}, ${specialisation}, 'approved', TRUE, NOW()
+        ${email}, ${studentClass}, ${specialisation}, 'approved', ${photo}, TRUE, NOW()
       )
     `;
     await logPortalAudit({
@@ -578,6 +686,8 @@ export async function PATCH(req: NextRequest) {
 
       const nextUsername = rawUsername !== null ? rawUsername : String(targetRow.username || "");
       const nextHash = newPassword.length > 0 ? hashWerkzeugPassword(newPassword) : null;
+      const hasPhotoUpdate = body.photo !== undefined || body.photo_url !== undefined;
+      const nextPhoto = hasPhotoUpdate ? sanitizePortalImageData(body.photo ?? body.photo_url ?? "", 320_000) : null;
 
       if (targetIsSuper) {
         if (rawFullName !== null && rawFullName.length > 0) {
@@ -616,6 +726,7 @@ export async function PATCH(req: NextRequest) {
           SET username = ${nextUsername},
               full_name = CASE WHEN ${rawFullName !== null && rawFullName.length > 0} THEN ${rawFullName || ""} ELSE full_name END,
               password_hash = COALESCE(${nextHash}, password_hash),
+              photo = CASE WHEN ${hasPhotoUpdate} THEN ${nextPhoto || ""} ELSE photo END,
               updated_at = NOW()
           WHERE school_id = ${session.schoolId}::uuid AND local_id = ${localId}
         `;
@@ -629,6 +740,7 @@ export async function PATCH(req: NextRequest) {
           SET username = ${nextUsername},
               full_name = ${nextFullName},
               password_hash = COALESCE(${nextHash}, password_hash),
+              photo = CASE WHEN ${hasPhotoUpdate} THEN ${nextPhoto || ""} ELSE photo END,
               created_online = TRUE,
               updated_at = NOW()
           WHERE school_id = ${session.schoolId}::uuid AND local_id = ${localId}
@@ -648,16 +760,26 @@ export async function PATCH(req: NextRequest) {
     if (kind === "teacher") {
       const fullName = String(body.full_name || "").trim().slice(0, 140);
       const assignments = Array.isArray(body.assignments) ? (body.assignments as Array<{ class_name?: string; specialisation?: string }>) : [];
+      const specByClass = normalizeSpecialisationsByClass(body.specialisations_by_class, assignments);
       const classes = assignments.length
         ? Array.from(new Set(assignments.map((a) => String(a.class_name || "").trim()).filter(Boolean)))
         : Array.isArray(body.classes)
         ? body.classes.map((c) => String(c || "").trim()).filter(Boolean)
+        : specByClass
+        ? Object.keys(specByClass)
         : null;
+      const specValuesFromMap = specByClass
+        ? Array.from(new Set(Object.values(specByClass).flat().filter(Boolean)))
+        : [];
       const specs = assignments.length
         ? Array.from(new Set(assignments.map((a) => String(a.specialisation || "General").trim()).filter(Boolean)))
+        : specByClass !== null
+        ? (specValuesFromMap.length ? specValuesFromMap : ["General"])
         : null;
       const classTeacherOf = body.class_teacher_of !== undefined ? String(body.class_teacher_of || "").trim().slice(0, 60) : null;
       const newPassword = String(body.password || "");
+      const hasPhotoUpdate = body.photo !== undefined || body.photo_url !== undefined;
+      const nextPhoto = hasPhotoUpdate ? sanitizePortalImageData(body.photo ?? body.photo_url ?? "", 320_000) : null;
 
       await sql`
         UPDATE portal_teachers
@@ -665,7 +787,9 @@ export async function PATCH(req: NextRequest) {
             primary_class = CASE WHEN ${classes !== null} THEN ${classes?.[0] || ""} ELSE primary_class END,
             classes_json = CASE WHEN ${classes !== null} THEN ${JSON.stringify(classes || [])}::jsonb ELSE classes_json END,
             specialisations_json = CASE WHEN ${specs !== null} THEN ${JSON.stringify(specs || ["General"])}::jsonb ELSE specialisations_json END,
+            specialisations_by_class_json = CASE WHEN ${specByClass !== null} THEN ${JSON.stringify(specByClass || {})}::jsonb ELSE specialisations_by_class_json END,
             class_teacher_of = CASE WHEN ${classTeacherOf !== null} THEN ${classTeacherOf || ""} ELSE class_teacher_of END,
+            photo = CASE WHEN ${hasPhotoUpdate} THEN ${nextPhoto || ""} ELSE photo END,
             password_hash = CASE WHEN ${newPassword.length >= 4} THEN ${newPassword.length >= 4 ? hashWerkzeugPassword(newPassword) : ""} ELSE password_hash END,
             updated_at = NOW()
         WHERE school_id = ${session.schoolId}::uuid AND local_id = ${localId}
@@ -690,6 +814,8 @@ export async function PATCH(req: NextRequest) {
     const specialisation = body.specialisation !== undefined ? String(body.specialisation || "").trim().slice(0, 60) : null;
     const email = body.email !== undefined ? String(body.email || "").trim().slice(0, 120) : null;
     const newPassword = String(body.password || "");
+    const hasPhotoUpdate = body.photo !== undefined || body.photo_url !== undefined;
+    const nextPhoto = hasPhotoUpdate ? sanitizePortalImageData(body.photo ?? body.photo_url ?? "", 320_000) : null;
 
     await sql`
       UPDATE portal_students
@@ -698,6 +824,7 @@ export async function PATCH(req: NextRequest) {
           specialisation = CASE WHEN ${specialisation !== null} THEN ${specialisation || ""} ELSE specialisation END,
           email = CASE WHEN ${email !== null} THEN ${email || ""} ELSE email END,
           status = CASE WHEN ${status !== null} THEN ${status || "approved"} ELSE status END,
+          photo = CASE WHEN ${hasPhotoUpdate} THEN ${nextPhoto || ""} ELSE photo END,
           password_hash = CASE WHEN ${newPassword.length >= 4} THEN ${newPassword.length >= 4 ? hashWerkzeugPassword(newPassword) : ""} ELSE password_hash END,
           updated_at = NOW()
       WHERE school_id = ${session.schoolId}::uuid AND local_id = ${localId}

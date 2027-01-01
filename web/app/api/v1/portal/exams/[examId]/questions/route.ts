@@ -237,6 +237,9 @@ export async function PATCH(
   await ensurePortalAuthoringSchema();
   const { examId } = await context.params;
   const examLocalId = Number(examId);
+  if (!Number.isInteger(examLocalId) || examLocalId <= 0) {
+    return NextResponse.json({ ok: false, message: "Invalid exam ID." }, { status: 400 });
+  }
   const check = await verifyExamOwnership(session.schoolId, examLocalId, session.role, session.localId);
   if (!check.ok) return NextResponse.json({ ok: false, message: check.message }, { status: check.status });
 
@@ -254,7 +257,11 @@ export async function PATCH(
   const ans = resolveCanonicalAnswer(body?.answer, o1, o2, o3, o4);
   const explanation = String(body?.explanation || "").trim();
   const sectionLocalId = body?.section_local_id ? Number(body.section_local_id) : null;
-  const groupLocalId = body?.group_local_id ? Number(body.group_local_id) : null;
+  const hasGroupLocalId = Boolean(body && Object.prototype.hasOwnProperty.call(body, "group_local_id"));
+  const groupLocalId =
+    hasGroupLocalId && body?.group_local_id != null && Number.isInteger(Number(body.group_local_id)) && Number(body.group_local_id) > 0
+      ? Number(body.group_local_id)
+      : null;
   const mandatory = Boolean(body?.mandatory);
   const difficulty = ["easy", "medium", "hard"].includes(String(body?.difficulty || "").trim().toLowerCase())
     ? String(body?.difficulty).trim().toLowerCase()
@@ -278,7 +285,7 @@ export async function PATCH(
           ELSE image_data
         END,
         section_local_id = COALESCE(${sectionLocalId}, section_local_id),
-        group_local_id = ${groupLocalId},
+        group_local_id = CASE WHEN ${hasGroupLocalId} THEN ${groupLocalId} ELSE group_local_id END,
         mandatory = ${mandatory},
         difficulty = COALESCE(${difficulty}, difficulty),
         created_online = TRUE, updated_at = NOW()
@@ -314,6 +321,9 @@ export async function DELETE(
 
   const { examId } = await context.params;
   const examLocalId = Number(examId);
+  if (!Number.isInteger(examLocalId) || examLocalId <= 0) {
+    return NextResponse.json({ ok: false, message: "Invalid exam ID." }, { status: 400 });
+  }
   const check = await verifyExamOwnership(session.schoolId, examLocalId, session.role, session.localId);
   if (!check.ok) return NextResponse.json({ ok: false, message: check.message }, { status: check.status });
 

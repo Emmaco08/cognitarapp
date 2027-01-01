@@ -249,6 +249,33 @@ export async function fetchRoster(query?: {
   };
 }
 
+function buildTeacherAssignments(
+  classes?: unknown,
+  specByClass?: unknown
+): Array<{ class_name: string; specialisation: string }> {
+  const clsList = Array.isArray(classes)
+    ? classes.map((c) => String(c || '').trim()).filter(Boolean)
+    : [];
+  const map =
+    specByClass && typeof specByClass === 'object' && !Array.isArray(specByClass)
+      ? (specByClass as Record<string, unknown>)
+      : {};
+  const allClasses = Array.from(new Set([...clsList, ...Object.keys(map).map((k) => k.trim()).filter(Boolean)]));
+  const out: Array<{ class_name: string; specialisation: string }> = [];
+  for (const cls of allClasses) {
+    const rawTracks = map[cls];
+    const tracks = Array.isArray(rawTracks)
+      ? rawTracks.map((t) => String(t || '').trim()).filter(Boolean)
+      : typeof rawTracks === 'string' && rawTracks.trim()
+      ? [rawTracks.trim()]
+      : [];
+    for (const track of tracks.length ? tracks : ['General']) {
+      out.push({ class_name: cls, specialisation: track });
+    }
+  }
+  return out;
+}
+
 export async function createRosterMember(payload: Record<string, unknown>): Promise<any> {
   const kind = String(payload.kind ?? payload.role ?? 'student').toLowerCase();
   const body: Record<string, unknown> = {
@@ -264,11 +291,19 @@ export async function createRosterMember(payload: Record<string, unknown>): Prom
     body.specialisation = payload.specialisation ?? 'General';
     if (payload.status) body.status = payload.status;
   } else if (kind === 'teacher') {
-    if (Array.isArray(payload.classes)) body.classes = payload.classes;
-    else if (payload.class_name) body.classes = [String(payload.class_name)];
+    const classes = Array.isArray(payload.classes)
+      ? payload.classes
+      : payload.class_name
+      ? [String(payload.class_name)]
+      : undefined;
+    if (classes) body.classes = classes;
     if (payload.specialisations_by_class && typeof payload.specialisations_by_class === 'object') {
       body.specialisations_by_class = payload.specialisations_by_class;
     }
+    const assignments = Array.isArray(payload.assignments)
+      ? payload.assignments
+      : buildTeacherAssignments(classes, payload.specialisations_by_class);
+    if (assignments.length) body.assignments = assignments;
     if (Array.isArray(payload.specialisations)) {
       body.specialisations = payload.specialisations;
     }
@@ -354,6 +389,12 @@ export async function updateRosterMember(payload: Record<string, unknown>): Prom
   if (kind === 'student' && (payload.student_class !== undefined || payload.class_name !== undefined)) {
     body.student_class = payload.student_class ?? payload.class_name;
   }
+  if (kind === 'teacher' && (payload.classes !== undefined || payload.specialisations_by_class !== undefined)) {
+    const assignments = Array.isArray(payload.assignments)
+      ? payload.assignments
+      : buildTeacherAssignments(payload.classes, payload.specialisations_by_class);
+    if (assignments.length) body.assignments = assignments;
+  }
   return apiRequest('/api/v1/portal/roster', {
     method: 'PATCH',
     body,
@@ -402,12 +443,13 @@ export async function handoverTeacherExams(params: {
   to_teacher_local_id: number;
   keep_as_collaborator?: boolean;
 }): Promise<{ ok: boolean; message?: string; updated?: number }> {
-  return apiRequest(`/api/v1/portal/exams/${params.anchor_exam_id}`, {
+  return apiRequest('/api/v1/portal/exams/bulk', {
     method: 'PATCH',
     body: {
       action: 'handover_teacher_exams',
       from_teacher_local_id: params.from_teacher_local_id,
       to_teacher_local_id: params.to_teacher_local_id,
+      mode: params.keep_as_collaborator ? 'co_teacher' : 'transfer',
       keep_as_collaborator: Boolean(params.keep_as_collaborator),
     },
   });
@@ -670,6 +712,10 @@ export async function mutateCommonEntrance(payload: Record<string, unknown>): Pr
       };
     }
   } else if (action === 'edit_question') {
+    const hasExplicitRemove =
+      Boolean(payload.remove_image) ||
+      ('image_url' in payload && (payload.image_url === null || payload.image_url === '')) ||
+      ('image_data' in payload && (payload.image_data === null || payload.image_data === ''));
     const rawImg = payload.image_url ?? payload.image_data;
     const image_data = typeof rawImg === 'string' && rawImg.startsWith('data:image/') ? rawImg : undefined;
     body = {
@@ -687,6 +733,7 @@ export async function mutateCommonEntrance(payload: Record<string, unknown>): Pr
       group_local_id: payload.group_local_id ?? payload.group_id,
       mandatory: payload.mandatory,
       ...(image_data !== undefined ? { image_data } : {}),
+      ...(hasExplicitRemove && image_data === undefined ? { remove_image: true } : {}),
     };
   } else if (action === 'delete_question') {
     body = {
@@ -719,6 +766,7 @@ export async function fetchSchoolSettings(): Promise<Record<string, any>> {
     ...data,
     settings: {
       ...s,
+      allow_student_self_registration: s.allow_student_self_registration !== false,
       teachers_can_release_results:
         s.teachers_can_release_results !== undefined
           ? Boolean(s.teachers_can_release_results)
@@ -856,7 +904,7 @@ export async function fetchUsageInsights(days?: number): Promise<{
 }> {
   const data = await apiRequest<any>('/api/v1/portal/usage-insights', {
     method: 'GET',
-    query: days ? { days } : undefined,
+    query: days ? { window: String(days) } : undefined,
   });
   const report = data?.report ?? data ?? {};
   const rawTop = Array.isArray(report?.top_features)

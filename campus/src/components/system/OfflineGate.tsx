@@ -164,7 +164,12 @@ export const OfflineGate: React.FC = () => {
   if (!isOffline && !isRestored) return null;
   // These two workspaces have their own local-save and reconnect states.
   // A full-screen gate must not consume time from an already loaded paper.
-  if ((inExam && path === '/sit') || (staff && path === '/offline-drafts')) return null;
+  const isSitRoute = path === '/student/sit' || path === '/sit';
+  const isOfflineDraftsRoute =
+    path === '/teacher/offline-drafts' ||
+    path === '/admin/offline-drafts' ||
+    path === '/offline-drafts';
+  if ((inExam && isSitRoute) || (staff && isOfflineDraftsRoute)) return null;
 
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => {}}>

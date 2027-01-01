@@ -414,6 +414,15 @@
             this.evaluate();
         },
 
+        formatNumber: function(res) {
+            if (!isFinite(res) || isNaN(res)) return 'Error';
+            if (Object.is(res, -0) || res === 0) return '0';
+            if (Number.isInteger(res) && Math.abs(res) < 1e15) {
+                return res.toString();
+            }
+            return Number(res.toPrecision(12)).toString();
+        },
+
         /**
          * Continuous AUTOMATIC Real-Time Calculation:
          * Calculates continuously as the student clicks or types.
@@ -462,12 +471,7 @@
                 if (evalExpr && evalExpr.trim().length > 0) {
                     const res = this.shuntingYardEvaluate(evalExpr, this.angleUnit);
                     if (!isNaN(res) && isFinite(res)) {
-                        let formatted;
-                        if (Number.isInteger(res)) {
-                            formatted = res.toString();
-                        } else {
-                            formatted = parseFloat(res.toFixed(10)).toString();
-                        }
+                        const formatted = this.formatNumber(res);
                         this.result = formatted;
                         if (this.displayRes) {
                             this.displayRes.textContent = formatted;
@@ -625,6 +629,12 @@
         initKeyboard: function() {
             document.addEventListener('keydown', (e) => {
                 if (!this.modal || !this.modal.classList.contains('show')) return;
+                if (e.ctrlKey || e.metaKey || e.altKey) return;
+                if ((typeof window.isPaused !== 'undefined' && window.isPaused) ||
+                    (typeof window.examLocked !== 'undefined' && window.examLocked) ||
+                    document.querySelector('.paused-overlay.show')) {
+                    return;
+                }
                 if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
 
                 if (e.key === 'Escape') {
@@ -693,12 +703,7 @@
                 if (isNaN(res) || !isFinite(res)) {
                     this.result = 'Error';
                 } else {
-                    let formatted;
-                    if (Number.isInteger(res)) {
-                        formatted = res.toString();
-                    } else {
-                        formatted = parseFloat(res.toFixed(10)).toString();
-                    }
+                    const formatted = this.formatNumber(res);
                     this.result = formatted;
                     // When '=' is pressed, expression shows the committed result for chaining
                     this.expression = formatted;
@@ -781,11 +786,19 @@
                     continue;
                 }
 
-                // Numbers
+                // Numbers (including scientific notation like 1e-19 or 2.5E+8)
                 if (/\d/.test(ch) || (ch === '.' && /\d/.test(expr[i + 1] || ''))) {
                     let numStr = '';
                     while (i < expr.length && (/[\d\.]/.test(expr[i]))) {
                         numStr += expr[i++];
+                    }
+                    if (i < expr.length && (expr[i] === 'e' || expr[i] === 'E')) {
+                        const rest = expr.slice(i);
+                        const expMatch = rest.match(/^[eE][+-]?\d+/);
+                        if (expMatch) {
+                            numStr += expMatch[0];
+                            i += expMatch[0].length;
+                        }
                     }
                     tokens.push({ type: 'NUM', val: parseFloat(numStr) });
                     continue;
@@ -813,7 +826,7 @@
                     if (ch === '-') {
                         const prev = tokens[tokens.length - 1];
                         if (!prev || prev.type === 'OP' || (prev.type === 'P' && prev.val === '(')) {
-                            tokens.push({ type: 'OP', val: 'neg', prec: 4, assoc: 'R' });
+                            tokens.push({ type: 'OP', val: 'neg', prec: 3, assoc: 'R', unary: true });
                             i++;
                             continue;
                         }
@@ -826,7 +839,7 @@
                     } else if (ch === ',') {
                         tokens.push({ type: 'COMMA', val: ',' });
                     } else {
-                        const prec = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2, '^': 3 }[ch];
+                        const prec = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2, '^': 4 }[ch];
                         const assoc = ch === '^' ? 'R' : 'L';
                         tokens.push({ type: 'OP', val: ch, prec: prec, assoc: assoc });
                     }
@@ -849,16 +862,18 @@
                 } else if (tok.type === 'POSTFIX') {
                     output.push(tok);
                 } else if (tok.type === 'OP') {
-                    while (opStack.length > 0) {
-                        const top = opStack[opStack.length - 1];
-                        if (top.type === 'FUNC') {
-                            output.push(opStack.pop());
-                        } else if (top.type === 'OP') {
-                            if ((tok.assoc === 'L' && tok.prec <= top.prec) ||
-                                (tok.assoc === 'R' && tok.prec < top.prec)) {
+                    if (!tok.unary) {
+                        while (opStack.length > 0) {
+                            const top = opStack[opStack.length - 1];
+                            if (top.type === 'FUNC') {
                                 output.push(opStack.pop());
+                            } else if (top.type === 'OP') {
+                                if ((tok.assoc === 'L' && tok.prec <= top.prec) ||
+                                    (tok.assoc === 'R' && tok.prec < top.prec)) {
+                                    output.push(opStack.pop());
+                                } else break;
                             } else break;
-                        } else break;
+                        }
                     }
                     opStack.push(tok);
                 } else if (tok.type === 'P' && tok.val === '(') {

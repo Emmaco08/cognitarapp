@@ -274,28 +274,34 @@ export async function fulfillConfirmedPaystackPayment(params: {
       if (convRows.length) {
         const convId = String(convRows[0].id);
         if (pendingReferral.commissionKobo > 0) {
-          const balRows = await sql`
-            SELECT COALESCE(balance_after_minor, 0)::bigint AS bal
-            FROM wallet_ledger
-            WHERE user_id = ${pendingReferral.referrerUserId}::uuid
-            ORDER BY created_at DESC
-            LIMIT 1
-          `;
-          const prevBal = Number(balRows[0]?.bal || 0);
-          const nextBal = prevBal + pendingReferral.commissionKobo;
+          const refCurrency = String(updatedPay.currency || "NGN").trim().toUpperCase() || "NGN";
+          const refNotes = `Referral commission (${pendingReferral.commissionPct}%) on order ${updatedPay.paystack_reference}`;
           await sql`
+            WITH
+              _lock AS (SELECT pg_advisory_xact_lock(hashtextextended('wallet:' || ${String(pendingReferral.referrerUserId)} || ':' || ${refCurrency}, 0))),
+              cur AS (
+                SELECT COALESCE((
+                  SELECT balance_after_minor
+                  FROM wallet_ledger
+                  WHERE user_id = ${pendingReferral.referrerUserId}::uuid
+                    AND UPPER(currency) = ${refCurrency}
+                  ORDER BY created_at DESC, id DESC
+                  LIMIT 1
+                ), 0)::bigint AS bal
+              )
             INSERT INTO wallet_ledger (
               user_id, conversion_id, entry_type, currency, amount_minor, balance_after_minor, idempotency_key, notes
-            ) VALUES (
+            )
+            SELECT
               ${pendingReferral.referrerUserId}::uuid,
               ${convId}::uuid,
               'commission_credit',
-              ${String(updatedPay.currency || "NGN").trim()},
+              ${refCurrency},
               ${pendingReferral.commissionKobo},
-              ${nextBal},
+              cur.bal + ${pendingReferral.commissionKobo},
               ${`ref_conv:${convId}`},
-              ${`Referral commission (${pendingReferral.commissionPct}%) on order ${updatedPay.paystack_reference}`}
-            )
+              ${refNotes}
+            FROM cur
             ON CONFLICT (idempotency_key) DO NOTHING
           `;
         }
@@ -420,39 +426,46 @@ export async function reverseReferralOnRefund(paymentId: string): Promise<void> 
   try {
     const sql = getSql();
     const convs = await sql`
-      SELECT * FROM referral_conversions
-      WHERE payment_id = ${paymentId}::uuid AND status = 'credited'
+      SELECT rc.*, COALESCE(sp.currency, 'NGN') AS payment_currency
+      FROM referral_conversions rc
+      LEFT JOIN subscriptions_payments sp ON sp.id = rc.payment_id
+      WHERE rc.payment_id = ${paymentId}::uuid AND rc.status = 'credited'
       LIMIT 1
     `;
     if (!convs.length) return;
     const conv = convs[0] as Record<string, any>;
+    const revCurrency = String(conv.payment_currency || "NGN").trim().toUpperCase() || "NGN";
     await sql`
       UPDATE referral_conversions SET status = 'reversed_fraud' WHERE id = ${conv.id}::uuid
     `;
     const comm = Number(conv.commission_amount_kobo || 0);
     if (comm > 0) {
-      const balRows = await sql`
-        SELECT COALESCE(balance_after_minor, 0)::bigint AS bal
-        FROM wallet_ledger
-        WHERE user_id = ${conv.referrer_user_id}::uuid
-        ORDER BY created_at DESC
-        LIMIT 1
-      `;
-      const prevBal = Number(balRows[0]?.bal || 0);
-      const nextBal = Math.max(0, prevBal - comm);
       await sql`
+        WITH
+          _lock AS (SELECT pg_advisory_xact_lock(hashtextextended('wallet:' || ${String(conv.referrer_user_id)} || ':' || ${revCurrency}, 0))),
+          cur AS (
+            SELECT COALESCE((
+              SELECT balance_after_minor
+              FROM wallet_ledger
+              WHERE user_id = ${conv.referrer_user_id}::uuid
+                AND UPPER(currency) = ${revCurrency}
+              ORDER BY created_at DESC, id DESC
+              LIMIT 1
+            ), 0)::bigint AS bal
+          )
         INSERT INTO wallet_ledger (
           user_id, conversion_id, entry_type, currency, amount_minor, balance_after_minor, idempotency_key, notes
-        ) VALUES (
+        )
+        SELECT
           ${conv.referrer_user_id}::uuid,
           ${conv.id}::uuid,
           'reversal',
-          'NGN',
+          ${revCurrency},
           ${-comm},
-          ${nextBal},
+          GREATEST(0, cur.bal - ${comm}),
           ${`ref_rev:${conv.id}`},
           'Commission reversed due to payment refund'
-        )
+        FROM cur
         ON CONFLICT (idempotency_key) DO NOTHING
       `;
     }

@@ -136,10 +136,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let targetUserId: string;
-    let targetSchoolId: string;
     const targetSchoolName = schoolNameInput;
     const targetEmail = emailInput;
+    let existingUserId: string | null = null;
+    let existingSchoolId: string | null = null;
 
     if (account?.school && normalizeEmail(account.user.email) === emailInput) {
       if (account.school.status !== "active") {
@@ -148,8 +148,8 @@ export async function POST(req: NextRequest) {
           { status: 403 }
         );
       }
-      targetUserId = account.user.id;
-      targetSchoolId = account.school.id;
+      existingUserId = account.user.id;
+      existingSchoolId = account.school.id;
     } else {
       const existingUsers = await sql`
         SELECT u.id, u.email, u.status, u.role, s.id AS school_id, s.school_name, s.status AS school_status
@@ -167,7 +167,13 @@ export async function POST(req: NextRequest) {
             { status: 403 }
           );
         }
-        targetUserId = String(u.id);
+        if (String(u.role || "school_owner") !== "school_owner") {
+          return NextResponse.json(
+            { ok: false, error: "restricted_email", message: "Sign in with this staff account or use a school email address." },
+            { status: 403 }
+          );
+        }
+        existingUserId = String(u.id);
         if (u.school_id) {
           if (u.school_status !== "active") {
             return NextResponse.json(
@@ -175,42 +181,7 @@ export async function POST(req: NextRequest) {
               { status: 403 }
             );
           }
-          targetSchoolId = String(u.school_id);
-        } else {
-          const createdSchool = await sql`
-            INSERT INTO schools (owner_user_id, school_name, contact_email)
-            VALUES (${targetUserId}::uuid, ${schoolNameInput}, ${targetEmail})
-            RETURNING id
-          `;
-          targetSchoolId = String(createdSchool[0].id);
-        }
-      } else {
-        const randomPassword = crypto.randomBytes(24).toString("hex");
-        const passwordHash = hashPassword(randomPassword);
-        const ownerName = `${schoolNameInput} Admin`.slice(0, 120);
-
-        const createdUser = await sql`
-          INSERT INTO users_hq (email, password_hash, full_name, role, status)
-          VALUES (${targetEmail}, ${passwordHash}, ${ownerName}, 'school_owner', 'active')
-          RETURNING id
-        `;
-        targetUserId = String(createdUser[0].id);
-
-        const createdSchool = await sql`
-          INSERT INTO schools (owner_user_id, school_name, contact_email)
-          VALUES (${targetUserId}::uuid, ${schoolNameInput}, ${targetEmail})
-          RETURNING id
-        `;
-        targetSchoolId = String(createdSchool[0].id);
-
-        try {
-          await sql`
-            INSERT INTO referrals (owner_user_id, school_id, referral_code, reward_mode)
-            VALUES (${targetUserId}::uuid, ${targetSchoolId}::uuid, ${generateReferralCode(schoolNameInput)}, 'dual')
-            ON CONFLICT DO NOTHING
-          `;
-        } catch {
-          // non-blocking
+          existingSchoolId = String(u.school_id);
         }
       }
     }
@@ -226,7 +197,7 @@ export async function POST(req: NextRequest) {
         rawCode: promoCodeRaw,
         planId: plan.id,
         currency,
-        schoolId: targetSchoolId,
+        schoolId: existingSchoolId,
         email: targetEmail,
       });
       if (!ev.valid) {
@@ -260,6 +231,49 @@ export async function POST(req: NextRequest) {
         },
         { status: 400 }
       );
+    }
+
+    let targetUserId: string;
+    let targetSchoolId: string;
+    if (existingUserId && existingSchoolId) {
+      targetUserId = existingUserId;
+      targetSchoolId = existingSchoolId;
+    } else if (existingUserId) {
+      targetUserId = existingUserId;
+      const createdSchool = await sql`
+        INSERT INTO schools (owner_user_id, school_name, contact_email)
+        VALUES (${targetUserId}::uuid, ${schoolNameInput}, ${targetEmail})
+        RETURNING id
+      `;
+      targetSchoolId = String(createdSchool[0].id);
+    } else {
+      const randomPassword = crypto.randomBytes(24).toString("hex");
+      const passwordHash = hashPassword(randomPassword);
+      const ownerName = `${schoolNameInput} Admin`.slice(0, 120);
+
+      const createdUser = await sql`
+        INSERT INTO users_hq (email, password_hash, full_name, role, status)
+        VALUES (${targetEmail}, ${passwordHash}, ${ownerName}, 'school_owner', 'active')
+        RETURNING id
+      `;
+      targetUserId = String(createdUser[0].id);
+
+      const createdSchool = await sql`
+        INSERT INTO schools (owner_user_id, school_name, contact_email)
+        VALUES (${targetUserId}::uuid, ${schoolNameInput}, ${targetEmail})
+        RETURNING id
+      `;
+      targetSchoolId = String(createdSchool[0].id);
+
+      try {
+        await sql`
+          INSERT INTO referrals (owner_user_id, school_id, referral_code, reward_mode)
+          VALUES (${targetUserId}::uuid, ${targetSchoolId}::uuid, ${generateReferralCode(schoolNameInput)}, 'dual')
+          ON CONFLICT DO NOTHING
+        `;
+      } catch {
+        // non-blocking
+      }
     }
 
     const feeBreakdown = computePaystackFeeBreakdown({

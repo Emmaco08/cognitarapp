@@ -223,23 +223,13 @@ def ce_start_exam():
                                    error="You have already completed and passed this exam",
                                    student_name=session["ce_student_name"])
         
-        # If rejected, allow new attempt (fall through to create new)
-        elif existing["status"] == "rejected":
-            # Delete old rejected attempt data
-            conn.execute("DELETE FROM ce_attempt_questions WHERE attempt_id=?", (existing["id"],))
-            conn.execute("DELETE FROM ce_attempts WHERE id=?", (existing["id"],))
-            conn.commit()
-            # Continue to create new attempt below
-    
-    # Get exam details
+    # Get exam details first so inactive exams never delete a rejected attempt
     exam = conn.execute("SELECT * FROM ce_exams WHERE id=?", (exam_id,)).fetchone()
     if not exam:
         conn.close()
         return "Exam not found", 404
-    # NEW CODE: Block new attempts if exam is closed! 
+    # Block new attempts if exam is closed (still allow resuming an in_progress exam handled above)
     if not exam["active"]:
-        # Only block them if they are trying to start a new exam. 
-        # (We still allow them to resume an exam they are currently writing)
         if not existing or existing["status"] in ["rejected", "approved", "pending"]:
             conn.close()
             return render_template("ce_dashboard.html", 
@@ -247,6 +237,16 @@ def ce_start_exam():
                                    existing_attempt=existing,
                                    error="This exam has not been started yet by the Admin.",
                                    student_name=session["ce_student_name"])
+
+    if existing and existing["status"] == "rejected":
+        # Only delete old rejected attempt once we know the exam is active and retake is allowed
+        try:
+            conn.execute("DELETE FROM ce_warning_logs WHERE student_id=? AND exam_id=?", (session["ce_student_id"], exam_id))
+        except Exception:
+            pass
+        conn.execute("DELETE FROM ce_attempt_questions WHERE attempt_id=?", (existing["id"],))
+        conn.execute("DELETE FROM ce_attempts WHERE id=?", (existing["id"],))
+        conn.commit()
     total_exam_limit = exam["total_questions_to_show"]
     
     # Get all sections for this exam

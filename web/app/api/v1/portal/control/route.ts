@@ -17,7 +17,11 @@ async function resolveAdminSchoolId(req: NextRequest): Promise<{ schoolId: strin
   // 2. Check Portal Admin session (portal.cognitara.net/admin)
   const portalSess = getPortalSessionFromRequest(req);
   if (portalSess && portalSess.role === "admin") {
-    return { schoolId: portalSess.schoolId, actor: portalSess.username };
+    const sql = getSql();
+    const sRows = await sql`SELECT status FROM schools WHERE id = ${portalSess.schoolId}::uuid LIMIT 1`;
+    if (sRows.length && String(sRows[0].status || "") === "active") {
+      return { schoolId: portalSess.schoolId, actor: portalSess.username };
+    }
   }
   return null;
 }

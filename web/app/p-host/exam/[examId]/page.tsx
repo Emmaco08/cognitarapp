@@ -105,6 +105,8 @@ export default function PortalExamRoomPage() {
   const [toastMsg, setToastMsg] = useState("");
 
   const dirtyRef = useRef(false);
+  const answerVersionRef = useRef(0);
+  const deadlineAtMsRef = useRef<number>(0);
   const answersRef = useRef<Record<string, string>>({});
   const warningsRef = useRef(0);
   const attemptRef = useRef<ExamAttempt | null>(null);
@@ -225,7 +227,9 @@ export default function PortalExamRoomPage() {
         }
         setAnswers(merged);
         answersRef.current = merged;
-        setRemainingSec(Number(att.remaining_seconds || 0));
+        const initRem = Math.max(0, Number(att.remaining_seconds || 0));
+        deadlineAtMsRef.current = Date.now() + initRem * 1000;
+        setRemainingSec(initRem);
         setIsPaused(Boolean(att.is_paused));
         setWarningsCount(Number(att.warnings_count || 0));
       })
@@ -246,6 +250,7 @@ export default function PortalExamRoomPage() {
       if (!att || submittedRef.current) return;
       if (!opts?.force && !dirtyRef.current && !opts?.warningEvent) return;
 
+      const syncVersion = answerVersionRef.current;
       setSaveState("saving");
       try {
         const res = await fetch(`/api/v1/portal/student/attempts/${att.id}/sync`, {
@@ -263,7 +268,9 @@ export default function PortalExamRoomPage() {
           setSaveState("offline");
           return;
         }
-        dirtyRef.current = false;
+        if (answerVersionRef.current === syncVersion) {
+          dirtyRef.current = false;
+        }
         setSaveState("saved");
 
         if (data.submitted && data.result) {
@@ -284,7 +291,11 @@ export default function PortalExamRoomPage() {
         }
 
         if (typeof data.is_paused === "boolean") setIsPaused(data.is_paused);
-        if (typeof data.remaining_seconds === "number") setRemainingSec(data.remaining_seconds);
+        if (typeof data.remaining_seconds === "number") {
+          const nextRem = Math.max(0, data.remaining_seconds);
+          deadlineAtMsRef.current = Date.now() + nextRem * 1000;
+          setRemainingSec(nextRem);
+        }
         if (typeof data.warnings_count === "number") setWarningsCount(data.warnings_count);
       } catch {
         setSaveState("offline");
@@ -314,12 +325,12 @@ export default function PortalExamRoomPage() {
           }),
         });
         const data = await res.json().catch(() => ({}));
-        try {
-          localStorage.removeItem(`ct_exam_ans_${att.id}`);
-        } catch {
-          // ignore
-        }
         if (data.ok && data.result) {
+          try {
+            localStorage.removeItem(`ct_exam_ans_${att.id}`);
+          } catch {
+            // ignore
+          }
           setTimeout(() => {
             setSubmitting(false);
             setEndReason("");
@@ -341,21 +352,32 @@ export default function PortalExamRoomPage() {
     [showToast]
   );
 
-  // Authoritative 1-second local countdown
+  // Authoritative wall-clock countdown (immune to mobile/background setInterval throttling)
   useEffect(() => {
     if (!attempt || isPaused || result || submitting) return;
-    const id = setInterval(() => {
-      setRemainingSec((prev) => {
-        if (prev <= 1) {
-          clearInterval(id);
-          void submitExam(true, "time_up");
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [attempt, isPaused, result, submitting, submitExam]);
+    if (deadlineAtMsRef.current <= 0) {
+      deadlineAtMsRef.current = Date.now() + Math.max(0, remainingSec) * 1000;
+    }
+    const tick = () => {
+      const next = Math.max(0, Math.ceil((deadlineAtMsRef.current - Date.now()) / 1000));
+      setRemainingSec(next);
+      if (next <= 0) {
+        void submitExam(true, "time_up");
+      }
+    };
+    const id = setInterval(tick, 1000);
+    const onVisResync = () => {
+      if (document.visibilityState === "visible") {
+        tick();
+        void syncWithServer({ force: true });
+      }
+    };
+    document.addEventListener("visibilitychange", onVisResync);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisResync);
+    };
+  }, [attempt, isPaused, result, submitting, submitExam, syncWithServer]);
 
   // Free Vercel Hobby friendly low-frequency sync:
   // - Every 45s when dirty (or heartbeat check for admin pause/time changes)
@@ -464,6 +486,7 @@ export default function PortalExamRoomPage() {
 
   const selectOption = useCallback((qid: number, optionText: string) => {
     if (isPaused || submittedRef.current) return;
+    answerVersionRef.current += 1;
     setAnswers((prev) => {
       const next = { ...prev, [String(qid)]: optionText };
       answersRef.current = next;

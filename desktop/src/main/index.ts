@@ -557,8 +557,16 @@ function registerIpcHandlers(): void {
     return allowWindowsFirewall(settings.port);
   });
 
+  const maybeClearEngineLock = (statusObj: any) => {
+    const licStatus = statusObj?.status || statusObj?.license || statusObj;
+    if (licStatus && licStatus.lock_state === "ACTIVE") {
+      engine?.clearLockStateIfStopped();
+    }
+  };
+
   ipcMain.handle("license:status", async () => {
     const res = await engine!.callInternal("GET", "/license-status");
+    maybeClearEngineLock(res.data);
     return res.data;
   });
 
@@ -567,6 +575,7 @@ function registerIpcHandlers(): void {
       license_key: String(licenseKey || "").trim(),
       cloud_url: cloudAuth?.getCloudUrl(),
     });
+    maybeClearEngineLock(res.data);
     return res.data;
   });
 
@@ -599,6 +608,7 @@ function registerIpcHandlers(): void {
       }
 
       const res = await engine!.callInternal("POST", "/license/activate", { lease: parsed });
+      maybeClearEngineLock(res.data);
       return res.data;
     } catch (err) {
       return {
@@ -613,11 +623,13 @@ function registerIpcHandlers(): void {
     const res = await engine!.callInternal("POST", "/license/checkin", {
       cloud_url: cloudAuth?.getCloudUrl(),
     });
+    maybeClearEngineLock(res.data);
     return res.data;
   });
 
   ipcMain.handle("license:recheck", async () => {
     const res = await engine!.callInternal("POST", "/license/recheck", {});
+    maybeClearEngineLock(res.data);
     return res.data;
   });
 
@@ -663,6 +675,7 @@ function registerIpcHandlers(): void {
       lease: claimRes.signed_lease,
     });
     if (actRes.data?.ok) {
+      maybeClearEngineLock(actRes.data);
       return {
         ok: true,
         status: actRes.data.status,
@@ -708,6 +721,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("license:repairVault", async () => {
     const res = await engine!.callInternal("POST", "/license/repair-vault", {});
+    maybeClearEngineLock(res.data);
     return res.data;
   });
 
@@ -886,13 +900,17 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("portal:pullOnlineToDesktop", async () => {
     if (!cloudAuth) return { ok: false, message: "Cloud service unavailable." };
+    const initialToken = cloudAuth.getAccessToken();
     const sess = cloudAuth.getSession();
-    if (!sess.signedIn) {
+    if (!sess.signedIn || !initialToken) {
       return { ok: false, error: "unauthorized", message: "Sign in to CogniTara Cloud first." };
     }
     const deltaRes = await cloudAuth.fetchOnlinePortalDelta();
     if (!deltaRes?.ok || !deltaRes?.delta) {
       return { ok: false, message: deltaRes?.message || "Could not download online portal changes." };
+    }
+    if (cloudAuth.getAccessToken() !== initialToken) {
+      return { ok: false, error: "session_changed", message: "Cloud account changed during sync. Retry pull from the active account." };
     }
     if (maintenance || updater?.isInstalling()) return {ok:false, message:"Maintenance is in progress. Retry in a moment."};
     maintenance = "sync";
@@ -901,6 +919,9 @@ function registerIpcHandlers(): void {
       // Always protect local exam.db with a quick hot safety copy before importing cloud updates
       const safety = await engine!.callInternal("POST", "/hot-backup", { type: "pre_cloud_import" }).catch(() => null);
       if (!safety?.data?.backup?.verified) return { ok:false, message:"Import paused. Verify your local backup folder and free space first." };
+      if (cloudAuth.getAccessToken() !== initialToken) {
+        return { ok: false, error: "session_changed", message: "Cloud account changed before merge. Local database was not modified." };
+      }
       mergeRes = await engine!.callInternal<any>("POST", "/portal/merge-online", {
         delta: deltaRes.delta,
       });
@@ -909,6 +930,12 @@ function registerIpcHandlers(): void {
       }
     } finally {
       maintenance = null;
+    }
+    if (cloudAuth.getAccessToken() !== initialToken) {
+      return {
+        ...mergeRes.data,
+        cloud_acknowledged: false,
+      };
     }
     const ackAttemptIds: string[] = Array.isArray(mergeRes.data.acknowledged_attempt_ids)
       ? mergeRes.data.acknowledged_attempt_ids
@@ -1330,6 +1357,7 @@ function registerIpcHandlers(): void {
     }
     const act = await activateSignedLeaseLocally(target.signed_lease_json, target.license_key);
     if (act && act.ok) {
+      maybeClearEngineLock(act);
       return { ok: true, status: act.status, license_key: target.license_key };
     }
     return {
@@ -1341,9 +1369,15 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(
     "cloud:redeemCode",
-    async (_evt, payload: { code: string; school_name?: string; email?: string }) => {
+    async (_evt, payload: string | { code: string; school_name?: string; email?: string }) => {
       if (!cloudAuth) return { ok: false, message: "Cloud service unavailable." };
-      const cleanCode = String(payload?.code || "").trim().toUpperCase();
+      const normalized =
+        typeof payload === "string"
+          ? { code: payload }
+          : payload && typeof payload === "object"
+          ? payload
+          : { code: "" };
+      const cleanCode = String(normalized.code || "").trim().toUpperCase();
       if (!cleanCode) {
         return { ok: false, error: "missing_code", message: "Enter a redeem code first." };
       }
@@ -1351,8 +1385,8 @@ function registerIpcHandlers(): void {
       const lic = await engine!.getLicenseStatus().catch(() => null);
       const redeemRes = await cloudAuth.redeemCode({
         code: cleanCode,
-        school_name: payload?.school_name || sess?.school?.school_name || undefined,
-        email: payload?.email || sess?.user?.email || undefined,
+        school_name: normalized.school_name || sess?.school?.school_name || undefined,
+        email: normalized.email || sess?.user?.email || undefined,
         hwid_hash: lic?.hwid_hash || undefined,
         display_hwid: lic?.display_hwid || undefined,
         hw_component_hashes: lic?.component_hashes || undefined,
@@ -1367,6 +1401,7 @@ function registerIpcHandlers(): void {
         redeemRes.license?.license_key
       );
       if (act && act.ok) {
+        maybeClearEngineLock(act);
         if (sess?.signedIn) {
           cloudAuth
             .syncProfile()
@@ -1588,6 +1623,7 @@ function finalizeExitForUpdate(): void {
 }
 
 app.whenReady().then(async () => {
+  if (!gotLock) return;
   settings = loadSettings();
   applyStartupLoginItem();
 
@@ -1658,7 +1694,20 @@ app.whenReady().then(async () => {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  if (licenseWatchdogTimer) {
+    clearInterval(licenseWatchdogTimer);
+    licenseWatchdogTimer = null;
+  }
+  if (autoBackupTimer) {
+    clearInterval(autoBackupTimer);
+    autoBackupTimer = null;
+  }
   updater?.dispose();
+  engine?.shutdownAll().catch(() => {});
+});
+
+app.on("will-quit", () => {
+  engine?.forceKillAllSync();
 });
 
 app.on("window-all-closed", () => {

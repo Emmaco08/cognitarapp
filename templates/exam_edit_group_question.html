@@ -283,8 +283,8 @@
                 <!-- Question -->
                 <div class="editor-section">
                     <div class="editor-label"><i class="fas fa-question-circle"></i> Question</div>
-                    <div class="editor-area" id="qEditor" contenteditable="true" placeholder="Type your question here...">{{ question.question | safe }}</div>
-                    <textarea name="question" id="qEditorHidden" style="display:none;">{{ question.question | safe }}</textarea>
+                    <div class="editor-area" id="qEditor" contenteditable="true" placeholder="Type your question here...">{{ question.question | sanitize | safe }}</div>
+                    <textarea name="question" id="qEditorHidden" style="display:none;">{{ question.question }}</textarea>
                 </div>
 
                 {% if question.image %}
@@ -304,22 +304,22 @@
                 <div class="row">
                     <div class="col-md-6 editor-section">
                         <div class="editor-label" style="font-size:12px;">A.</div>
-                        <div class="editor-area" id="optA" contenteditable="true" placeholder="Option A" style="min-height:50px;max-height:120px;font-size:13px;">{{ question.option1 | safe }}</div>
+                        <div class="editor-area" id="optA" contenteditable="true" placeholder="Option A" style="min-height:50px;max-height:120px;font-size:13px;">{{ question.option1 | sanitize | safe }}</div>
                         <input type="hidden" name="option1" id="optAHidden" value="{{ question.option1 }}">
                     </div>
                     <div class="col-md-6 editor-section">
                         <div class="editor-label" style="font-size:12px;">B.</div>
-                        <div class="editor-area" id="optB" contenteditable="true" placeholder="Option B" style="min-height:50px;max-height:120px;font-size:13px;">{{ question.option2 | safe }}</div>
+                        <div class="editor-area" id="optB" contenteditable="true" placeholder="Option B" style="min-height:50px;max-height:120px;font-size:13px;">{{ question.option2 | sanitize | safe }}</div>
                         <input type="hidden" name="option2" id="optBHidden" value="{{ question.option2 }}">
                     </div>
                     <div class="col-md-6 editor-section">
                         <div class="editor-label" style="font-size:12px;">C.</div>
-                        <div class="editor-area" id="optC" contenteditable="true" placeholder="Option C" style="min-height:50px;max-height:120px;font-size:13px;">{{ question.option3 | safe }}</div>
+                        <div class="editor-area" id="optC" contenteditable="true" placeholder="Option C" style="min-height:50px;max-height:120px;font-size:13px;">{{ question.option3 | sanitize | safe }}</div>
                         <input type="hidden" name="option3" id="optCHidden" value="{{ question.option3 }}">
                     </div>
                     <div class="col-md-6 editor-section">
                         <div class="editor-label" style="font-size:12px;">D.</div>
-                        <div class="editor-area" id="optD" contenteditable="true" placeholder="Option D" style="min-height:50px;max-height:120px;font-size:13px;">{{ question.option4 | safe }}</div>
+                        <div class="editor-area" id="optD" contenteditable="true" placeholder="Option D" style="min-height:50px;max-height:120px;font-size:13px;">{{ question.option4 | sanitize | safe }}</div>
                         <input type="hidden" name="option4" id="optDHidden" value="{{ question.option4 }}">
                     </div>
                 </div>

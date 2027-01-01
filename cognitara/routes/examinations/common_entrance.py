@@ -208,18 +208,34 @@ def ce_exam_page(attempt_id):
             return redirect(f"/ce_submitted?attempt_id={attempt_id}")
 
         warning_count = int(request.form.get("warning_count", 0))
-        form_answers = {}
-        time_data = {}
+        cur_prog = {}
+        if attempt["current_progress"]:
+            try:
+                cur_prog = json.loads(attempt["current_progress"])
+            except Exception:
+                cur_prog = {}
+        existing_prog_answers = cur_prog.get("answers") if isinstance(cur_prog.get("answers"), dict) else {}
+        existing_prog_time = cur_prog.get("time_data") if isinstance(cur_prog.get("time_data"), dict) else {}
+        form_answers = dict(existing_prog_answers)
+        time_data = dict(existing_prog_time)
         
         for q in questions:
-            user_ans = request.form.get(f"q{q['question_id']}")
-            time_spent = request.form.get(f"time_{q['question_id']}", 0)
+            raw_post = request.form.get(f"q{q['question_id']}")
+            existing_db_ans = q["user_answer"] if "user_answer" in q.keys() else None
+            existing_prog_ans = existing_prog_answers.get(f"q{q['question_id']}")
+            user_ans = raw_post if (raw_post is not None and str(raw_post).strip() != "") else (existing_db_ans or existing_prog_ans)
+
+            raw_time = request.form.get(f"time_{q['question_id']}")
             try:
-                time_spent = int(time_spent)
+                time_spent = int(raw_time) if raw_time is not None else int(q["time_spent"] or 0)
             except Exception:
-                time_spent = 0
+                time_spent = int(q["time_spent"] or 0)
             
-            is_corr = 1 if (user_ans and user_ans == q["answer"]) else 0
+            is_corr = 1 if (
+                user_ans is not None
+                and q["answer"] is not None
+                and str(user_ans).strip() == str(q["answer"]).strip()
+            ) else 0
             conn.execute("""
                 UPDATE ce_attempt_questions SET 
                 user_answer=?, is_correct=?, completed_at=CURRENT_TIMESTAMP,
@@ -237,13 +253,7 @@ def ce_exam_page(attempt_id):
                 VALUES (?, ?, ?, ?)
             """, (session["ce_student_id"], attempt["exam_id"], f"Exam submitted with {warning_count} warnings", warning_count))
         
-        # Update current_progress JSON with latest form answers before finalization
-        cur_prog = {}
-        if attempt["current_progress"]:
-            try:
-                cur_prog = json.loads(attempt["current_progress"])
-            except Exception:
-                cur_prog = {}
+        # Update current_progress JSON with merged form + autosaved answers before finalization
         cur_prog["answers"] = form_answers
         cur_prog["time_data"] = time_data
         conn.execute("""
@@ -559,12 +569,12 @@ def ce_request_resume():
     if "ce_student_id" not in session:
         return {"error": "Unauthorized"}, 401
     
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     attempt_id = data.get('attempt_id')
     
     conn = get_db_connection()
     
-    # Check if attempt belongs to this student
+    # Check if attempt belongs to this student and is still in progress
     attempt = conn.execute(
         "SELECT * FROM ce_attempts WHERE id=? AND student_id=?", 
         (attempt_id, session["ce_student_id"])
@@ -573,14 +583,17 @@ def ce_request_resume():
     if not attempt:
         conn.close()
         return {"error": "Attempt not found"}, 404
+    if attempt["status"] != "in_progress":
+        conn.close()
+        return {"error": "This exam attempt has already been completed."}, 409
     
     # Mark as needing resume approval
     conn.execute("""
         UPDATE ce_attempts 
         SET resume_requested=1, resume_requested_at=CURRENT_TIMESTAMP, 
-            is_paused=1, status='in_progress'
-        WHERE id=?
-    """, (attempt_id,))
+            is_paused=1
+        WHERE id=? AND student_id=? AND status='in_progress'
+    """, (attempt_id, session["ce_student_id"]))
     
     conn.commit()
     conn.close()

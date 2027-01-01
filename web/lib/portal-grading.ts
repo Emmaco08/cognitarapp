@@ -120,18 +120,19 @@ export async function finalizePortalAttempt(params: {
     const gradeLabel = `${score}/${total}`;
     const gradeRemark = String(graded.remark || "Completed");
 
-    const policy = String(att.result_release_policy || "immediate");
-    const defaultVis = String(att.default_result_visibility || "immediate");
+    const policy = String(att.result_release_policy || "immediate").toLowerCase();
+    const defaultVis = String(att.default_result_visibility || "immediate").toLowerCase();
     let resultsReleased = true;
     if (policy === "withheld") resultsReleased = Boolean(att.exam_results_released);
-    else if (policy === "inherit") resultsReleased = defaultVis === "immediate";
+    else if (policy === "inherit") resultsReleased = defaultVis === "immediate" || Boolean(att.exam_results_released);
 
+    const finalStatus = params.autoSubmitted ? "auto_submitted" : "completed";
     const finalWarnings =
-      typeof params.warningsCount === "number"
-        ? Math.max(Number(att.warnings_count || 0), params.warningsCount)
+      typeof params.warningsCount === "number" && Number.isFinite(params.warningsCount)
+        ? Math.max(Number(att.warnings_count || 0), Math.floor(params.warningsCount))
         : Number(att.warnings_count || 0);
 
-    await sql`
+    const updatedRows = await sql`
       UPDATE portal_attempts
       SET
         answers_json = ${JSON.stringify(existingAnswers)}::jsonb,
@@ -144,12 +145,17 @@ export async function finalizePortalAttempt(params: {
         results_released = ${resultsReleased},
         warnings_count = ${finalWarnings},
         submitted = TRUE,
-        status = 'completed',
+        status = ${finalStatus},
         is_paused = FALSE,
         remaining_time = 0,
-        end_time = NOW(),
+        completed_at = NOW(),
+        origin = 'online',
+        synced_to_desktop = FALSE,
         updated_at = NOW()
-      WHERE id = ${params.attemptId}::uuid AND school_id = ${params.schoolId}::uuid
+      WHERE id = ${params.attemptId}::uuid
+        AND school_id = ${params.schoolId}::uuid
+        AND submitted = FALSE
+      RETURNING id
     `;
 
     const stdCfg = att.std_config_json && typeof att.std_config_json === "object" ? att.std_config_json : {};
@@ -160,7 +166,7 @@ export async function finalizePortalAttempt(params: {
     }
 
     return {
-      already_submitted: false,
+      already_submitted: updatedRows.length === 0,
       attempt_id: String(att.id),
       score,
       total,
@@ -168,7 +174,7 @@ export async function finalizePortalAttempt(params: {
       grade_label: gradeLabel,
       grade_remark: gradeRemark,
       results_released: resultsReleased,
-      status: "completed",
+      status: finalStatus,
       jamb_result: resultsReleased ? returnedJamb : null,
     };
   }
@@ -213,15 +219,19 @@ export async function finalizePortalAttempt(params: {
   const rules = Array.isArray(att.grading_rules_json) ? (att.grading_rules_json as GradingRule[]) : null;
   const { grade_label, grade_remark } = computePortalGrade(percentage, rules);
 
-  const policy = String(att.result_release_policy || att.default_result_visibility || "immediate").toLowerCase();
-  const showNow = policy !== "withheld" && Boolean(att.exam_results_released ?? true);
+  const policy = String(att.result_release_policy || "immediate").toLowerCase();
+  const defaultVis = String(att.default_result_visibility || "immediate").toLowerCase();
+  let showNow = true;
+  if (policy === "withheld") showNow = Boolean(att.exam_results_released);
+  else if (policy === "inherit") showNow = defaultVis === "immediate" || Boolean(att.exam_results_released);
+
   const finalStatus = params.autoSubmitted ? "auto_submitted" : "completed";
   const finalWarnings =
     typeof params.warningsCount === "number" && Number.isFinite(params.warningsCount)
       ? Math.max(Number(att.warnings_count || 0), Math.floor(params.warningsCount))
       : Number(att.warnings_count || 0);
 
-  await sql`
+  const updatedRegRows = await sql`
     UPDATE portal_attempts
     SET score = ${correctCount},
         total = ${totalCount},
@@ -230,6 +240,7 @@ export async function finalizePortalAttempt(params: {
         grade_remark = ${grade_remark},
         status = ${finalStatus},
         submitted = TRUE,
+        is_paused = FALSE,
         completed_at = NOW(),
         remaining_time = 0,
         warnings_count = ${finalWarnings},
@@ -238,11 +249,14 @@ export async function finalizePortalAttempt(params: {
         origin = 'online',
         synced_to_desktop = FALSE,
         updated_at = NOW()
-    WHERE id = ${params.attemptId}::uuid AND school_id = ${params.schoolId}::uuid
+    WHERE id = ${params.attemptId}::uuid
+      AND school_id = ${params.schoolId}::uuid
+      AND submitted = FALSE
+    RETURNING id
   `;
 
   return {
-    already_submitted: false,
+    already_submitted: updatedRegRows.length === 0,
     attempt_id: String(att.id),
     score: correctCount,
     total: totalCount,

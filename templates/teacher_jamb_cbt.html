@@ -584,6 +584,15 @@
         elSingleCntWrap.style.display = "none";
       }
 
+      function escHtml(v) {
+        return String(v ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
       // Subject chips
       elGrid.innerHTML = "";
       SUBJECTS.forEach((s) => {
@@ -592,8 +601,8 @@
         btn.type = "button";
         btn.className = "jb-subj-chip" + (isSel ? " is-selected" : "");
         btn.innerHTML =
-          "<strong>" + s.name + (mode === "full_mock" && s.code === "eng" ? " *" : "") + "</strong>" +
-          "<small>" + s.available_questions.toLocaleString() + " Qs · " + s.min_year + "-" + s.max_year + "</small>";
+          "<strong>" + escHtml(s.name) + (mode === "full_mock" && s.code === "eng" ? " *" : "") + "</strong>" +
+          "<small>" + Number(s.available_questions || 0).toLocaleString() + " Qs · " + escHtml(s.min_year) + "-" + escHtml(s.max_year) + "</small>";
         btn.addEventListener("click", () => toggleSubject(s.id));
         elGrid.appendChild(btn);
       });
@@ -632,6 +641,15 @@
       renderPreview();
     }
 
+    function escJambHtml(v) {
+      return String(v ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
     function getActiveSubjectSpecs() {
       return selectedIds.map((sid) => {
         const s = subjectById(sid);
@@ -661,7 +679,7 @@
       specs.forEach((s) => {
         const row = document.createElement("div");
         row.className = "jb-bp-row";
-        row.innerHTML = "<span>" + s.name + "</span><strong style='font-family:var(--ct-mono);'>" + s.count + " Qs</strong>";
+        row.innerHTML = "<span>" + escJambHtml(s.name) + "</span><strong style='font-family:var(--ct-mono);'>" + Number(s.count) + " Qs</strong>";
         prevSubjs.appendChild(row);
       });
 
@@ -676,7 +694,7 @@
           const scaled = engSpec.count === baseSum ? sec.count : Math.max(1, Math.round((sec.count * engSpec.count) / baseSum));
           const row = document.createElement("div");
           row.className = "jb-bp-row";
-          row.innerHTML = "<span>" + sec.label + "</span><span style='font-family:var(--ct-mono);color:var(--ct-ink-3);'>" + scaled + " Qs</span>";
+          row.innerHTML = "<span>" + escJambHtml(sec.label) + "</span><span style='font-family:var(--ct-mono);color:var(--ct-ink-3);'>" + Number(scaled) + " Qs</span>";
           bpRows.appendChild(row);
         });
       } else {
@@ -698,15 +716,15 @@
         exams.forEach((ex) => {
           const cfg = ex.std_config || {};
           const subjs = (cfg.subjects || []).map((s) => s.name + " (" + s.count + ")").join(", ") || ex.subject_tag;
-          const scale = cfg.score_scale || 400;
+          const scale = Number(cfg.score_scale || 400);
           const tr = document.createElement("tr");
           tr.innerHTML =
-            '<td><strong>' + ex.name + '</strong><div style="font-size:11px;color:var(--ct-ink-3);">JAMB UTME · ' + (cfg.paper_mode === "shared" ? "Shared class paper" : "Unique per student") + '</div></td>' +
-            '<td>' + ex.class + '<div style="font-size:11px;color:var(--ct-ink-3);">' + (ex.specialisation_tag || "General") + '</div></td>' +
-            '<td style="max-width:260px;font-size:12.5px;">' + subjs + '</td>' +
-            '<td style="font-family:var(--ct-mono);">' + ex.duration + ' min</td>' +
+            '<td><strong>' + escJambHtml(ex.name) + '</strong><div style="font-size:11px;color:var(--ct-ink-3);">JAMB UTME · ' + (cfg.paper_mode === "shared" ? "Shared class paper" : "Unique per student") + '</div></td>' +
+            '<td>' + escJambHtml(ex.class) + '<div style="font-size:11px;color:var(--ct-ink-3);">' + escJambHtml(ex.specialisation_tag || "General") + '</div></td>' +
+            '<td style="max-width:260px;font-size:12.5px;">' + escJambHtml(subjs) + '</td>' +
+            '<td style="font-family:var(--ct-mono);">' + Number(ex.duration || 0) + ' min</td>' +
             '<td><span class="ct-badge ' + (ex.active ? "ct-badge--ok" : "") + '">' + (ex.active ? "Active" : "Inactive") + '</span></td>' +
-            '<td style="font-family:var(--ct-mono);font-size:12.5px;">' + (ex.completed_count || 0) + ' done' + (ex.avg_score != null ? ' · Avg ' + ex.avg_score + '/' + scale : '') + '</td>' +
+            '<td style="font-family:var(--ct-mono);font-size:12.5px;">' + Number(ex.completed_count || 0) + ' done' + (ex.avg_score != null ? ' · Avg ' + escJambHtml(ex.avg_score) + '/' + scale : '') + '</td>' +
             '<td><a class="ct-btn ct-btn--soft ct-btn--sm" href="' + (IS_ADMIN ? '/admin/exams-management' : '/teacher/exams-management') + '">Manage</a></td>';
           tbody.appendChild(tr);
         });

@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     const event = JSON.parse(rawBody) as { event?: string; data?: Record<string, any> };
     const eventType = String(event?.event || "");
     const tx = event?.data || {};
-    const reference = String(tx.reference || tx.transaction_reference || "").trim();
+    const reference = String(tx.reference || tx.transaction_reference || tx.transaction?.reference || "").trim();
     const sql = getSql();
     const nowIso = new Date().toISOString();
 

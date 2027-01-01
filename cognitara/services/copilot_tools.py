@@ -1864,6 +1864,15 @@ def _exec_create_teacher(
         ),
     )
     tid = int(cur.lastrowid)
+    if classes_list and _table_exists(conn, "teacher_class_assignments"):
+        for cls_name in classes_list:
+            try:
+                conn.execute(
+                    "INSERT OR IGNORE INTO teacher_class_assignments (teacher_id, class_name, specialisation) VALUES (?, ?, ?)",
+                    (tid, cls_name, "General"),
+                )
+            except sqlite3.Error:
+                pass
     _write_audit(conn, actor, f"Created teacher '{full_name}' ({username})")
     conn.commit()
     return {
@@ -2321,6 +2330,12 @@ def _exec_insert_questions_to_exam(
 
         if ids:
             ph = ",".join("?" for _ in ids)
+            if _table_exists(conn, "exam_question_responses"):
+                eqr_cols = _table_columns(conn, "exam_question_responses")
+                if "exam_id" in eqr_cols:
+                    conn.execute(f"DELETE FROM exam_question_responses WHERE exam_id = ? AND question_id IN ({ph})", [eid] + ids)
+                else:
+                    conn.execute(f"DELETE FROM exam_question_responses WHERE question_id IN ({ph})", ids)
             conn.execute(f"DELETE FROM questions WHERE exam_id = ? AND id IN ({ph})", [eid] + ids)
 
         if created_gid is not None and _table_exists(conn, "exam_question_groups"):

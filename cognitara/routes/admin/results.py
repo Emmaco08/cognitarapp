@@ -19,7 +19,7 @@ from cognitara.security.permissions import (
     is_admin, is_teacher, is_student, require_admin, require_teacher, require_student
 )
 from cognitara.utils.helpers import (
-    SafeMathEvaluator, sanitize_html, get_utc_now, log_action, compress_image
+    SafeMathEvaluator, sanitize_html, safe_json_dumps, get_utc_now, log_action, compress_image
 )
 from cognitara.services.timing_service import calculate_authoritative_remaining_time
 from cognitara.services.grading_service import (
@@ -175,8 +175,8 @@ def admin_class_analytics(class_name):
                          exams=exams,
                          total_students=total_students,
                          class_avg=class_avg,
-                         grade_labels=json.dumps(grade_labels),
-                         grade_counts=json.dumps(grade_counts),
+                         grade_labels=safe_json_dumps(grade_labels),
+                         grade_counts=safe_json_dumps(grade_counts),
                          top_students=top_students,
                          student_results=student_results)
 
@@ -273,9 +273,9 @@ def admin_student_exam_detail(student_id, exam_id):
             FROM exam_question_responses eqr
             JOIN questions q ON eqr.question_id = q.id
             LEFT JOIN exam_sections es ON q.section_id = es.id
-            WHERE eqr.student_id = ? AND eqr.exam_id = ?
+            WHERE eqr.student_id = ? AND eqr.exam_id = ? AND eqr.attempt_id = ?
             ORDER BY es.section_order, q.display_order, q.id
-        """, (student_id, exam_id)).fetchall()
+        """, (student_id, exam_id, score["id"])).fetchall()
     except:
         questions_detail = []
     
@@ -512,16 +512,16 @@ def admin_school_analytics():
                          total_exams=total_exams,
                          total_attempts=total_attempts,
                          school_average=school_average,
-                         grade_labels=json.dumps(grade_labels),
-                         grade_counts=json.dumps(grade_counts),
+                         grade_labels=safe_json_dumps(grade_labels),
+                         grade_counts=safe_json_dumps(grade_counts),
                          top_students=top_students,
-                         class_labels=json.dumps(class_labels),
-                         class_avgs=json.dumps(class_avgs),
-                         subject_labels=json.dumps(subject_labels),
-                         subject_scores=json.dumps(subject_scores),
+                         class_labels=safe_json_dumps(class_labels),
+                         class_avgs=safe_json_dumps(class_avgs),
+                         subject_labels=safe_json_dumps(subject_labels),
+                         subject_scores=safe_json_dumps(subject_scores),
                          recent_exams=recent_exams,
-                         pass_rate_labels=json.dumps(pass_rate_labels),
-                         pass_rate_data=json.dumps(pass_rate_data),
+                         pass_rate_labels=safe_json_dumps(pass_rate_labels),
+                         pass_rate_data=safe_json_dumps(pass_rate_data),
                          department_stats=dept_summary.get("departments", []),
                          unassessed_subjects=dept_summary.get("unassessed_subjects", []))
 

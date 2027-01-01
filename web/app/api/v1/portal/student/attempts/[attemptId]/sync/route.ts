@@ -137,7 +137,9 @@ export async function POST(
           resume_requested = CASE WHEN ${requestResume} THEN TRUE ELSE resume_requested END,
           resume_reason = CASE WHEN ${requestResume && resumeReason !== ""} THEN ${resumeReason} ELSE resume_reason END,
           updated_at = NOW()
-      WHERE id = ${attemptId}::uuid AND school_id = ${session.schoolId}::uuid
+      WHERE id = ${attemptId}::uuid
+        AND school_id = ${session.schoolId}::uuid
+        AND submitted = FALSE
     `;
 
     return NextResponse.json({

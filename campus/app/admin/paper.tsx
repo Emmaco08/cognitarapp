@@ -16,6 +16,7 @@ import {
 import { useUiStore } from '../../src/stores/uiStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
+import { printHtmlDocument } from '../../src/utils/webPrint';
 import {
   AdminStatePill,
   AdminRippleOverlay,
@@ -361,16 +362,7 @@ export default function AdminPaperOversightScreen() {
         .join('')}</ol>
     </body></html>`;
     try {
-      if (Platform.OS === 'web') {
-        await Print.printAsync({ html });
-      } else {
-        const { uri } = await Print.printToFileAsync({ html });
-        if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: exam.title });
-        } else {
-          await Print.printAsync({ html });
-        }
-      }
+      await printHtmlDocument(html, { dialogTitle: exam.title, shareOnNative: true });
     } catch {
       showToast('Could not print paper right now.');
     }

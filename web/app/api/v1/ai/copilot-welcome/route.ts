@@ -117,25 +117,31 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "unauthorized", message: "Desktop licence lease or Cloud sign-in required." }, { status: 401 });
     }
     const verified = verifyLicenseLeaseEnvelope(leaseHeader);
-    if (!verified.valid || !verified.licenseId) {
+    if (!verified.valid || !verified.licenseId || !UUID_RE.test(verified.licenseId)) {
       return NextResponse.json({ ok: false, error: "invalid_lease", message: "Desktop licence lease could not be verified." }, { status: 401 });
     }
     isTrial = Boolean(verified.isTrial);
-    if (!isTrial && UUID_RE.test(verified.licenseId)) {
-      try {
-        const sql = getSql();
-        const rows = (await sql`SELECT status, school_id FROM licenses WHERE id = ${verified.licenseId}::uuid LIMIT 1`) as Array<Record<string, any>>;
-        if (!rows.length) {
-          return NextResponse.json({ ok: false, error: "invalid_lease", message: "License not found." }, { status: 403 });
-        }
-        const licStatus = String(rows[0].status || "").toLowerCase();
-        if (licStatus === "revoked" || licStatus === "suspended") {
-          return NextResponse.json({ ok: false, error: "license_revoked", message: "License is no longer active." }, { status: 403 });
-        }
-        if (rows[0].school_id) schoolId = String(rows[0].school_id);
-      } catch {
-        return NextResponse.json({ ok: false, error: "license_check_failed", message: "Could not verify license status." }, { status: 503 });
+    try {
+      const sql = getSql();
+      const rows = (await sql`
+        SELECT l.status, l.expires_at, l.school_id, COALESCE(s.status, 'active') AS school_status
+        FROM licenses l
+        LEFT JOIN schools s ON s.id = l.school_id
+        WHERE l.id = ${verified.licenseId}::uuid
+        LIMIT 1
+      `) as Array<Record<string, any>>;
+      if (!rows.length) {
+        return NextResponse.json({ ok: false, error: "invalid_lease", message: "License not found." }, { status: 403 });
       }
+      const licStatus = String(rows[0].status || "").toLowerCase();
+      const schoolStatus = String(rows[0].school_status || "active").toLowerCase();
+      const expired = rows[0].expires_at && new Date(rows[0].expires_at).getTime() <= Date.now();
+      if (!["active", "issued"].includes(licStatus) || schoolStatus !== "active" || expired) {
+        return NextResponse.json({ ok: false, error: "license_revoked", message: "License is no longer active." }, { status: 403 });
+      }
+      if (rows[0].school_id) schoolId = String(rows[0].school_id);
+    } catch {
+      return NextResponse.json({ ok: false, error: "license_check_failed", message: "Could not verify license status." }, { status: 503 });
     }
     actorIdentity = isTrial ? `trial:${verified.hwidHash || verified.licenseId}` : `lease:${verified.licenseId}`;
   }

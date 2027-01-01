@@ -23,6 +23,7 @@ export async function ensurePortalAuthoringSchema(): Promise<void> {
       await sql`ALTER TABLE portal_admins ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE portal_admins ADD COLUMN IF NOT EXISTS created_online BOOLEAN NOT NULL DEFAULT FALSE`;
       await sql`ALTER TABLE portal_school_settings ADD COLUMN IF NOT EXISTS allow_student_review BOOLEAN NOT NULL DEFAULT TRUE`;
+      await sql`ALTER TABLE portal_school_settings ADD COLUMN IF NOT EXISTS allow_student_self_registration BOOLEAN NOT NULL DEFAULT TRUE`;
       await sql`ALTER TABLE portal_exam_sections ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
       await sql`ALTER TABLE portal_exam_groups ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
 
@@ -537,11 +538,21 @@ export function resolveCanonicalAnswer(
   o4: string
 ): string {
   const trimmed = String(rawAnswer || "").trim();
+  if (!trimmed) return o1;
+  const opts = [o1, o2, o3, o4];
+  const low = trimmed.toLowerCase();
   const up = trimmed.toUpperCase().replace(/^OPTION\s+/, "").replace(/^OPT\s+/, "");
+  const isPureIndex = up === "1" || up === "2" || up === "3" || up === "4" || up === "A" || up === "B" || up === "C" || up === "D";
+  if (!isPureIndex) {
+    const exact = opts.find((o) => o && o.trim().toLowerCase() === low);
+    if (exact) return exact;
+  }
   if ((up === "1" || up === "A") && o1) return o1;
   if ((up === "2" || up === "B") && o2) return o2;
   if ((up === "3" || up === "C") && o3) return o3;
   if ((up === "4" || up === "D") && o4) return o4;
+  const exactFallback = opts.find((o) => o && o.trim().toLowerCase() === low);
+  if (exactFallback) return exactFallback;
   return trimmed || o1;
 }
 

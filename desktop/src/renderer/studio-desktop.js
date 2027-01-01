@@ -52,7 +52,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.28.1",
+    version: "2.28.2",
     activeView: "home",
     cloudAccount: null,
     onlinePortal: null,
@@ -937,7 +937,7 @@
     if (step === 1) ok = ok && Boolean(state.cloudAccount && state.cloudAccount.signedIn && state.cloudAccount.user);
     if (step === 2) ok = ok && $("#fSchool").value.trim().length > 1;
     if (step === 3) ok = ok && activated;
-    if (step === 5) ok = ok && $("#fUser").value.trim().length >= 3 && scorePass($("#fPass").value) >= 3 && $("#recSaved").checked;
+    if (step === 5) ok = ok && $("#fUser").value.trim().length >= 3 && $("#fPass").value.length >= 10 && scorePass($("#fPass").value) >= 3 && $("#recSaved").checked;
     var btn = $("#onbNext");
     if (!btn) return;
     btn.disabled = !ok;
@@ -1348,8 +1348,15 @@
     }
   }
 
+  function cleanOnboardingKeyRaw(val) {
+    var cleaned = String(val || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (cleaned.indexOf("CGNT") === 0 && cleaned.length > 4) {
+      cleaned = cleaned.slice(4);
+    }
+    return cleaned.slice(0, 16);
+  }
   function paintKey() {
-    var raw = keyInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
+    var raw = cleanOnboardingKeyRaw(keyInput.value);
     var focused = document.activeElement === keyInput;
     segBoxes.forEach(function (box, i) {
       var part = raw.slice(i * 4, i * 4 + 4), prev = lastRaw.slice(i * 4, i * 4 + 4);
@@ -1367,7 +1374,7 @@
     return raw;
   }
   keyInput.addEventListener("input", function () {
-    var raw = keyInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
+    var raw = cleanOnboardingKeyRaw(keyInput.value);
     keyInput.value = raw.replace(/(.{4})(?=.)/g, "$1-");
     paintKey();
     $("#activateBtn").disabled = raw.length !== 16 || activated;
@@ -1458,26 +1465,31 @@
 
     var result;
     if (bridge) {
-      if (mode === "file") {
-        result = await bridge.importLicenseFile();
-      } else if (mode === "redeem") {
-        var codeVal = ($("#onbRedeemInput") ? $("#onbRedeemInput").value : "").trim().toUpperCase();
-        if (!codeVal) {
-          result = { ok: false, message: "Enter a redeem code first." };
+      try {
+        if (mode === "file") {
+          result = await bridge.importLicenseFile();
+        } else if (mode === "redeem") {
+          var codeVal = ($("#onbRedeemInput") ? $("#onbRedeemInput").value : "").trim().toUpperCase();
+          if (!codeVal) {
+            result = { ok: false, message: "Enter a redeem code first." };
+          } else {
+            result = await bridge.redeemLicenseCode({
+              code: codeVal,
+              school_name: $("#fSchool").value.trim(),
+              email: (state.cloudAccount && state.cloudAccount.user && state.cloudAccount.user.email) || undefined
+            });
+          }
+        } else if (mode === "trial") {
+          result = await bridge.claimHqTrial($("#fSchool").value.trim());
+        } else if (mode === "cloud") {
+          result = await bridge.activateCloudLicense();
         } else {
-          result = await bridge.redeemLicenseCode({
-            code: codeVal,
-            school_name: $("#fSchool").value.trim(),
-            email: (state.cloudAccount && state.cloudAccount.user && state.cloudAccount.user.email) || undefined
-          });
+          var raw16 = cleanOnboardingKeyRaw(keyInput.value);
+          var fullKey = "CGNT-" + raw16.replace(/(.{4})(?=.)/g, "$1-");
+          result = await bridge.activateLicenseKey(fullKey);
         }
-      } else if (mode === "trial") {
-        result = await bridge.claimHqTrial($("#fSchool").value.trim());
-      } else if (mode === "cloud") {
-        result = await bridge.activateCloudLicense();
-      } else {
-        var fullKey = "CGNT-" + keyInput.value.trim();
-        result = await bridge.activateLicenseKey(fullKey);
+      } catch (err) {
+        result = { ok: false, message: (err && err.message) || "Licence verification failed unexpectedly. Please retry." };
       }
     } else {
       // Interactive browser preview fallback (Playwright walkthrough)
@@ -1812,12 +1824,18 @@
     if (/[a-z]/.test(p) && /[A-Z]/.test(p)) s++;
     if (/\d/.test(p)) s++;
     if (/[^A-Za-z0-9]/.test(p) || p.length >= 16) s++;
-    return p.length < 6 ? Math.min(s, 1) : s;
+    if (p.length < 6) return Math.min(s, 1);
+    if (p.length < 10) return Math.min(s, 2);
+    return s;
   }
   $("#fPass").addEventListener("input", function () {
     var s = scorePass(this.value);
     $("#meter").dataset.score = String(this.value ? Math.max(1, s) : 0);
-    $("#meterText").textContent = !this.value ? "Enter a password" : ["Too weak", "Too weak", "Could be stronger", "Strong", "Very strong"][s];
+    $("#meterText").textContent = !this.value
+      ? "Enter a password"
+      : this.value.length < 10
+      ? "Use at least 10 characters"
+      : ["Too weak", "Too weak", "Could be stronger", "Strong", "Very strong"][s];
     updateNext();
   });
   $("#fUser").addEventListener("input", updateNext);
@@ -2206,8 +2224,9 @@
       }
     }
     setServer("stopped");
-    toast("Could not start server: " + ((res && res.error) || "unknown error"));
-    logEvent("server", "warn", "i-alert", "<b>Server start blocked</b> (" + esc((res && res.error) || "error") + ")");
+    var startErrMsg = (res && (res.message || res.error)) || "unknown error";
+    toast("Could not start server: " + startErrMsg);
+    logEvent("server", "warn", "i-alert", "<b>Server start blocked</b> (" + esc(startErrMsg) + ")");
   }
 
   async function stopServer() {
@@ -2262,7 +2281,7 @@
 
   function toggleServer() {
     if (state.server === "running") stopServer();
-    else if (state.server === "stopped") startServer();
+    else if (state.server === "stopped" || state.server === "locked") startServer();
   }
   $("#startBtn").addEventListener("click", toggleServer);
   $("#dial").addEventListener("click", toggleServer);
@@ -2637,15 +2656,20 @@
 
   $("#licImportBtn").addEventListener("click", async function () {
     if (!bridge) return;
-    var res = await bridge.importLicenseFile();
-    if (res && res.canceled) return;
-    if (res && res.ok && res.status) {
-      state.license = res.status;
-      paintLicence();
-      toast("Licence file imported and verified.");
-      logEvent("licence", "ok", "i-shield", "<b>Licence file imported</b> and verified");
-    } else {
-      toast((res && (res.message || res.error)) || "Invalid licence file");
+    try {
+      var res = await bridge.importLicenseFile();
+      if (res && res.canceled) return;
+      if (res && res.ok && res.status) {
+        state.license = res.status;
+        activated = Boolean(res.status.is_licensed);
+        paintLicence();
+        toast("Licence file imported and verified.");
+        logEvent("licence", "ok", "i-shield", "<b>Licence file imported</b> and verified");
+      } else {
+        toast((res && (res.message || res.error)) || "Invalid licence file");
+      }
+    } catch (_err) {
+      toast("Could not import licence file.");
     }
   });
 
@@ -3579,9 +3603,15 @@
             try { doneEl.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (_) {}
           }, 40);
         }
+        if (res.school_name) {
+          state.school = Object.assign({}, state.school, { school_name: res.school_name });
+          hydrateSchoolInputs();
+          syncSchool();
+          syncSettingsSchoolUI();
+        }
         toast("Former database imported and upgraded cleanly");
         if (typeof refreshBackups === "function") refreshBackups();
-        if (typeof pollTelemetry === "function") pollTelemetry();
+        if (typeof pollTelemetryNow === "function") pollTelemetryNow();
       } catch (err) {
         showLegacyError((err && err.message) || "Unexpected error while importing database.");
       } finally {
@@ -4483,8 +4513,8 @@
     if (!bridge) {
       var base = state.updateState || {
         currentVersion: "2.10.3",
-        availableVersion: "2.28.1",
-        releaseTitle: "CogniTara Studio 2.28.1",
+        availableVersion: "2.28.2",
+        releaseTitle: "CogniTara Studio 2.28.2",
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024
       };
@@ -4532,7 +4562,7 @@
     uinstDemoTimers = [];
     var base = Object.assign({
       currentVersion: "2.10.3",
-      availableVersion: "2.28.1",
+      availableVersion: "2.28.2",
       updateMode: "delta",
       patchSizeBytes: 5.1 * 1024 * 1024
     }, state.updateState || {});
@@ -4557,7 +4587,7 @@
     uinstDemoTimers.push(setTimeout(function () {
       showRecentUpdateFinishCard({
         fromVersion: base.currentVersion || "2.10.3",
-        toVersion: base.availableVersion || "2.28.1",
+        toVersion: base.availableVersion || "2.28.2",
         installDir: "C:\\Program Files\\CogniTara Studio",
         dataDir: "C:\\ProgramData\\CogniTara",
         updateMode: base.updateMode || "delta",
@@ -4806,9 +4836,19 @@
     if (errText || okText) toast(errText || okText, errText ? "error" : "success");
   }
 
+  var lastRenderedCloudKey = null;
   function renderCloudAccount(session) {
     state.cloudAccount = session || { signedIn: false, offline: false, cloudUrl: "https://cognitara.net" };
     var s = state.cloudAccount;
+    var nextKey = s.signedIn && s.user ? String(s.user.id || s.user.email || "") + "|" + String((s.school && s.school.id) || "") : "";
+    if (!s.signedIn || (lastRenderedCloudKey !== null && lastRenderedCloudKey !== nextKey)) {
+      state.cloudBackups = [];
+      state.onlinePortal = null;
+      if ($("#opSchoolCode") && !s.signedIn) {
+        $("#opSchoolCode").textContent = "—";
+      }
+    }
+    lastRenderedCloudKey = nextKey;
     var title = $("#cloudStatusTitle");
     var sub = $("#cloudStatusSub");
     var openBtn = $("#cloudOpenBtn");
@@ -5526,7 +5566,11 @@
       if (span) span.textContent = "Redeeming...";
       try {
         var res = bridge && bridge.redeemLicenseCode
-          ? await bridge.redeemLicenseCode(code)
+          ? await bridge.redeemLicenseCode({
+              code: code,
+              school_name: (state.school && state.school.school_name) || (state.cloudAccount && state.cloudAccount.school && state.cloudAccount.school.school_name) || undefined,
+              email: (state.cloudAccount && state.cloudAccount.user && state.cloudAccount.user.email) || undefined
+            })
           : {
               ok: true,
               message: "Code redeemed and licence bound to this computer.",
@@ -5714,47 +5758,62 @@
       }
     }
     if (act === "import" && bridge) {
-      var imp = await bridge.importLicenseFile();
-      if (imp && imp.ok && imp.status && imp.status.lock_state === "ACTIVE") {
-        state.license = imp.status;
-        activated = true;
-        paintLicence();
-        if (state.onboardingComplete) enterApp();
-        else startOnboarding(state.cloudAccount && state.cloudAccount.signedIn ? 4 : 1);
-        toast("Licence restored. You can start the server now.");
-      } else if (imp && !imp.canceled) {
-        toast((imp && (imp.message || imp.error)) || "Invalid licence file");
+      try {
+        var imp = await bridge.importLicenseFile();
+        if (imp && imp.ok && imp.status && imp.status.lock_state === "ACTIVE") {
+          state.license = imp.status;
+          activated = true;
+          paintLicence();
+          if (state.onboardingComplete) enterApp();
+          else startOnboarding(state.cloudAccount && state.cloudAccount.signedIn ? 4 : 1);
+          toast("Licence restored. You can start the server now.");
+        } else if (imp && !imp.canceled) {
+          toast((imp && (imp.message || imp.error)) || "Invalid licence file");
+        }
+      } catch (_err) {
+        toast("Could not import licence file.");
       }
     }
     if (act === "checkin" && bridge) {
-      var chk = await bridge.checkInLicense();
-      if (chk && chk.ok && chk.status && chk.status.lock_state === "ACTIVE") {
-        state.license = chk.status;
-        paintLicence();
-        enterApp();
-        toast("Online check-in succeeded.");
-      } else {
-        toast("Could not check in yet. Check your internet connection.");
+      try {
+        var chk = await bridge.checkInLicense();
+        if (chk && chk.ok && chk.status && chk.status.lock_state === "ACTIVE") {
+          state.license = chk.status;
+          activated = true;
+          paintLicence();
+          if (state.onboardingComplete) enterApp();
+          else startOnboarding(state.cloudAccount && state.cloudAccount.signedIn ? 4 : 1);
+          toast("Online check-in succeeded.");
+        } else {
+          toast("Could not check in yet. Check your internet connection.");
+        }
+      } catch (_err) {
+        toast("Could not reach cognitara.net to check in.");
       }
     }
     if (act === "recheck" && bridge) {
-      var rec = await bridge.recheckLicense();
-      if (rec && rec.license) {
-        state.license = rec.license;
-        var nextLock = mapLockKind(rec.license);
-        if (!nextLock) {
-          paintLicence();
-          if (state.onboardingComplete) enterApp();
-          else startOnboarding(state.cloudAccount && state.cloudAccount.signedIn ? 3 : 1);
-          toast("Licence verified.");
-        } else {
-          showLock(nextLock, rec.license);
-          toast(
-            rec.license.is_clock_rollback
-              ? "Windows clock is still behind the last trusted timestamp."
-              : "Vault mismatch still present. Click Reset & Re-activate on This PC."
-          );
+      try {
+        var rec = await bridge.recheckLicense();
+        if (rec && rec.license) {
+          state.license = rec.license;
+          var nextLock = mapLockKind(rec.license);
+          if (!nextLock) {
+            activated = Boolean(rec.license.is_licensed);
+            paintLicence();
+            if (state.onboardingComplete) enterApp();
+            else startOnboarding(state.cloudAccount && state.cloudAccount.signedIn ? 3 : 1);
+            toast("Licence verified.");
+          } else {
+            showLock(nextLock, rec.license);
+            toast(
+              rec.license.is_clock_rollback
+                ? "Windows clock is still behind the last trusted timestamp."
+                : "Vault mismatch still present. Click Reset & Re-activate on This PC."
+            );
+          }
         }
+      } catch (_err) {
+        toast("Could not recheck licence right now.");
       }
     }
   });
@@ -5803,6 +5862,7 @@
   });
 
   /* ------------------------------------------------------------------ main-process push events */
+  var lastDownloadedNotifiedVersion = null;
   if (bridge) {
     bridge.onServerStateChanged(function (nextState) {
       if (nextState !== state.server) {
@@ -5818,9 +5878,12 @@
     if (bridge.onUpdateStatusChanged) {
       bridge.onUpdateStatusChanged(function (upd) {
         renderUpdateState(upd);
-        if (upd && upd.status === "downloaded") {
-          toast("CogniTara Studio v" + upd.availableVersion + " is ready to install");
-          logEvent("server", "accent", "i-restore", "<b>Update v" + esc(upd.availableVersion) + "</b> downloaded and ready");
+        if (upd && upd.status === "downloaded" && !upd.installError && upd.availableVersion) {
+          if (lastDownloadedNotifiedVersion !== upd.availableVersion) {
+            lastDownloadedNotifiedVersion = upd.availableVersion;
+            toast("CogniTara Studio v" + upd.availableVersion + " is ready to install");
+            logEvent("server", "accent", "i-restore", "<b>Update v" + esc(upd.availableVersion) + "</b> downloaded and ready");
+          }
         }
       });
     }
@@ -6041,8 +6104,8 @@
       var customPct = parseFloat(params.get("pct") || "");
       var baseDelta = {
         currentVersion: "2.10.3",
-        availableVersion: "2.28.1",
-        releaseTitle: "CogniTara Studio 2.28.1",
+        availableVersion: "2.28.2",
+        releaseTitle: "CogniTara Studio 2.28.2",
         releaseHighlights: sampleHighlights,
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024,
@@ -6101,10 +6164,10 @@
         var isForcedDl = updParam === "forced-downloading";
         renderUpdateState(Object.assign({}, baseDelta, {
           status: isForcedDl ? "downloading" : "available",
-          minRequiredVersion: "2.28.1",
-          releaseTitle: "CogniTara Studio 2.28.1 Delta Update",
+          minRequiredVersion: "2.28.2",
+          releaseTitle: "CogniTara Studio 2.28.2 Delta Update",
           forced: true,
-          forceReason: "Mandatory v2.28.1 update required by CogniTara HQ before hosting exams.",
+          forceReason: "Mandatory v2.28.2 update required by CogniTara HQ before hosting exams.",
           percent: isForcedDl ? (isNaN(customPct) ? 52.5 : customPct) : 0,
           bytesPerSecond: isForcedDl ? 2.1 * 1024 * 1024 : 0,
           transferred: isForcedDl ? 2.7 * 1024 * 1024 : 0,
@@ -6141,7 +6204,7 @@
       } else if (updParam === "install-finish") {
         showRecentUpdateFinishCard({
           fromVersion: "2.10.3",
-          toVersion: "2.28.1",
+          toVersion: "2.28.2",
           installDir: "C:\\Program Files\\CogniTara Studio",
           dataDir: "C:\\ProgramData\\CogniTara",
           updateMode: "delta",

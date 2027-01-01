@@ -436,7 +436,7 @@ export class CloudAuthManager {
   }
 
   public getSession(): CloudAccountSession {
-    if (!this.cached) {
+    if (!this.cached || !this.decryptToken(this.cached)) {
       return {
         signedIn: false,
         offline: this.lastOffline,
@@ -771,7 +771,15 @@ export class CloudAuthManager {
       };
     }
 
-    const enc = this.encryptToken(String(res.data.token || ""));
+    const rawToken = String(res.data.token || "").trim();
+    const enc = this.encryptToken(rawToken);
+    if (!rawToken || (!enc.tokenEnc && !enc.tokenPlain)) {
+      return {
+        ok: false,
+        error: "secure_storage_unavailable",
+        message: "Windows secure storage is unavailable to save your session. Restart CogniTara Studio and try again.",
+      };
+    }
     this.writeCacheFile({
       version: 1,
       cloudUrl: this.cloudUrl,
@@ -844,7 +852,15 @@ export class CloudAuthManager {
       };
     }
 
-    const enc = this.encryptToken(String(res.data.token || ""));
+    const rawToken = String(res.data.token || "").trim();
+    const enc = this.encryptToken(rawToken);
+    if (!rawToken || (!enc.tokenEnc && !enc.tokenPlain)) {
+      return {
+        ok: false,
+        error: "secure_storage_unavailable",
+        message: "Windows secure storage is unavailable to save your session. Restart CogniTara Studio and try again.",
+      };
+    }
     this.writeCacheFile({
       version: 1,
       cloudUrl: this.cloudUrl,
@@ -889,7 +905,15 @@ export class CloudAuthManager {
       };
     }
 
-    const enc = this.encryptToken(String(res.data.token || ""));
+    const rawToken = String(res.data.token || "").trim();
+    const enc = this.encryptToken(rawToken);
+    if (!rawToken || (!enc.tokenEnc && !enc.tokenPlain)) {
+      return {
+        ok: false,
+        error: "secure_storage_unavailable",
+        message: "Windows secure storage is unavailable to save your session. Restart CogniTara Studio and try again.",
+      };
+    }
     this.writeCacheFile({
       version: 1,
       cloudUrl: this.cloudUrl,
@@ -930,10 +954,17 @@ export class CloudAuthManager {
   public async syncProfile(): Promise<{ ok: boolean; offline?: boolean; session: CloudAccountSession; message?: string }> {
     const token = this.decryptToken(this.cached);
     if (!token || !this.cached) {
+      if (this.cached && !token) {
+        this.clearCacheFile();
+      }
       return { ok: false, session: this.getSession(), message: "Not signed in to CogniTara Cloud." };
     }
 
     const res = await this.requestJson("/api/v1/auth/me", "GET", undefined, token);
+    // Abort stale response if user signed out or switched accounts while sync was in flight
+    if (!this.cached || this.getAccessToken() !== token) {
+      return { ok: false, session: this.getSession(), message: "Cloud session changed while syncing." };
+    }
     if (res.networkError) {
       return {
         ok: true,
@@ -971,10 +1002,11 @@ export class CloudAuthManager {
 
   public async signOut(): Promise<{ ok: boolean; session: CloudAccountSession }> {
     const token = this.decryptToken(this.cached);
-    if (token) {
-      await this.requestJson("/api/v1/auth/signout", "POST", {}, token).catch(() => {});
-    }
+    // Clear local credentials immediately so concurrent background syncs cannot resurrect or mix sessions
     this.clearCacheFile();
+    if (token) {
+      await this.requestJson("/api/v1/auth/signout", "POST", {}, token, 8_000).catch(() => {});
+    }
     return { ok: true, session: this.getSession() };
   }
 
@@ -1017,7 +1049,7 @@ export class CloudAuthManager {
         message: res.data?.message || "Offline. Saved locally and will sync when connected.",
       };
     }
-    if (res.ok && res.data?.school && this.cached) {
+    if (res.ok && res.data?.school && this.cached && this.getAccessToken() === token) {
       this.writeCacheFile({
         ...this.cached,
         lastSyncedAt: Date.now(),
@@ -1201,7 +1233,7 @@ export class CloudAuthManager {
       return { ok: false, error: "unauthorized", message: "Sign in to CogniTara Cloud to manage your Online Exam Portal." };
     }
     const res = await this.requestJson("/api/v1/portal/control", "GET", undefined, token);
-    if (res.ok && res.data?.school && this.cached && this.cached.school) {
+    if (res.ok && res.data?.school && this.cached && this.cached.school && this.getAccessToken() === token) {
       this.writeCacheFile({
         ...this.cached,
         school: {
@@ -1228,7 +1260,7 @@ export class CloudAuthManager {
       return { ok: false, error: "unauthorized", message: "Sign in to CogniTara Cloud first." };
     }
     const res = await this.requestJson("/api/v1/portal/control", "PATCH", patch, token);
-    if (res.ok && res.data?.school && this.cached && this.cached.school) {
+    if (res.ok && res.data?.school && this.cached && this.cached.school && this.getAccessToken() === token) {
       this.writeCacheFile({
         ...this.cached,
         school: {

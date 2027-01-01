@@ -34,15 +34,35 @@ def log_regular_warning(student_id, exam_id, warning_message, attempt_id=None, s
         reason = None
 
         if attempt_id:
-            attempt = conn.execute("""
-                SELECT s.*, e.name as exam_name, e.duration as exam_duration, e.max_warnings as exam_max_warnings,
-                       st.full_name, st.username
-                FROM scores s
-                LEFT JOIN exams e ON s.exam_id = e.id
-                LEFT JOIN students st ON s.student_id = st.id
-                WHERE s.id=?
-            """, (attempt_id,)).fetchone()
+            if student_id:
+                attempt = conn.execute("""
+                    SELECT s.*, e.name as exam_name, e.duration as exam_duration, e.max_warnings as exam_max_warnings,
+                           st.full_name, st.username
+                    FROM scores s
+                    LEFT JOIN exams e ON s.exam_id = e.id
+                    LEFT JOIN students st ON s.student_id = st.id
+                    WHERE s.id=? AND s.student_id=? AND s.status='in_progress'
+                """, (attempt_id, student_id)).fetchone()
+            else:
+                attempt = conn.execute("""
+                    SELECT s.*, e.name as exam_name, e.duration as exam_duration, e.max_warnings as exam_max_warnings,
+                           st.full_name, st.username
+                    FROM scores s
+                    LEFT JOIN exams e ON s.exam_id = e.id
+                    LEFT JOIN students st ON s.student_id = st.id
+                    WHERE s.id=? AND s.status='in_progress'
+                """, (attempt_id,)).fetchone()
+            if not attempt:
+                return {
+                    "success": False,
+                    "error": "Active attempt not found for student",
+                    "warning_count": 0,
+                    "max_warnings": max_w,
+                    "is_paused": False,
+                    "auto_submitted": False,
+                }
             if attempt:
+                exam_id = attempt["exam_id"] or exam_id
                 cur_w = int(attempt["warnings_count"] or 0)
                 max_w = int(attempt["max_warnings"] or attempt["exam_max_warnings"] or 5)
                 new_count = cur_w + 1
@@ -56,12 +76,12 @@ def log_regular_warning(student_id, exam_id, warning_message, attempt_id=None, s
                     auto_submitted = True
                     reason = f"Maximum violations exceeded ({new_count}/{max_w})"
                     logger.warning(f"Regular attempt {attempt_id} reached violation limit ({new_count}/{max_w}). Auto-submitting.")
-                    conn.execute("UPDATE scores SET warnings_count=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", (new_count, attempt_id))
+                    conn.execute("UPDATE scores SET warnings_count=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='in_progress'", (new_count, attempt_id))
                     conn.commit()
                     # Finalize attempt atomically and authoritatively
                     finalize_regular_exam_attempt(attempt_id, conn=conn, force_submit=1, auto_submitted_reason=reason)
                 else:
-                    conn.execute("UPDATE scores SET warnings_count=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", (new_count, attempt_id))
+                    conn.execute("UPDATE scores SET warnings_count=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='in_progress'", (new_count, attempt_id))
                     conn.commit()
 
         conn.execute("""
@@ -112,15 +132,35 @@ def log_ce_warning(student_id, exam_id, warning_message, attempt_id=None, studen
         reason = None
 
         if attempt_id:
-            attempt = conn.execute("""
-                SELECT a.*, e.name as exam_name, e.duration as exam_duration, e.max_warnings as exam_max_warnings,
-                       st.full_name, st.username
-                FROM ce_attempts a
-                LEFT JOIN ce_exams e ON a.exam_id = e.id
-                LEFT JOIN students st ON a.student_id = st.id
-                WHERE a.id=?
-            """, (attempt_id,)).fetchone()
+            if student_id:
+                attempt = conn.execute("""
+                    SELECT a.*, e.name as exam_name, e.duration as exam_duration, e.max_warnings as exam_max_warnings,
+                           st.full_name, st.username
+                    FROM ce_attempts a
+                    LEFT JOIN ce_exams e ON a.exam_id = e.id
+                    LEFT JOIN ce_students st ON a.student_id = st.id
+                    WHERE a.id=? AND a.student_id=? AND a.status='in_progress'
+                """, (attempt_id, student_id)).fetchone()
+            else:
+                attempt = conn.execute("""
+                    SELECT a.*, e.name as exam_name, e.duration as exam_duration, e.max_warnings as exam_max_warnings,
+                           st.full_name, st.username
+                    FROM ce_attempts a
+                    LEFT JOIN ce_exams e ON a.exam_id = e.id
+                    LEFT JOIN ce_students st ON a.student_id = st.id
+                    WHERE a.id=? AND a.status='in_progress'
+                """, (attempt_id,)).fetchone()
+            if not attempt:
+                return {
+                    "success": False,
+                    "error": "Active attempt not found for student",
+                    "warning_count": 0,
+                    "max_warnings": max_w,
+                    "is_paused": False,
+                    "auto_submitted": False,
+                }
             if attempt:
+                exam_id = attempt["exam_id"] or exam_id
                 cur_w = int(attempt["warnings_count"] or 0)
                 max_w = int(attempt["max_warnings"] or attempt["exam_max_warnings"] or 5)
                 new_count = cur_w + 1
@@ -134,12 +174,12 @@ def log_ce_warning(student_id, exam_id, warning_message, attempt_id=None, studen
                     auto_submitted = True
                     reason = f"Maximum violations exceeded ({new_count}/{max_w})"
                     logger.warning(f"CE attempt {attempt_id} reached violation limit ({new_count}/{max_w}). Auto-submitting.")
-                    conn.execute("UPDATE ce_attempts SET warnings_count=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", (new_count, attempt_id))
+                    conn.execute("UPDATE ce_attempts SET warnings_count=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='in_progress'", (new_count, attempt_id))
                     conn.commit()
                     # Finalize attempt atomically and authoritatively
                     finalize_ce_exam_attempt(attempt_id, conn=conn, force_submit=1, auto_submitted_reason=reason)
                 else:
-                    conn.execute("UPDATE ce_attempts SET warnings_count=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", (new_count, attempt_id))
+                    conn.execute("UPDATE ce_attempts SET warnings_count=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='in_progress'", (new_count, attempt_id))
                     conn.commit()
 
         conn.execute("""

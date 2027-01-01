@@ -507,27 +507,54 @@ def api_internal_live_exams_extend():
 
 @internal_desktop_bp.route("/live-exams/pause-all", methods=["POST"])
 def api_internal_live_exams_pause_all():
+    from cognitara.services.timing_service import calculate_authoritative_remaining_time
+
     conn = get_db_connection()
     try:
         reason = "Paused by Super Admin from CogniTara Studio"
-        r1 = conn.execute(
+        r1 = 0
+        reg_rows = conn.execute(
             """
-            UPDATE scores
-            SET is_paused = 1, paused_at = CURRENT_TIMESTAMP,
-                paused_by = 'SuperAdmin', pause_reason = ?
-            WHERE status = 'in_progress' AND COALESCE(is_paused, 0) = 0
-            """,
-            (reason,),
-        ).rowcount
-        r2 = conn.execute(
+            SELECT s.*, e.duration FROM scores s
+            JOIN exams e ON s.exam_id = e.id
+            WHERE s.status = 'in_progress' AND COALESCE(s.is_paused, 0) = 0
             """
-            UPDATE ce_attempts
-            SET is_paused = 1, paused_at = CURRENT_TIMESTAMP,
-                paused_by = 'SuperAdmin', pause_reason = ?
-            WHERE status = 'in_progress' AND COALESCE(is_paused, 0) = 0
-            """,
-            (reason,),
-        ).rowcount
+        ).fetchall()
+        for row in reg_rows:
+            rem = calculate_authoritative_remaining_time(row, row["duration"])
+            conn.execute(
+                """
+                UPDATE scores
+                SET is_paused = 1, paused_at = CURRENT_TIMESTAMP,
+                    paused_by = 'SuperAdmin', pause_reason = ?, remaining_time = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (reason, rem, row["id"]),
+            )
+            r1 += 1
+
+        r2 = 0
+        ce_rows = conn.execute(
+            """
+            SELECT a.*, e.duration FROM ce_attempts a
+            JOIN ce_exams e ON a.exam_id = e.id
+            WHERE a.status = 'in_progress' AND COALESCE(a.is_paused, 0) = 0
+            """
+        ).fetchall()
+        for row in ce_rows:
+            rem = calculate_authoritative_remaining_time(row, row["duration"])
+            conn.execute(
+                """
+                UPDATE ce_attempts
+                SET is_paused = 1, paused_at = CURRENT_TIMESTAMP,
+                    paused_by = 'SuperAdmin', pause_reason = ?, remaining_time = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (reason, rem, row["id"]),
+            )
+            r2 += 1
         conn.commit()
         return jsonify({"ok": True, "paused_regular": r1, "paused_ce": r2, "total_paused": r1 + r2}), 200
     finally:
@@ -536,6 +563,8 @@ def api_internal_live_exams_pause_all():
 
 @internal_desktop_bp.route("/live-exams/resume", methods=["POST"])
 def api_internal_live_exams_resume():
+    from cognitara.services.session_service import resume_ce_attempt, resume_regular_attempt
+
     data = request.get_json(silent=True) or {}
     attempt_id = data.get("attempt_id")
     exam_type = str(data.get("exam_type") or "regular").lower()
@@ -544,18 +573,12 @@ def api_internal_live_exams_resume():
 
     conn = get_db_connection()
     try:
-        table = "ce_attempts" if exam_type == "common_entrance" else "scores"
-        cur = conn.execute(
-            f"""
-            UPDATE {table}
-            SET is_paused = 0, paused_at = NULL, pause_reason = NULL,
-                last_heartbeat = CURRENT_TIMESTAMP
-            WHERE id = ? AND status = 'in_progress'
-            """,
-            (int(attempt_id),),
-        )
+        if exam_type == "common_entrance":
+            res = resume_ce_attempt(int(attempt_id), actor_name="SuperAdmin", role="Admin", conn=conn)
+        else:
+            res = resume_regular_attempt(int(attempt_id), actor_name="SuperAdmin", role="Admin", conn=conn)
         conn.commit()
-        return jsonify({"ok": True, "resumed": cur.rowcount > 0}), 200
+        return jsonify({"ok": True, "resumed": bool(isinstance(res, dict) and res.get("success"))}), 200
     finally:
         conn.close()
 
@@ -1336,7 +1359,10 @@ def api_internal_portal_merge_online():
                 if "class" in teacher_cols and tc.get("primary_class"):
                     upd_fields.append("class = ?")
                     upd_vals.append(str(tc.get("primary_class")))
-                if "classes" in teacher_cols and classes_str:
+                if "teaching_classes" in teacher_cols and classes_list:
+                    upd_fields.append("teaching_classes = ?")
+                    upd_vals.append(",".join(str(c).strip() for c in classes_list if str(c).strip()))
+                elif "classes" in teacher_cols and classes_str:
                     upd_fields.append("classes = ?")
                     upd_vals.append(classes_str)
                 if "specialisations" in teacher_cols and specs_str:
@@ -1348,6 +1374,20 @@ def api_internal_portal_merge_online():
                 if upd_fields:
                     upd_vals.append(local_tid)
                     conn.execute(f"UPDATE teachers SET {', '.join(upd_fields)} WHERE id = ?", tuple(upd_vals))
+                if classes_list and _table_cols("teacher_class_assignments"):
+                    for cname in classes_list:
+                        cstr = str(cname or "").strip()
+                        if not cstr:
+                            continue
+                        spec_targets = [str(sp).strip() for sp in specs_list if str(sp).strip()] or ["General"]
+                        for sp_name in spec_targets:
+                            try:
+                                conn.execute(
+                                    "INSERT OR IGNORE INTO teacher_class_assignments (teacher_id, class_name, specialisation) VALUES (?, ?, ?)",
+                                    (local_tid, cstr, sp_name),
+                                )
+                            except sqlite3.Error:
+                                pass
                 continue
 
             ins_cols = ["username", "password", "class"]
@@ -1356,7 +1396,9 @@ def api_internal_portal_merge_online():
                 str(tc.get("password_hash") or ""),
                 str(tc.get("primary_class") or ""),
             ]
+            teaching_csv = ",".join(str(c).strip() for c in classes_list if str(c).strip())
             for col_name, val in [
+                ("teaching_classes", teaching_csv),
                 ("classes", classes_str),
                 ("specialisations", specs_str),
                 ("class_teacher_of", str(tc.get("class_teacher_of") or "")),
@@ -1370,8 +1412,23 @@ def api_internal_portal_merge_online():
                 f"INSERT INTO teachers ({', '.join(ins_cols)}) VALUES ({placeholders})",
                 tuple(ins_vals),
             )
+            new_tid = int(cur.lastrowid)
             if online_id:
-                teacher_map[online_id] = int(cur.lastrowid)
+                teacher_map[online_id] = new_tid
+            if classes_list and _table_cols("teacher_class_assignments"):
+                for cname in classes_list:
+                    cstr = str(cname or "").strip()
+                    if not cstr:
+                        continue
+                    spec_targets = [str(sp).strip() for sp in specs_list if str(sp).strip()] or ["General"]
+                    for sp_name in spec_targets:
+                        try:
+                            conn.execute(
+                                "INSERT OR IGNORE INTO teacher_class_assignments (teacher_id, class_name, specialisation) VALUES (?, ?, ?)",
+                                (new_tid, cstr, sp_name),
+                            )
+                        except sqlite3.Error:
+                            pass
             merged_teachers += 1
 
         # 2. Merge online-created or updated students by username (bridging pending -> pending_registrations)
@@ -2088,10 +2145,13 @@ def api_internal_portal_merge_online():
                 continue
 
             existing_score = conn.execute(
-                "SELECT id, submitted FROM scores WHERE student_id = ? AND exam_id = ? LIMIT 1",
+                "SELECT id, submitted, status FROM scores WHERE student_id = ? AND exam_id = ? ORDER BY id DESC LIMIT 1",
                 (local_sid, local_ex_id),
             ).fetchone()
-            if existing_score and int(existing_score["submitted"] or 0) == 1:
+            if existing_score and (
+                str(existing_score["status"] or "") == "completed"
+                or (int(existing_score["submitted"] or 0) == 1 and str(existing_score["status"] or "") != "in_progress")
+            ):
                 if att_uuid:
                     ack_attempt_ids.append(att_uuid)
                 continue
@@ -2126,7 +2186,7 @@ def api_internal_portal_merge_online():
                     ("grade_label", grade_lbl),
                     ("grade_remark", grade_rmk),
                     ("submitted", 1),
-                    ("status", "submitted"),
+                    ("status", "completed"),
                     ("end_time", end_ts),
                     ("warnings_count", warnings),
                     ("results_released", released),
@@ -2148,7 +2208,7 @@ def api_internal_portal_merge_online():
                     ("score", score_val),
                     ("total", total_val),
                     ("submitted", 1),
-                    ("status", "submitted"),
+                    ("status", "completed"),
                     ("start_time", start_ts),
                     ("end_time", end_ts),
                     ("warnings_count", warnings),
@@ -2179,7 +2239,10 @@ def api_internal_portal_merge_online():
                 q_ans_lookup = {int(r["id"]): str(r["answer"] or "").strip().lower() for r in q_ans_rows}
                 for qk, user_ans in ans_dict.items():
                     try:
-                        oqid = int(qk)
+                        qk_clean = str(qk).strip()
+                        if qk_clean.lower().startswith("q"):
+                            qk_clean = qk_clean[1:]
+                        oqid = int(qk_clean)
                     except (TypeError, ValueError):
                         continue
                     lqid = question_map.get(oqid, oqid)

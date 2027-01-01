@@ -1415,7 +1415,7 @@ async function runLegacyPortalWriteAction(
       if (!prevDeact) {
         await sql`
           UPDATE portal_exams
-          SET active = ${prevActive}, deactivated = FALSE, deactivation_note = NULL, deactivated_at = NULL, updated_at = NOW()
+          SET active = ${prevActive}, deactivated = FALSE, deactivation_note = '', deactivated_at = NULL, updated_at = NOW()
           WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
         `;
       } else {
@@ -1458,7 +1458,7 @@ async function runLegacyPortalWriteAction(
     }
 
     await sql`
-      UPDATE portal_exams SET deactivated = FALSE, deactivation_note = NULL, deactivated_at = NULL, updated_at = NOW()
+      UPDATE portal_exams SET deactivated = FALSE, deactivation_note = '', deactivated_at = NULL, updated_at = NOW()
       WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
     `;
     await audit(`Reactivated exam '${ex.name}' (#${eid})`);
@@ -1645,7 +1645,7 @@ async function runLegacyPortalWriteAction(
             SET is_paused = TRUE,
                 remaining_time = GREATEST(0, EXTRACT(EPOCH FROM (authoritative_deadline - NOW()))::int),
                 updated_at = NOW()
-            WHERE school_id = ${actor.schoolId}::uuid AND id = ${item.id}::uuid AND submitted = FALSE
+            WHERE school_id = ${actor.schoolId}::uuid AND id = ${item.id}::uuid AND submitted = FALSE AND is_paused = FALSE
           `;
         } else {
           await sql`
@@ -1654,7 +1654,7 @@ async function runLegacyPortalWriteAction(
                 resume_requested = FALSE,
                 authoritative_deadline = NOW() + (GREATEST(60, COALESCE(remaining_time, 60)) * INTERVAL '1 second'),
                 updated_at = NOW()
-            WHERE school_id = ${actor.schoolId}::uuid AND id = ${item.id}::uuid AND submitted = FALSE
+            WHERE school_id = ${actor.schoolId}::uuid AND id = ${item.id}::uuid AND submitted = FALSE AND is_paused = TRUE
           `;
         }
       }
@@ -1689,7 +1689,7 @@ async function runLegacyPortalWriteAction(
           SET is_paused = TRUE,
               remaining_time = GREATEST(0, EXTRACT(EPOCH FROM (authoritative_deadline - NOW()))::int),
               updated_at = NOW()
-          WHERE school_id = ${actor.schoolId}::uuid AND id = ${String(t.id)}::uuid AND submitted = FALSE
+          WHERE school_id = ${actor.schoolId}::uuid AND id = ${String(t.id)}::uuid AND submitted = FALSE AND is_paused = FALSE
         `;
       } else {
         await sql`
@@ -1698,7 +1698,7 @@ async function runLegacyPortalWriteAction(
               resume_requested = FALSE,
               authoritative_deadline = NOW() + (GREATEST(60, COALESCE(remaining_time, 60)) * INTERVAL '1 second'),
               updated_at = NOW()
-          WHERE school_id = ${actor.schoolId}::uuid AND id = ${String(t.id)}::uuid AND submitted = FALSE
+          WHERE school_id = ${actor.schoolId}::uuid AND id = ${String(t.id)}::uuid AND submitted = FALSE AND is_paused = TRUE
         `;
       }
     }

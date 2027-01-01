@@ -28,7 +28,7 @@ require.cache[electronPath] = {
         return electronState.isPackaged;
       },
       isReady: () => electronState.isReady,
-      getVersion: () => '2.28.1',
+      getVersion: () => '2.28.2',
       getPath: () => tmpDir,
     },
     net: {

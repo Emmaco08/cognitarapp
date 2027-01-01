@@ -3,12 +3,13 @@
  *
  * Security invariants:
  * - Decodes base64 data URLs and verifies raw magic bytes (PNG, JPEG, WEBP). Rejects SVG/HTML/polyglots.
- * - Enforces attachment count (<= 4), vision image count (<= 3), and strict total payload byte caps
- *   (3.5 MB for Online Portal under Vercel Hobby's 4.5 MB limit; 2.5 MB for HQ Relay).
+ * - Enforces attachment count (<= 5), vision image count (<= 5), and strict total payload byte caps
+ *   (4.0 MB for Online Portal under Vercel Hobby's 4.5 MB limit; 2.5 MB for HQ Relay).
  * - Sanitizes relayed actor profiles with an explicit field allowlist.
  */
 
 import { extractDocumentFromBase64, parseStructuredQuestionsFromText } from "./document-extract";
+import { resolveAiAnswerLetter } from "./ai-question-parser";
 
 export interface ValidatedAttachment {
   kind: "image" | "document" | "pdf";
@@ -203,14 +204,16 @@ export function validateOnlineAttachments(raw: unknown, maxTotalBytes = 4_000_00
       const o1 = String(qObj.option1 || qObj.option_a || "").trim();
       const o2 = String(qObj.option2 || qObj.option_b || "").trim();
       if (!qTxt || (!o1 && !o2)) continue;
+      const o3 = String(qObj.option3 || qObj.option_c || "").trim().slice(0, 600);
+      const o4 = String(qObj.option4 || qObj.option_d || "").trim().slice(0, 600);
       cleanQs.push({
         section: String(qObj.section || qObj.section_name || "Section A").trim().slice(0, 80) || "Section A",
         question: qTxt.slice(0, 2000),
         option1: o1.slice(0, 600),
         option2: o2.slice(0, 600),
-        option3: String(qObj.option3 || qObj.option_c || "").trim().slice(0, 600),
-        option4: String(qObj.option4 || qObj.option_d || "").trim().slice(0, 600),
-        answer: String(qObj.answer || qObj.correct_option || "A").trim().toUpperCase().slice(0, 1) || "A",
+        option3: o3,
+        option4: o4,
+        answer: resolveAiAnswerLetter(qObj.answer ?? qObj.correct_option ?? "A", o1, o2, o3, o4),
         answer_detected: qObj.answer_detected !== false,
         explanation: String(qObj.explanation || "").trim().slice(0, 1000),
         mandatory: Boolean(qObj.mandatory),

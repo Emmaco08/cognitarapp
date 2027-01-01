@@ -467,6 +467,7 @@ def run_v2_read_tool(
     _get_accessible_students = helpers["get_accessible_students"]
     _resolve_exam_for_actor = helpers["resolve_exam_for_actor"]
     get_teacher_assigned_classes = helpers["get_teacher_assigned_classes"]
+    _require_int = helpers["require_int"]
 
     from cognitara.services.copilot_admin_v219 import ADMIN_V219_READ_TOOLS, run_admin_v219_read_tool
 
@@ -1435,6 +1436,7 @@ def execute_v2_write_action(
     _table_columns = helpers["table_columns"]
     _write_audit = helpers["write_audit"]
     _get_accessible_exams = helpers["get_accessible_exams"]
+    _get_accessible_students = helpers["get_accessible_students"]
     _resolve_exam_for_actor = helpers["resolve_exam_for_actor"]
     get_teacher_assigned_classes = helpers["get_teacher_assigned_classes"]
     _parse_bool = helpers["parse_bool"]
@@ -1607,23 +1609,42 @@ def execute_v2_write_action(
                 raise PermissionError(f"You are not assigned to create exams for '{target_cls}'.")
         q_rows = conn.execute("SELECT * FROM questions WHERE exam_id = ? ORDER BY id ASC LIMIT 250", (src_id,)).fetchall()
         owner_tid = actor.user_id if actor.role == "teacher" else src.get("teacher_id")
+        exam_cols = _table_columns(conn, "exams")
+        spec_col = "specialisation_tag" if "specialisation_tag" in exam_cols else ("specialisation" if "specialisation" in exam_cols else None)
         try:
-            cur = conn.execute(
-                """
-                INSERT INTO exams (name, class, duration, active, teacher_id, specialisation, subject_tag, max_warnings, calculator_type, deactivated)
-                VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, 0)
-                """,
-                (
-                    new_name,
-                    target_cls,
-                    int(src.get("duration") or 30),
-                    owner_tid,
-                    str(src.get("specialisation") or "General"),
-                    str(src.get("subject_tag") or "General"),
-                    int(src.get("max_warnings") or 5),
-                    str(src.get("calculator_type") or "none"),
-                ),
-            )
+            if spec_col:
+                cur = conn.execute(
+                    f"""
+                    INSERT INTO exams (name, class, duration, active, teacher_id, {spec_col}, subject_tag, max_warnings, calculator_type, deactivated)
+                    VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, 0)
+                    """,
+                    (
+                        new_name,
+                        target_cls,
+                        int(src.get("duration") or 30),
+                        owner_tid,
+                        str(src.get("specialisation_tag") or src.get("specialisation") or "General"),
+                        str(src.get("subject_tag") or "General"),
+                        int(src.get("max_warnings") or 5),
+                        str(src.get("calculator_type") or "none"),
+                    ),
+                )
+            else:
+                cur = conn.execute(
+                    """
+                    INSERT INTO exams (name, class, duration, active, teacher_id, subject_tag, max_warnings, calculator_type, deactivated)
+                    VALUES (?, ?, ?, 0, ?, ?, ?, ?, 0)
+                    """,
+                    (
+                        new_name,
+                        target_cls,
+                        int(src.get("duration") or 30),
+                        owner_tid,
+                        str(src.get("subject_tag") or "General"),
+                        int(src.get("max_warnings") or 5),
+                        str(src.get("calculator_type") or "none"),
+                    ),
+                )
             new_eid = int(cur.lastrowid)
             sec_map: Dict[int, int] = {}
             if _table_exists(conn, "exam_sections"):
@@ -1641,7 +1662,8 @@ def execute_v2_write_action(
 
             q_cols = _table_columns(conn, "questions")
             has_exp = "explanation" in q_cols
-            has_img = "image_data" in q_cols
+            has_img = "image" in q_cols
+            has_img_data = "image_data" in q_cols
             default_sec = next(iter(sec_map.values()), None)
             for q in q_rows:
                 qd = dict(q)
@@ -1652,6 +1674,9 @@ def execute_v2_write_action(
                     cols.append("explanation")
                     vals.append(qd.get("explanation") or "")
                 if has_img:
+                    cols.append("image")
+                    vals.append(qd.get("image") or None)
+                if has_img_data:
                     cols.append("image_data")
                     vals.append(qd.get("image_data") or "")
                 ph = ",".join("?" for _ in cols)
@@ -1755,6 +1780,8 @@ def execute_v2_write_action(
         att_cnt = int(conn.execute("SELECT COUNT(*) FROM scores WHERE exam_id = ?", (eid,)).fetchone()[0] or 0) if _table_exists(conn, "scores") else 0
         if att_cnt > 0:
             raise ValueError(f"Cannot delete '{ex['name']}' because it already has {att_cnt} student attempt(s).")
+        if _table_exists(conn, "exam_question_responses"):
+            conn.execute("DELETE FROM exam_question_responses WHERE exam_id = ?", (eid,))
         conn.execute("DELETE FROM questions WHERE exam_id = ?", (eid,))
         if _table_exists(conn, "exam_sections"):
             conn.execute("DELETE FROM exam_sections WHERE exam_id = ?", (eid,))
@@ -1778,7 +1805,7 @@ def execute_v2_write_action(
                     continue
                 _resolve_exam_for_actor(conn, actor, exam_id=row["exam_id"], min_role="co_teacher")
                 if has_dl and int(row["is_paused"] or 0) == 0:
-                    dl = (datetime.now(timezone.utc) + timedelta(seconds=prev_rem)).isoformat()
+                    dl = (datetime.now(timezone.utc) + timedelta(seconds=prev_rem)).strftime("%Y-%m-%d %H:%M:%S")
                     conn.execute("UPDATE scores SET remaining_time = ?, authoritative_deadline = ? WHERE id = ?", (prev_rem, dl, aid))
                 else:
                     conn.execute("UPDATE scores SET remaining_time = ? WHERE id = ?", (prev_rem, aid))
@@ -1800,7 +1827,7 @@ def execute_v2_write_action(
             nxt_rem = max(30, cur_rem + mins * 60)
             snaps.append({"attempt_id": aid, "prev_remaining_time": cur_rem})
             if has_dl and int(t.get("is_paused") or 0) == 0:
-                dl = (datetime.now(timezone.utc) + timedelta(seconds=nxt_rem)).isoformat()
+                dl = (datetime.now(timezone.utc) + timedelta(seconds=nxt_rem)).strftime("%Y-%m-%d %H:%M:%S")
                 conn.execute("UPDATE scores SET remaining_time = ?, authoritative_deadline = ? WHERE id = ?", (nxt_rem, dl, aid))
             else:
                 conn.execute("UPDATE scores SET remaining_time = ? WHERE id = ?", (nxt_rem, aid))
@@ -1880,16 +1907,18 @@ def execute_v2_write_action(
         targets = _resolve_live_attempts(conn, actor, params, helpers, only_resume_requested=not bool(params.get("attempt_id") or params.get("student_name")))
         if not targets:
             return {"ok": True, "message": "No live attempts awaiting resume approval were found.", "refresh_hint": "support"}
+        from cognitara.services.session_service import resume_regular_attempt
         snaps = []
         for t in targets[:50]:
             aid = int(t["id"])
-            rem = max(60, int(t.get("remaining_time") or 60))
-            snaps.append({"attempt_id": aid})
-            if has_dl:
-                dl = (datetime.now(timezone.utc) + timedelta(seconds=rem)).isoformat()
-                conn.execute("UPDATE scores SET is_paused = 0, resume_requested = 0, remaining_time = ?, authoritative_deadline = ? WHERE id = ?", (rem, dl, aid))
-            else:
-                conn.execute("UPDATE scores SET is_paused = 0, resume_requested = 0, remaining_time = ? WHERE id = ?", (rem, aid))
+            res = resume_regular_attempt(
+                aid,
+                actor_name=str(getattr(actor, "username", None) or "Copilot"),
+                role=str(getattr(actor, "role", None) or "Admin"),
+                conn=conn,
+            )
+            if res.get("success"):
+                snaps.append({"attempt_id": aid})
         _write_audit(conn, actor, f"Approved resume request on {len(snaps)} live attempt(s)")
         conn.commit()
         return {
@@ -1904,15 +1933,20 @@ def execute_v2_write_action(
         targets = _resolve_live_attempts(conn, actor, params, helpers)
         if not targets:
             return {"ok": True, "message": "No matching live attempts found to force-submit.", "refresh_hint": "support"}
+        from cognitara.services.grading_service import finalize_regular_exam_attempt
+        finalized = 0
         for t in targets[:50]:
             aid = int(t["id"])
-            conn.execute(
-                "UPDATE scores SET force_submit = 1, submitted = 1, status = 'completed', is_paused = 0, end_time = CURRENT_TIMESTAMP WHERE id = ?",
-                (aid,),
-            )
-        _write_audit(conn, actor, f"Force-submitted {len(targets)} live attempt(s)")
+            if finalize_regular_exam_attempt(
+                aid,
+                conn=conn,
+                force_submit=1,
+                auto_submitted_reason="Force-submitted via Copilot",
+            ):
+                finalized += 1
+        _write_audit(conn, actor, f"Force-submitted {finalized} live attempt(s)")
         conn.commit()
-        return {"ok": True, "updated_count": len(targets), "message": f"Force-submitted {len(targets)} live attempt(s).", "refresh_hint": "support"}
+        return {"ok": True, "updated_count": finalized, "message": f"Force-submitted and graded {finalized} live attempt(s).", "refresh_hint": "support"}
 
     if action_type == "delete_class":
         if not _table_exists(conn, "classes"):
@@ -2731,6 +2765,12 @@ def execute_v2_write_action(
                         "mandatory": int(q.get("mandatory") or 0),
                         "image_data": q.get("image_data") or "",
                     })
+                    if _table_exists(conn, "exam_question_responses"):
+                        eqr_cols = _table_columns(conn, "exam_question_responses")
+                        if "exam_id" in eqr_cols:
+                            conn.execute("DELETE FROM exam_question_responses WHERE question_id = ? AND exam_id = ?", (int(q["id"]), eid))
+                        else:
+                            conn.execute("DELETE FROM exam_question_responses WHERE question_id = ?", (int(q["id"]),))
                     conn.execute("DELETE FROM questions WHERE id = ? AND exam_id = ?", (int(q["id"]), eid))
                     affected += 1
                 else:
@@ -3253,6 +3293,8 @@ def execute_v2_write_action(
         del_ids = [int(r["id"]) for r in rows]
         snap_id = save_undo_snapshot(conn, actor, action_type, {"exam_id": eid, "rows": snap_rows})
         dph = ",".join("?" for _ in del_ids)
+        if _table_exists(conn, "exam_question_responses"):
+            conn.execute(f"DELETE FROM exam_question_responses WHERE question_id IN ({dph})", del_ids)
         conn.execute(f"DELETE FROM questions WHERE exam_id = ? AND id IN ({dph})", [eid] + del_ids)
         _write_audit(conn, actor, f"Deleted {len(del_ids)} question(s) from un-attempted exam '{ename}' (#{eid})")
         conn.commit()
@@ -3530,12 +3572,14 @@ def execute_v2_write_action(
         q_cols = _table_columns(conn, "questions")
         e_cols = _table_columns(conn, "exams")
         if undo:
+            from cognitara.services.copilot_memory import consume_undo_snapshot
+
             verify_copilot_undo_payload(secret, actor, "bulk_update_question_difficulty", undo_payload)
             eid = _require_int(undo_payload.get("exam_id"), "exam_id")
             ex = _resolve_exam_for_actor(conn, actor, exam_id=eid, min_role="editor")
-            snap_id = undo_payload.get("snapshot_id")
-            snap = load_undo_snapshot(conn, actor, int(snap_id)) if snap_id else {}
-            prev_qs = snap.get("prev_questions") if snap else undo_payload.get("prev_questions")
+            snap_id = str(undo_payload.get("snapshot_id") or "").strip()
+            snap = consume_undo_snapshot(conn, actor, snap_id, "bulk_update_question_difficulty") if snap_id else None
+            prev_qs = snap.get("prev_questions") if isinstance(snap, dict) else undo_payload.get("prev_questions")
             prev_qs = prev_qs if isinstance(prev_qs, list) else []
             restored = 0
             if "difficulty" in q_cols:
@@ -3854,6 +3898,7 @@ def validate_staged_action_params(
     details: List[str] = []
     _resolve_exam_for_actor = helpers["resolve_exam_for_actor"]
     _get_accessible_exams = helpers["get_accessible_exams"]
+    get_teacher_assigned_classes = helpers["get_teacher_assigned_classes"]
     _parse_bool = helpers["parse_bool"]
     _table_exists = helpers["table_exists"]
     safe_relative_href = helpers["safe_relative_href"]

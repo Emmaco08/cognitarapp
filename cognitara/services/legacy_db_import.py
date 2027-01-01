@@ -104,8 +104,10 @@ def _verify_sqlite_file(path: str) -> Tuple[bool, str]:
 
     conn = None
     try:
-        abs_p = os.path.abspath(path)
-        conn = sqlite3.connect(f"file:{abs_p}?mode=ro", uri=True, timeout=15.0)
+        from urllib.parse import quote as _uri_quote
+
+        abs_p = os.path.abspath(path).replace("\\", "/")
+        conn = sqlite3.connect(f"file:{_uri_quote(abs_p, safe='/:')}?mode=ro", uri=True, timeout=15.0)
         res = conn.execute("PRAGMA integrity_check").fetchone()
         if not res or str(res[0]).lower() != "ok":
             return False, "The selected SQLite file failed integrity verification (corrupt database)."
@@ -151,7 +153,13 @@ def inspect_legacy_database(source_path: str) -> Dict[str, Any]:
 
     conn = None
     try:
-        conn = sqlite3.connect(f"file:{abs_p}?mode=ro", uri=True, timeout=15.0)
+        from urllib.parse import quote as _uri_quote
+
+        conn = sqlite3.connect(
+            f"file:{_uri_quote(abs_p.replace(os.sep, '/'), safe='/:')}?mode=ro",
+            uri=True,
+            timeout=15.0,
+        )
         tables = [
             str(r[0])
             for r in conn.execute(
@@ -397,7 +405,7 @@ def _normalize_legacy_defaults(conn: sqlite3.Connection) -> None:
 
 def _merge_admin_and_recovery_codes(
     conn: sqlite3.Connection,
-    prev_admins: List[Tuple[int, str, str]],
+    prev_admins: List[Any],
     prev_codes: List[Tuple[Any, ...]],
     prev_code_cols: List[str],
     preserve_current_admin: bool,
@@ -411,9 +419,20 @@ def _merge_admin_and_recovery_codes(
 
     imported_admin_count = _safe_count(conn, "admin")
     should_keep_admins = preserve_current_admin or imported_admin_count == 0
+    dst_admin_cols = set(_table_columns(conn, "admin"))
 
     if should_keep_admins and prev_admins:
-        for old_id, uname, pwd in prev_admins:
+        for item in prev_admins:
+            if isinstance(item, dict):
+                old_id = int(item["id"])
+                uname = item.get("username")
+                pwd = item.get("password")
+                is_super = item.get("is_superadmin")
+                full_name = item.get("full_name")
+                photo = item.get("photo")
+            else:
+                old_id, uname, pwd = item[0], item[1], item[2]
+                is_super, full_name, photo = None, None, None
             uname_clean = str(uname or "").strip()
             if not uname_clean:
                 continue
@@ -422,15 +441,39 @@ def _merge_admin_and_recovery_codes(
                 (uname_clean,),
             ).fetchone()
             if existing:
+                upd_cols = ["password = ?"]
+                upd_vals: List[Any] = [pwd]
+                if "is_superadmin" in dst_admin_cols and is_super is not None:
+                    upd_cols.append("is_superadmin = ?")
+                    upd_vals.append(int(is_super))
+                if "full_name" in dst_admin_cols and full_name:
+                    upd_cols.append("full_name = ?")
+                    upd_vals.append(str(full_name))
+                if "photo" in dst_admin_cols and photo:
+                    upd_cols.append("photo = ?")
+                    upd_vals.append(str(photo))
+                upd_vals.append(existing[0])
                 conn.execute(
-                    "UPDATE admin SET password = ? WHERE id = ?",
-                    (pwd, existing[0]),
+                    f"UPDATE admin SET {', '.join(upd_cols)} WHERE id = ?",
+                    tuple(upd_vals),
                 )
                 old_to_new_admin_id[int(old_id)] = int(existing[0])
             else:
+                ins_cols = ["username", "password"]
+                ins_vals: List[Any] = [uname_clean, pwd]
+                if "is_superadmin" in dst_admin_cols and is_super is not None:
+                    ins_cols.append("is_superadmin")
+                    ins_vals.append(int(is_super))
+                if "full_name" in dst_admin_cols and full_name:
+                    ins_cols.append("full_name")
+                    ins_vals.append(str(full_name))
+                if "photo" in dst_admin_cols and photo:
+                    ins_cols.append("photo")
+                    ins_vals.append(str(photo))
+                ph = ", ".join("?" for _ in ins_cols)
                 cur = conn.execute(
-                    "INSERT INTO admin (username, password) VALUES (?, ?)",
-                    (uname_clean, pwd),
+                    f"INSERT INTO admin ({', '.join(ins_cols)}) VALUES ({ph})",
+                    tuple(ins_vals),
                 )
                 old_to_new_admin_id[int(old_id)] = int(cur.lastrowid)
             preserved_admin_usernames.append(uname_clean)
@@ -599,10 +642,17 @@ def restore_database_with_vault_preservation(
             if _table_exists(cur_conn, "admin"):
                 a_cols = _table_columns(cur_conn, "admin")
                 if {"id", "username", "password"}.issubset(set(a_cols)):
-                    prev_admins = [
-                        (int(r[0]), str(r[1]), str(r[2]))
-                        for r in cur_conn.execute("SELECT id, username, password FROM admin").fetchall()
-                    ]
+                    sel_cols = ["id", "username", "password"]
+                    for extra in ("is_superadmin", "full_name", "photo"):
+                        if extra in a_cols:
+                            sel_cols.append(extra)
+                    prev_admins = []
+                    for r in cur_conn.execute(f"SELECT {', '.join(sel_cols)} FROM admin").fetchall():
+                        rec = {col: r[idx] for idx, col in enumerate(sel_cols)}
+                        rec["id"] = int(rec["id"])
+                        rec["username"] = str(rec["username"])
+                        rec["password"] = str(rec["password"])
+                        prev_admins.append(rec)
             prev_code_cols, prev_codes = _snapshot_table_rows(cur_conn, "admin_recovery_codes")
         finally:
             if cur_conn:

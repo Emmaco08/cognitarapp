@@ -65,6 +65,9 @@ function decodeXmlEntities(input: string): string {
 function extractAllZipEntries(buf: Buffer, matcher: (nameLower: string) => boolean): Array<{ name: string; data: Buffer }> {
   const found = new Map<string, Buffer>();
   const len = buf.length;
+  const MAX_ENTRY_INFLATED_BYTES = 8 * 1024 * 1024;
+  const MAX_TOTAL_INFLATED_BYTES = 24 * 1024 * 1024;
+  let totalInflatedBytes = 0;
 
   // Prefer End of Central Directory (PK\x05\x06) when present because it handles data descriptors cleanly.
   const eocdSig = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
@@ -74,7 +77,7 @@ function extractAllZipEntries(buf: Buffer, matcher: (nameLower: string) => boole
     const cdOffset = buf.readUInt32LE(eocdPos + 16);
     let pos = cdOffset;
     const cdEnd = Math.min(len, cdOffset + cdSize);
-    while (pos + 46 <= cdEnd) {
+    while (pos + 46 <= cdEnd && totalInflatedBytes < MAX_TOTAL_INFLATED_BYTES) {
       if (
         buf[pos] !== 0x50 ||
         buf[pos + 1] !== 0x4b ||
@@ -97,11 +100,19 @@ function extractAllZipEntries(buf: Buffer, matcher: (nameLower: string) => boole
         const dStart = localHeaderOffset + 30 + lhNameLen + lhExtraLen;
         const dEnd = Math.min(len, dStart + compSize);
         const raw = buf.subarray(dStart, dEnd);
-        try {
-          if (method === 0) found.set(low, raw);
-          else if (method === 8) found.set(low, zlib.inflateRawSync(raw));
-        } catch {
-          // ignore corrupt entry
+        const budget = Math.min(MAX_ENTRY_INFLATED_BYTES, MAX_TOTAL_INFLATED_BYTES - totalInflatedBytes);
+        if (budget > 0) {
+          try {
+            let out: Buffer | null = null;
+            if (method === 0 && raw.length <= budget) out = raw;
+            else if (method === 8) out = zlib.inflateRawSync(raw, { maxOutputLength: budget });
+            if (out) {
+              totalInflatedBytes += out.length;
+              found.set(low, out);
+            }
+          } catch {
+            // ignore corrupt or oversized entry
+          }
         }
       }
       pos += 46 + nameLen + extraLen + commentLen;
@@ -111,7 +122,7 @@ function extractAllZipEntries(buf: Buffer, matcher: (nameLower: string) => boole
   // Fallback scan of local file headers (PK\x03\x04) if EOCD yielded nothing
   if (found.size === 0) {
     let offset = 0;
-    while (offset + 30 <= len) {
+    while (offset + 30 <= len && totalInflatedBytes < MAX_TOTAL_INFLATED_BYTES) {
       if (
         buf[offset] !== 0x50 ||
         buf[offset + 1] !== 0x4b ||
@@ -146,11 +157,19 @@ function extractAllZipEntries(buf: Buffer, matcher: (nameLower: string) => boole
       const dataEnd = Math.min(len, dataStart + compSize);
       if (matcher(low) && !found.has(low)) {
         const raw = buf.subarray(dataStart, dataEnd);
-        try {
-          if (method === 0) found.set(low, raw);
-          else if (method === 8) found.set(low, zlib.inflateRawSync(raw));
-        } catch {
-          // ignore corrupt entry
+        const budget = Math.min(MAX_ENTRY_INFLATED_BYTES, MAX_TOTAL_INFLATED_BYTES - totalInflatedBytes);
+        if (budget > 0) {
+          try {
+            let out: Buffer | null = null;
+            if (method === 0 && raw.length <= budget) out = raw;
+            else if (method === 8) out = zlib.inflateRawSync(raw, { maxOutputLength: budget });
+            if (out) {
+              totalInflatedBytes += out.length;
+              found.set(low, out);
+            }
+          } catch {
+            // ignore corrupt or oversized entry
+          }
         }
       }
 
@@ -416,23 +435,32 @@ export function extractPdfText(buf: Buffer): string {
   const decodedStreams: string[] = [];
   const cmap = new Map<string, string>();
 
-  // 1. Decompress FlateDecode streams
+  // 1. Decompress FlateDecode streams (bounded to prevent decompression bombs)
+  const MAX_PDF_STREAM_INFLATED_BYTES = 8 * 1024 * 1024;
+  const MAX_PDF_TOTAL_INFLATED_BYTES = 24 * 1024 * 1024;
+  let totalPdfInflated = 0;
   const streamRe = /stream\r?\n([\s\S]*?)\r?\n?endstream/g;
   let sm: RegExpExecArray | null;
-  while ((sm = streamRe.exec(rawLatin)) !== null) {
+  while ((sm = streamRe.exec(rawLatin)) !== null && totalPdfInflated < MAX_PDF_TOTAL_INFLATED_BYTES) {
     const streamSlice = Buffer.from(sm[1], "latin1");
     // Skip raw JPEG streams from text decoding
     if (streamSlice.length >= 3 && streamSlice[0] === 0xff && streamSlice[1] === 0xd8 && streamSlice[2] === 0xff) {
       continue;
     }
+    const budget = Math.min(MAX_PDF_STREAM_INFLATED_BYTES, MAX_PDF_TOTAL_INFLATED_BYTES - totalPdfInflated);
+    if (budget <= 0) break;
     let decoded = "";
     try {
-      decoded = zlib.inflateSync(streamSlice).toString("latin1");
+      const out = zlib.inflateSync(streamSlice, { maxOutputLength: budget });
+      totalPdfInflated += out.length;
+      decoded = out.toString("latin1");
     } catch {
       try {
-        decoded = zlib.inflateRawSync(streamSlice).toString("latin1");
+        const out = zlib.inflateRawSync(streamSlice, { maxOutputLength: budget });
+        totalPdfInflated += out.length;
+        decoded = out.toString("latin1");
       } catch {
-        decoded = sm[1];
+        decoded = sm[1].slice(0, budget);
       }
     }
     if (decoded.includes("beginbfchar") || decoded.includes("beginbfrange")) {
@@ -506,21 +534,27 @@ function normalizeAnswerLetter(
 ): { letter: "A" | "B" | "C" | "D"; detected: boolean } {
   const s = String(raw ?? "").trim();
   if (!s) return { letter: "A", detected: false };
-  const clean = s
-    .replace(/^(?:OPTION|OPT|ANSWER|ANS|CORRECT\s*ANSWER|KEY)\s*[:=\-]?\s*/i, "")
-    .replace(/^[\s()[\].:-]+|[\s()[\].:-]+$/g, "");
-  const up = clean.toUpperCase();
-  if (up === "A" || up === "1") return { letter: "A", detected: true };
-  if (up === "B" || up === "2") return { letter: "B", detected: true };
-  if (up === "C" || up === "3") return { letter: "C", detected: true };
-  if (up === "D" || up === "4") return { letter: "D", detected: true };
-  const lead = up.match(/^\(?([A-D])\)?[.):\-\s]+/);
-  if (lead) return { letter: lead[1] as "A" | "B" | "C" | "D", detected: true };
+  // Match exact option text first so answers like "A vector quantity" (in option B) aren't misclassified as "A"
   const low = s.toLowerCase();
   if (o1 && low === o1.trim().toLowerCase()) return { letter: "A", detected: true };
   if (o2 && low === o2.trim().toLowerCase()) return { letter: "B", detected: true };
   if (o3 && low === o3.trim().toLowerCase()) return { letter: "C", detected: true };
   if (o4 && low === o4.trim().toLowerCase()) return { letter: "D", detected: true };
+  const clean = s
+    .replace(/^(?:OPTION|OPT|ANSWER|ANS|CORRECT\s*ANSWER|KEY)\s*[:=\-]?\s*/i, "")
+    .replace(/^[\s()[\].:-]+|[\s()[\].:-]+$/g, "");
+  const cleanLow = clean.toLowerCase();
+  if (o1 && cleanLow === o1.trim().toLowerCase()) return { letter: "A", detected: true };
+  if (o2 && cleanLow === o2.trim().toLowerCase()) return { letter: "B", detected: true };
+  if (o3 && cleanLow === o3.trim().toLowerCase()) return { letter: "C", detected: true };
+  if (o4 && cleanLow === o4.trim().toLowerCase()) return { letter: "D", detected: true };
+  const up = clean.toUpperCase();
+  if (up === "A" || up === "1") return { letter: "A", detected: true };
+  if (up === "B" || up === "2") return { letter: "B", detected: true };
+  if (up === "C" || up === "3") return { letter: "C", detected: true };
+  if (up === "D" || up === "4") return { letter: "D", detected: true };
+  const lead = up.match(/^\(?([A-D])\)?[.):\-]+(?:\s|$)/);
+  if (lead) return { letter: lead[1] as "A" | "B" | "C" | "D", detected: true };
   return { letter: "A", detected: false };
 }
 

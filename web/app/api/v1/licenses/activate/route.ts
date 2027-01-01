@@ -87,31 +87,44 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Check active hardware activation binding
-    const activeActs = await sql`
-      SELECT * FROM license_activations WHERE license_id = ${lic.id}::uuid AND is_active = TRUE
+    // Atomically claim or verify hardware activation slot under per-license advisory lock
+    const maxActs = Math.max(1, Number(lic.max_activations || 1));
+    const slotRows = await sql`
+      WITH
+        _lock AS (SELECT pg_advisory_xact_lock(hashtextextended('lic_act:' || ${String(lic.id)}, 0))),
+        existing AS (
+          SELECT id, LOWER(hwid_hash) AS hwid_hash, display_hwid
+          FROM license_activations
+          WHERE license_id = ${lic.id}::uuid AND is_active = TRUE
+        ),
+        matched AS (
+          SELECT id FROM existing WHERE hwid_hash = ${hwidHash} LIMIT 1
+        ),
+        ins AS (
+          INSERT INTO license_activations (
+            license_id, hwid_hash, display_hwid, machine_hostname, os_version, hw_components_json, is_active
+          )
+          SELECT ${lic.id}::uuid, ${hwidHash}, ${displayHwid}, ${hostname}, ${osVersion}, ${JSON.stringify(hwComponents || {})}::jsonb, TRUE
+          WHERE NOT EXISTS (SELECT 1 FROM matched)
+            AND (SELECT COUNT(*) FROM existing) < ${maxActs}
+          ON CONFLICT (license_id, hwid_hash) WHERE is_active = TRUE DO NOTHING
+          RETURNING id
+        )
+      SELECT
+        EXISTS(SELECT 1 FROM matched) AS already_matched,
+        EXISTS(SELECT 1 FROM ins) AS newly_inserted,
+        (SELECT display_hwid FROM existing LIMIT 1) AS occupied_by
     `;
-    const matchedAct = activeActs.find((a: Record<string, any>) => String(a.hwid_hash).toLowerCase() === hwidHash);
-    if (!matchedAct && activeActs.length >= Number(lic.max_activations || 1)) {
+    const slot = slotRows[0] as Record<string, any> | undefined;
+    if (!slot?.already_matched && !slot?.newly_inserted) {
       return NextResponse.json(
         {
           ok: false,
           error: "hwid_slot_occupied",
-          message: `This licence is already activated on another computer (${activeActs[0]?.display_hwid || "registered PC"}). Ask CogniTara HQ to reset the hardware slot.`,
+          message: `This licence is already activated on the maximum number of computers (${slot?.occupied_by || "registered PC"}). Ask CogniTara HQ to reset the hardware slot.`,
         },
         { status: 409 }
       );
-    }
-
-    if (!matchedAct) {
-      await sql`
-        INSERT INTO license_activations (
-          license_id, hwid_hash, display_hwid, machine_hostname, os_version, hw_components_json, is_active
-        ) VALUES (
-          ${lic.id}::uuid, ${hwidHash}, ${displayHwid}, ${hostname}, ${osVersion}, ${JSON.stringify(hwComponents || {})}::jsonb, TRUE
-        )
-        ON CONFLICT DO NOTHING
-      `;
     }
 
     const issuedAtIso = new Date(lic.issued_at || Date.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
